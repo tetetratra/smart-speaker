@@ -1,5 +1,6 @@
-// Package conversationrecorder は会話の記録と外部入力を集約する。外部入力は gateway から、予約ジョブの実行結果は予約ジョブのコンポーネントから、イベントとして届く。
-// 会話に入れた記録（EventConversationInput）は realtime と予約ジョブのコンポーネントへ流し、予約ジョブ側は購読可能な記録だけを扱う。
+// Package conversationrecorder は会話の記録を保存して配る。記録は realtime・頭脳AI・gateway・予約ジョブから、イベントとして届く。
+// 保存した記録（EventConversationInput）は、すべて会話の流れ（conversationflow）と予約ジョブのコンポーネントへ流す。
+// どう応答させるかは会話の流れが決め、予約ジョブ側は購読可能な記録だけを扱う。
 package conversationrecorder
 
 import (
@@ -57,7 +58,9 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 	case types.EventConversationInput:
 		input := e.ConversationInput
 		if input.ModelAlreadyKnows {
+			// 会話の流れがユーザーの発話や頭脳AIの話す内容を見て次を決めるので、保存したあとで流す。
 			s.save(ctx, input)
+			s.emit(ctx, types.EventConversationInput{ConversationInput: input})
 			return
 		}
 		if input.Record.ID == "" {
@@ -73,12 +76,6 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		s.save(ctx, input)
 		s.unused[input.Record.ID] = true
 		s.emit(ctx, types.EventConversationInput{ConversationInput: input})
-	case types.EventConversationHistorySync:
-		s.emit(ctx, e)
-		select {
-		case <-e.Done:
-		case <-ctx.Done():
-		}
 	case types.EventConversationRecordsUsed:
 		for _, id := range e.IDs {
 			delete(s.unused, id)
