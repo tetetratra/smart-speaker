@@ -106,7 +106,7 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 	if first["model"] != "brain-model" || first["reasoning"].(map[string]any)["effort"] != "low" || first["store"] != true || first["previous_response_id"] != nil {
 		t.Fatal(first)
 	}
-	prompt := first["input"].([]any)[0].(map[string]any)["content"].(string)
+	prompt := promptText(first)
 	if !strings.Contains(prompt, "電気消して") || !strings.Contains(prompt, "寝室の照明はシーン名『消灯』") {
 		t.Fatal("履歴と長期メモリを渡していません", prompt)
 	}
@@ -126,6 +126,45 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 	second := api.payloads[1]
 	input := second["input"].([]any)
 	if second["previous_response_id"] != "resp_1" || len(input) != 1 || input[0].(map[string]any)["type"] != "function_call_output" || input[0].(map[string]any)["call_id"] != "call1" {
+		t.Fatal(second)
+	}
+}
+
+// promptText は、入力の最初のメッセージの文章をつなげて返す。
+func promptText(payload map[string]any) string {
+	var text strings.Builder
+	for _, part := range payload["input"].([]any)[0].(map[string]any)["content"].([]any) {
+		text.WriteString(part.(map[string]any)["text"].(string))
+	}
+	return text.String()
+}
+
+// 履歴にキャッシュの境目を置く。前回の履歴で始まるときは、前回の末尾と今回の末尾の2か所に置き、毎回変わる依頼と日時には置かない。
+func TestPromptPutsCacheBreakpointsAtPreviousAndCurrentHistoryEnd(t *testing.T) {
+	s := testStage(t, &fakeAPI{}, &lightTool{})
+	parts := func() []any {
+		var m map[string]any
+		_ = json.Unmarshal(s.prompt(), &m)
+		return m["content"].([]any)
+	}
+	breakpoints := func(parts []any) int {
+		n := 0
+		for _, part := range parts {
+			if part.(map[string]any)["prompt_cache_breakpoint"] != nil {
+				n++
+			}
+		}
+		return n
+	}
+	first := parts()
+	if len(first) != 2 || breakpoints(first) != 1 || !strings.Contains(first[1].(map[string]any)["text"].(string), "## 現在の日時") {
+		t.Fatal(first)
+	}
+	if err := s.cfg.History.Append(types.ConversationRecord{ID: "2", Role: types.RoleUser, Text: "ありがとう", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	second := parts()
+	if len(second) != 3 || breakpoints(second) != 2 || second[0].(map[string]any)["text"] != first[0].(map[string]any)["text"] || !strings.Contains(second[1].(map[string]any)["text"].(string), "ありがとう") {
 		t.Fatal(second)
 	}
 }

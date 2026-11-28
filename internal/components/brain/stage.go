@@ -50,6 +50,9 @@ type stage struct {
 	node  *graph.Stage
 	cfg   Config
 	tasks sync.WaitGroup
+	// previous は前回の依頼に渡した履歴と長期メモリ。キャッシュの境目を置く位置を決めるのに使う。依頼は並行して動くので mu で守る。
+	mu       sync.Mutex
+	previous string
 }
 
 func NewStage(cfg Config) (*graph.Stage, error) {
@@ -186,6 +189,8 @@ func (s *stage) say(ctx context.Context, req types.BrainRequest, text string, si
 }
 
 // prompt は会話の履歴と長期メモリを1件の入力にする。先頭がそろうよう、変わりにくい長期メモリを先に、増えていく会話を後に置く。
+// キャッシュは明示の境目までしか書かれないので、前回の履歴の末尾と今回の履歴の末尾に境目を置く。
+// 既定の境目（指示とツールの後ろ）だけでは、毎回4万トークン以上ある履歴がキャッシュに当たらず、依頼ごとに読み直していた。
 func (s *stage) prompt() json.RawMessage {
 	var memories []string
 	if s.cfg.Memory != nil {
@@ -196,9 +201,28 @@ func (s *stage) prompt() json.RawMessage {
 		}
 	}
 	// 現在の日時は毎回変わるので、指示ではなく入力の末尾に置く。指示に入れると、その後ろに続く会話の履歴がキャッシュに当たらなくなるため。
-	text := conversation.RestoreContext(s.cfg.History.Snapshot(), memories) + "\n" + requestInstructions + "\n\n" + strings.TrimSpace(conversation.WithCurrentTime("", time.Now()))
-	raw, _ := json.Marshal(map[string]any{"role": "user", "content": text})
+	full := conversation.RestoreContext(s.cfg.History.Snapshot(), memories)
+	content := []any{}
+	for _, part := range s.contextParts(full) {
+		content = append(content, map[string]any{"type": "input_text", "text": part, "prompt_cache_breakpoint": map[string]any{"mode": "explicit"}})
+	}
+	tail := "\n" + requestInstructions + "\n\n" + strings.TrimSpace(conversation.WithCurrentTime("", time.Now()))
+	content = append(content, map[string]any{"type": "input_text", "text": tail})
+	raw, _ := json.Marshal(map[string]any{"role": "user", "content": content})
 	return raw
+}
+
+// contextParts は、前回の履歴で始まるなら [前回の履歴, 増えた分] を、そうでなければ [全体] を返す。
+// 古い履歴がメモリ化されたり長期メモリが変わったりして先頭が変わったときは、前回の分には当たらないので、末尾にだけ境目を置く。
+func (s *stage) contextParts(full string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	previous := s.previous
+	s.previous = full
+	if previous != "" && len(full) > len(previous) && strings.HasPrefix(full, previous) {
+		return []string{previous, full[len(previous):]}
+	}
+	return []string{full}
 }
 
 const requestInstructions = `## 依頼
@@ -248,7 +272,8 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 		"input":        input,
 		"tools":        append(append([]any{}, s.cfg.Tools...), map[string]any{"type": "web_search"}),
 		// 依頼をまたぐ会話の状態は持たせず、依頼ごとに履歴をすべて渡す。依頼の中の続きは previous_response_id でつなぐので、応答は保存する。
-		"store": true,
+		"store":                true,
+		"prompt_cache_options": map[string]any{"mode": "explicit", "ttl": "30m"},
 	}
 	if previous != "" {
 		payload["previous_response_id"] = previous
