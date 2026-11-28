@@ -157,7 +157,7 @@ flowchart LR
     recorder <==>|"HTTPS<br/>メモリ抽出"| openaiResponses
     decision <==>|"HTTPS<br/>発話の振り分け"| openaiDecisions
     brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの Web 検索"| openaiResponses
-    rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話（ローカルの呼びかけ判定を通った発話も）"| recorder
+    rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話（Realtime が会話の外の応答で書き起こしたもの。ローカルの呼びかけ判定を通った発話も）"| recorder
     rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録<br/><br/>EventConversationIdle<br/>無操作の継続<br/>EventConversationRecordsUsed<br/>参照済みの外部記録"| recorder
     brain -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録・話す内容"| recorder
     recorder -->|"EventConversationInput<br/>保存した記録（すべて）"| flow
@@ -338,7 +338,8 @@ sequenceDiagram
     rt->>rtapi: input_audio_buffer.append
     rtapi-->>rt: speech_started（世代を進め、読み上げ中の応答を止める）
     rtapi-->>rt: input_audio_buffer.committed（発話の区切り）
-    rtapi-->>rt: input_audio_transcription.completed「明日の予定を教えて」（文字起こし）
+    rt->>rtapi: response.create（conversation: none、今のセッションの会話を読ませて最後の発話を書き起こす）
+    rtapi-->>rt: response.done「明日の予定を教えて」
     rt->>recorder: ユーザーの発話の記録
     recorder->>flow: 保存した記録（ターンを始める）
     flow->>decision: EventDecisionRequest

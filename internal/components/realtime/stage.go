@@ -15,11 +15,11 @@ import (
 )
 
 type Config struct {
-	WakeMode                                                  *wakemode.Store
-	APIKey, Model, Endpoint, TranscriptionModel, Instructions string
-	TurnDetection, NoiseReduction                             string
-	Generation                                                *generation.Store
-	RotateAfter, IdleTimeout                                  time.Duration
+	WakeMode                              *wakemode.Store
+	APIKey, Model, Endpoint, Instructions string
+	TurnDetection, NoiseReduction         string
+	Generation                            *generation.Store
+	RotateAfter, IdleTimeout              time.Duration
 }
 
 type response struct {
@@ -95,9 +95,6 @@ func NewStages(cfg Config) (transcription, response *graph.Stage, err error) {
 	}
 	if cfg.Model == "" {
 		cfg.Model = "gpt-realtime-2.1"
-	}
-	if cfg.TranscriptionModel == "" {
-		cfg.TranscriptionModel = "gpt-4o-mini-transcribe"
 	}
 	if cfg.TurnDetection == "" {
 		cfg.TurnDetection = "semantic_vad"

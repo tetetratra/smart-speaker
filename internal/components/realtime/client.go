@@ -104,7 +104,6 @@ func sessionUpdate(cfg Config, instructions string) map[string]any {
 		"audio": map[string]any{"input": map[string]any{
 			"format":          map[string]any{"type": "audio/pcm", "rate": 24000},
 			"noise_reduction": map[string]any{"type": cfg.NoiseReduction},
-			"transcription":   map[string]any{"model": cfg.TranscriptionModel, "language": "ja"},
 			"turn_detection":  turnDetection,
 		}},
 	}}
