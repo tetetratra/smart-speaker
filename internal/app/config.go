@@ -26,7 +26,6 @@ type Config struct {
 	// WakeEnergyThresholdは、呼びかけ必須モードで発話とみなすマイクの音量（RMS、0より大きく1以下）。
 	WakeEnergyThreshold        float64
 	APIKey                     string
-	ResponsesModel             string
 	AutomationStorePath        string
 	ConversationHistoryPath    string
 	RealtimeModel              string
@@ -122,7 +121,6 @@ const ConfigPathEnv = "SMART_SPEAKER_CONFIG"
 // legacyEnvVarsは、config.yamlへ移したため読まなくなった環境変数と、移行先の項目。
 // 設定したまま移行を忘れると既定値で動いてしまうため、起動時に警告する。
 var legacyEnvVars = map[string]string{
-	"OPENAI_RESPONSES_MODEL":              "openai.responses_model",
 	"OPENAI_REALTIME_MODEL":               "openai.realtime.model",
 	"OPENAI_REALTIME_VAD":                 "openai.realtime.vad",
 	"OPENAI_REALTIME_TRANSCRIPTION_MODEL": "openai.realtime.transcription_model",
@@ -199,8 +197,7 @@ type configFile struct {
 		ICEAdvertiseIPs []string `yaml:"ice_advertise_ips"`
 	} `yaml:"rtc"`
 	OpenAI struct {
-		ResponsesModel string `yaml:"responses_model"`
-		Realtime       struct {
+		Realtime struct {
 			Model              string `yaml:"model"`
 			VAD                string `yaml:"vad"`
 			NoiseReduction     string `yaml:"noise_reduction"`
@@ -288,7 +285,6 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 	}
 
 	// Responsesは履歴の要約・検索用に使用する。
-	responsesModel := stringOr(file.OpenAI.ResponsesModel, "gpt-5.4-nano-2026-03-17")
 	memoryCfg := MemoryConfig{
 		// 長期メモリの抽出は、古くなった記憶の削除で日付を比べる。gpt-5.4-nano では判断が安定しなかったため、別の既定値にする。
 		Model:     stringOr(file.Memory.Model, "gpt-5.6-luna"),
@@ -332,7 +328,6 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		RealtimeNoiseReduction:     stringOr(file.OpenAI.Realtime.NoiseReduction, "far_field"),
 		RealtimeEndpoint:           strings.TrimSpace(file.OpenAI.Realtime.Endpoint),
 		RealtimeTranscriptionModel: stringOr(file.OpenAI.Realtime.TranscriptionModel, "gpt-4o-mini-transcribe"),
-		ResponsesModel:             responsesModel,
 		DecisionsModel:             stringOr(file.OpenAI.Decisions.Model, "gpt-6-luna"),
 		DecisionsEndpoint:          strings.TrimSpace(file.OpenAI.Decisions.Endpoint),
 		Brain: BrainConfig{
