@@ -82,7 +82,7 @@ func records(s *stage) []types.ConversationInput {
 // ツールを呼んで結果を次の呼び出しに戻し、最後に話す内容を記録として返す。ツールの記録は画面に出す。
 func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 	api := &fakeAPI{replies: []string{
-		`{"output":[{"type":"reasoning","id":"rs_1","encrypted_content":"x"},{"type":"function_call","call_id":"call1","name":"switchbot_execute_scene","arguments":"{\"scene\":\"消灯\"}"}]}`,
+		`{"id":"resp_1","output":[{"type":"reasoning","id":"rs_1"},{"type":"function_call","call_id":"call1","name":"switchbot_execute_scene","arguments":"{\"scene\":\"消灯\"}"}]}`,
 		`{"output":[{"type":"message","content":[{"type":"output_text","text":"寝室の電気を消したよ。"}]}]}`,
 	}}
 	tool := &lightTool{}
@@ -103,7 +103,7 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 		t.Fatal(answer)
 	}
 	first := api.payloads[0]
-	if first["model"] != "brain-model" || first["reasoning"].(map[string]any)["effort"] != "low" || first["store"] != false {
+	if first["model"] != "brain-model" || first["reasoning"].(map[string]any)["effort"] != "low" || first["store"] != true || first["previous_response_id"] != nil {
 		t.Fatal(first)
 	}
 	prompt := first["input"].([]any)[0].(map[string]any)["content"].(string)
@@ -122,9 +122,10 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 	if strings.Join(names, ",") != "function:switchbot_execute_scene,web_search:" {
 		t.Fatal("組み込みの web_search を渡していません", names)
 	}
-	// 2回目は、1回目の出力（推論・関数呼び出し）と関数の結果を入力に足す。
-	second := api.payloads[1]["input"].([]any)
-	if len(second) != 4 || second[3].(map[string]any)["type"] != "function_call_output" || second[3].(map[string]any)["call_id"] != "call1" {
+	// 2回目は、1回目の応答の続きとして、関数の結果だけを送る（組み込みの Web 検索の内容を引き継ぐため）。
+	second := api.payloads[1]
+	input := second["input"].([]any)
+	if second["previous_response_id"] != "resp_1" || len(input) != 1 || input[0].(map[string]any)["type"] != "function_call_output" || input[0].(map[string]any)["call_id"] != "call1" {
 		t.Fatal(second)
 	}
 }

@@ -116,7 +116,11 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		last := history[len(history)-1]
 		log.Printf("brain: 依頼 %s 受付 generation=%d 対象=%s(%s) %q", req.RequestID, req.GenerationID, last.Role, last.Source, last.Text)
 	}
+	// 1回の依頼の中では、2回目以降の呼び出しを前の応答の続き（previous_response_id）にして、ツールの結果だけを送る。
+	// 前の出力を入力に戻す形では、組み込みの Web 検索が読んだ内容が引き継がれず、
+	// 実機で、検索結果をもとに書いた内容を次の呼び出しで「根拠がない」と取り消していたため。
 	input := []json.RawMessage{s.prompt()}
+	previous := ""
 	for step := 0; step < maxSteps; step++ {
 		if s.stale(req) {
 			log.Printf("brain: 依頼 %s は世代が進んだため打ち切りました", req.RequestID)
@@ -124,7 +128,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			s.say(ctx, req, "", true)
 			return
 		}
-		out, err := s.call(ctx, input)
+		out, err := s.call(ctx, input, previous)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -133,7 +137,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			s.say(ctx, req, failedText, false)
 			return
 		}
-		input = append(input, out.items...)
+		previous, input = out.id, nil
 		if len(out.calls) == 0 {
 			log.Printf("brain: 依頼 %s 完了 回数=%d 所要=%s", req.RequestID, step+1, time.Since(started).Round(time.Millisecond))
 			text := strings.TrimSpace(out.text)
@@ -230,21 +234,24 @@ type functionCall struct {
 }
 
 type output struct {
-	// items は、次の呼び出しの入力へそのまま戻す出力（推論・関数呼び出し・メッセージなど）。
+	// id は応答の ID。次の呼び出しで previous_response_id に渡す。items は出力の各項目（ログ用）。
+	id    string
 	items []json.RawMessage
 	calls []functionCall
 	text  string
 }
 
-func (s *stage) call(ctx context.Context, input []json.RawMessage) (output, error) {
+func (s *stage) call(ctx context.Context, input []json.RawMessage, previous string) (output, error) {
 	payload := map[string]any{
 		"model":        s.cfg.Model,
 		"instructions": s.cfg.Instructions,
 		"input":        input,
 		"tools":        append(append([]any{}, s.cfg.Tools...), map[string]any{"type": "web_search"}),
-		// 会話の状態は API 側に持たせず、毎回すべてを渡す。推論の中身は暗号化したものを受け取って次の呼び出しに戻す。
-		"store":   false,
-		"include": []string{"reasoning.encrypted_content"},
+		// 依頼をまたぐ会話の状態は持たせず、依頼ごとに履歴をすべて渡す。依頼の中の続きは previous_response_id でつなぐので、応答は保存する。
+		"store": true,
+	}
+	if previous != "" {
+		payload["previous_response_id"] = previous
 	}
 	if s.cfg.ReasoningEffort != "" {
 		payload["reasoning"] = map[string]any{"effort": s.cfg.ReasoningEffort}
@@ -269,6 +276,7 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage) (output, erro
 		return output{}, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(msg)))
 	}
 	var decoded struct {
+		ID     string            `json:"id"`
 		Output []json.RawMessage `json:"output"`
 		Usage  struct {
 			InputTokens        int `json:"input_tokens"`
@@ -282,7 +290,7 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage) (output, erro
 		return output{}, fmt.Errorf("応答の読み取り: %w", err)
 	}
 	log.Printf("brain: 使用量 入力=%d（キャッシュ=%d） 出力=%d", decoded.Usage.InputTokens, decoded.Usage.InputTokensDetails.CachedTokens, decoded.Usage.OutputTokens)
-	var out output
+	out := output{id: decoded.ID}
 	var text strings.Builder
 	for _, raw := range decoded.Output {
 		var item struct {
