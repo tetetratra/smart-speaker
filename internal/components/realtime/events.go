@@ -216,10 +216,12 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 const transcriptMetadataKey = "transcript_item"
 
 // transcribeInstructions は、書き起こしの応答への指示。
-const transcribeInstructions = "この音声を、聞こえたとおりに、言い換えずに日本語で書き起こしてください。書き起こした文だけを出力してください。人の声が聞き取れないときは何も出力しないでください。"
+const transcribeInstructions = "これは、日本語で話しかけられる家庭用の音声アシスタントとユーザーの会話です。会話の最後にあるユーザーの音声の発話を、聞こえたとおりに、言い換えずに書き起こしてください。返事はせず、書き起こした文だけを出力してください。人の声が聞き取れないときは何も出力しないでください。"
 
 // transcribe は、確定したユーザーの音声を、会話の外の応答（conversation: none）で Realtime 自身に書き起こさせる。
 // 応答に使うのと同じモデルが聞いた内容を記録に残すため、別の文字起こしモデルは使わない。
+// 入力は応答と同じ今のセッションの会話にする。その音声だけを渡すと、文脈がないため雑音に弱く、
+// 実機で「Thanks for watching」のような決まり文句を返した（同じ音声への応答は正しく聞き取れていた）。
 // 会話の外の応答は、生成中の応答があっても並行して作れる。
 func (s *stage) transcribe(itemID string) {
 	if _, ok := s.userGenerations[itemID]; !ok || itemID == "" {
@@ -227,7 +229,6 @@ func (s *stage) transcribe(itemID string) {
 	}
 	s.transport.send(map[string]any{"type": "response.create", "response": map[string]any{
 		"conversation": "none", "output_modalities": []string{"text"}, "instructions": transcribeInstructions,
-		"input":    []any{map[string]any{"type": "item_reference", "id": itemID}},
 		"metadata": map[string]string{transcriptMetadataKey: itemID},
 	}})
 }

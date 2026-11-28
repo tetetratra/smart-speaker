@@ -167,7 +167,7 @@ func TestSessionStartIsRecorded(t *testing.T) {
 	t.Fatal("セッション開始の目印がありません", r.history.Snapshot())
 }
 
-// 発話が確定したら、その音声だけを会話の外の応答で書き起こさせ、結果をユーザーの発話の記録にする。
+// 発話が確定したら、今のセッションの会話を読ませて、会話の外の応答で書き起こさせ、結果をユーザーの発話の記録にする。
 // 書き起こしの応答は生成中の応答として扱わないので、応答依頼はそのまま送れる。
 func TestCommittedAudioIsTranscribedOutOfBand(t *testing.T) {
 	s := newTestStage(t)
@@ -177,8 +177,7 @@ func TestCommittedAudioIsTranscribedOutOfBand(t *testing.T) {
 	<-s.transcription.Downstream
 	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.committed", "item_id": "user1"})
 	request := popCommand(t, s, "response.create")["response"].(map[string]any)
-	input := request["input"].([]any)[0].(map[string]any)
-	if request["conversation"] != "none" || input["type"] != "item_reference" || input["id"] != "user1" {
+	if _, ok := request["input"]; request["conversation"] != "none" || ok {
 		t.Fatal(request)
 	}
 	metadata := map[string]any{transcriptMetadataKey: "user1"}
