@@ -137,6 +137,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		if len(out.calls) == 0 {
 			log.Printf("brain: 依頼 %s 完了 回数=%d 所要=%s", req.RequestID, step+1, time.Since(started).Round(time.Millisecond))
 			text := strings.TrimSpace(out.text)
+			if text == "" {
+				// 何も話さないと判断した理由を後から追えるよう、最後の出力の中身を残す（推論の暗号文は除く）。
+				log.Printf("brain: 依頼 %s 最後の出力 %s", req.RequestID, outputSummary(out.items))
+			}
 			s.say(ctx, req, text, text == "")
 			return
 		}
@@ -306,4 +310,20 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage) (output, erro
 	}
 	out.text = text.String()
 	return out, nil
+}
+
+// outputSummary は、Responses API の出力の各項目を、推論の暗号文を除いて1行にまとめる。
+func outputSummary(items []json.RawMessage) string {
+	parts := make([]string, 0, len(items))
+	for _, raw := range items {
+		var item map[string]any
+		if json.Unmarshal(raw, &item) != nil {
+			continue
+		}
+		delete(item, "encrypted_content")
+		delete(item, "id")
+		b, _ := json.Marshal(item)
+		parts = append(parts, string(b))
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
 }

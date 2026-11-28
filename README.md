@@ -357,7 +357,7 @@ sequenceDiagram
         cal-->>brain: 予定の一覧
         brain->>recorder: ツールの記録（画面のホワイトボードにも出る）
         brain->>rapi: 関数の結果を足して、もう一度呼ぶ
-        rapi-->>brain: 話すことと参考（話すことの1〜5倍）
+        rapi-->>brain: 要点と参考（要点の1〜5倍）
     end
 
     brain->>recorder: 頭脳AIの話す内容の記録
@@ -365,7 +365,7 @@ sequenceDiagram
     flow->>rt: EventResponseRequest（用意した内容）
     Note over flow: ターンを終える
     rt->>rtapi: system の item ＋ response.create（一次応答の生成が終わってから）
-    rtapi-->>rt: 話すことを会話の流れに合わせて言い直した文
+    rtapi-->>rt: 要点を会話の流れに合わせて話し言葉に言い直した文
     rt->>speak: EventResponseText
     speak->>user: 答えの音声
     rt->>recorder: 読み上げ終えた区切りごとに、モデルの発話の記録
