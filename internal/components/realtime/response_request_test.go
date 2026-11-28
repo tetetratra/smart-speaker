@@ -166,3 +166,30 @@ func TestSessionStartIsRecorded(t *testing.T) {
 	}
 	t.Fatal("セッション開始の目印がありません", r.history.Snapshot())
 }
+
+// 発話が確定したら、その音声だけを会話の外の応答で書き起こさせ、結果をユーザーの発話の記録にする。
+// 書き起こしの応答は生成中の応答として扱わないので、応答依頼はそのまま送れる。
+func TestCommittedAudioIsTranscribedOutOfBand(t *testing.T) {
+	s := newTestStage(t)
+	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_started", "item_id": "user1"})
+	gen := s.cfg.Generation.Current()
+	<-s.transcription.Downstream
+	<-s.transcription.Downstream
+	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.committed", "item_id": "user1"})
+	request := popCommand(t, s, "response.create")["response"].(map[string]any)
+	input := request["input"].([]any)[0].(map[string]any)
+	if request["conversation"] != "none" || input["type"] != "item_reference" || input["id"] != "user1" {
+		t.Fatal(request)
+	}
+	metadata := map[string]any{transcriptMetadataKey: "user1"}
+	serverEventForTest(s, map[string]any{"type": "response.created", "response": map[string]any{"id": "t1", "metadata": metadata}})
+	if s.active != "" {
+		t.Fatal("書き起こしの応答を生成中の応答として扱いました", s.active)
+	}
+	serverEventForTest(s, map[string]any{"type": "response.done", "response": map[string]any{"id": "t1", "status": "completed", "metadata": metadata,
+		"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": " 明日の天気を教えて\n"}}}}}})
+	record := (<-s.transcription.Downstream).(types.EventConversationInput).Record
+	if record.Role != types.RoleUser || record.Text != "明日の天気を教えて" || record.GenerationID != gen {
+		t.Fatal(record)
+	}
+}

@@ -27,7 +27,7 @@ func TestRealtimeConversationLocal(t *testing.T) {
 	backend, handler := localverify.New(ctx)
 	fake := httptest.NewServer(handler)
 	defer fake.Close()
-	cfg := app.Config{APIKey: "local", ResponsesModel: "local", RealtimeEndpoint: strings.Replace(fake.URL, "http", "ws", 1) + "/realtime", TTSProvider: "voicevox", Voicevox: app.VoicevoxConfig{Endpoint: fake.URL}, Memory: app.MemoryConfig{Model: "local"},
+	cfg := app.Config{APIKey: "local", RealtimeEndpoint: strings.Replace(fake.URL, "http", "ws", 1) + "/realtime", TTSProvider: "voicevox", Voicevox: app.VoicevoxConfig{Endpoint: fake.URL}, Memory: app.MemoryConfig{Model: "local"},
 		DecisionsEndpoint:       fake.URL + "/decisions",
 		Brain:                   app.BrainConfig{Endpoint: fake.URL + "/responses", Model: "local"},
 		ConversationHistoryPath: filepath.Join(t.TempDir(), "conversation-history.json")}

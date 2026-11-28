@@ -14,13 +14,13 @@ import (
 )
 
 type serverEvent struct {
-	Type                                     string `json:"type"`
-	ItemID                                   string `json:"item_id"`
-	ResponseID                               string `json:"response_id"`
-	PreviousItemID                           string `json:"previous_item_id"`
-	Delta, Text, Transcript, Name, Arguments string
-	CallID                                   string `json:"call_id"`
-	Item                                     struct {
+	Type                         string `json:"type"`
+	ItemID                       string `json:"item_id"`
+	ResponseID                   string `json:"response_id"`
+	PreviousItemID               string `json:"previous_item_id"`
+	Delta, Text, Name, Arguments string
+	CallID                       string `json:"call_id"`
+	Item                         struct {
 		ID, Type, Role, Text string
 		// Phase は、応答の item が前置き（commentary）か最終回答（final_answer）か。
 		Phase string `json:"phase"`
@@ -28,8 +28,11 @@ type serverEvent struct {
 	Response struct {
 		ID, Status string
 		Metadata   map[string]string
-		Output     []struct{ ID, Type, Text string }
-		Usage      *usage
+		Output     []struct {
+			ID, Type, Text string
+			Content        []struct{ Text string }
+		}
+		Usage *usage
 	} `json:"response"`
 	Error struct{ Code, Message string } `json:"error"`
 }
@@ -51,7 +54,7 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 				s.transport.send(map[string]any{"type": "conversation.item.delete", "item_id": e.ItemID})
 			}
 			return
-		case "input_audio_buffer.speech_started", "input_audio_buffer.speech_stopped", "conversation.item.input_audio_transcription.completed", "conversation.item.input_audio_transcription.failed":
+		case "input_audio_buffer.speech_started", "input_audio_buffer.speech_stopped":
 			return
 		}
 	}
@@ -107,16 +110,9 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		if s.awaitingInputCommit == e.ItemID {
 			s.awaitingInputCommit = ""
 		}
-		// 応答はここでは始めない。文字起こしが確定したら会話の流れが振り分け、応答依頼として届く。
+		// 応答はここでは始めない。書き起こしが届いたら会話の流れが振り分け、応答依頼として届く。
+		s.transcribe(e.ItemID)
 		s.maybeRespond(ctx)
-	case "conversation.item.input_audio_transcription.completed":
-		gen, ok := s.userGenerations[e.ItemID]
-		if !ok {
-			return
-		}
-		s.record(ctx, e.ItemID, types.RoleUser, e.Transcript, gen)
-	case "conversation.item.input_audio_transcription.failed":
-		s.status(ctx, "error", "入力の文字起こしに失敗しました。音声による会話は継続します。")
 	case "conversation.item.added", "conversation.item.created":
 		s.previous[e.Item.ID] = e.PreviousItemID
 		delete(s.repairs, e.Item.ID)
@@ -125,6 +121,10 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		delete(s.repairs, e.ItemID)
 		s.maybeRespond(ctx)
 	case "response.created":
+		// 書き起こしの応答は会話の外で作るので、生成中の応答としては扱わない。
+		if e.Response.Metadata[transcriptMetadataKey] != "" {
+			return
+		}
 		gen64, err := strconv.ParseUint(e.Response.Metadata["generation"], 10, 64)
 		if err != nil {
 			s.status(ctx, "error", "応答の世代情報を確認できませんでした")
@@ -188,6 +188,10 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		s.outputDone(ctx, r, e.ResponseID, e.ItemID, e.Text)
 	case "response.done":
 		logUsage(e.Response.Usage)
+		if itemID := e.Response.Metadata[transcriptMetadataKey]; itemID != "" {
+			s.transcribed(ctx, itemID, e.Response.Status, e)
+			return
+		}
 		// 最終回答がなく前置きだけだった応答は、取っておいた前置きを読み上げる。
 		if r := s.responses[e.Response.ID]; r != nil && !r.final {
 			for _, c := range r.commentary {
@@ -206,6 +210,45 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 	case "error":
 		s.disconnect(ctx, fmt.Errorf("Realtime API: %s (%s)", e.Error.Message, e.Error.Code))
 	}
+}
+
+// transcriptMetadataKey は、書き起こしの応答の metadata で、書き起こす発話の item ID を入れるキー。
+const transcriptMetadataKey = "transcript_item"
+
+// transcribeInstructions は、書き起こしの応答への指示。
+const transcribeInstructions = "この音声を、聞こえたとおりに、言い換えずに日本語で書き起こしてください。書き起こした文だけを出力してください。人の声が聞き取れないときは何も出力しないでください。"
+
+// transcribe は、確定したユーザーの音声を、会話の外の応答（conversation: none）で Realtime 自身に書き起こさせる。
+// 応答に使うのと同じモデルが聞いた内容を記録に残すため、別の文字起こしモデルは使わない。
+// 会話の外の応答は、生成中の応答があっても並行して作れる。
+func (s *stage) transcribe(itemID string) {
+	if _, ok := s.userGenerations[itemID]; !ok || itemID == "" {
+		return
+	}
+	s.transport.send(map[string]any{"type": "response.create", "response": map[string]any{
+		"conversation": "none", "output_modalities": []string{"text"}, "instructions": transcribeInstructions,
+		"input":    []any{map[string]any{"type": "item_reference", "id": itemID}},
+		"metadata": map[string]string{transcriptMetadataKey: itemID},
+	}})
+}
+
+// transcribed は、書き起こしの応答の結果を、ユーザーの発話の記録にする。
+func (s *stage) transcribed(ctx context.Context, itemID, status string, e serverEvent) {
+	gen, ok := s.userGenerations[itemID]
+	if !ok {
+		return
+	}
+	if status != "completed" {
+		s.status(ctx, "error", "入力の書き起こしに失敗しました。音声による会話は継続します。")
+		return
+	}
+	var text strings.Builder
+	for _, out := range e.Response.Output {
+		for _, part := range out.Content {
+			text.WriteString(part.Text)
+		}
+	}
+	s.record(ctx, itemID, types.RoleUser, strings.TrimSpace(text.String()), gen)
 }
 
 // outputText は応答の文章の差分を読み上げへ流し、読み上げ前に止めたときの補正に使えるよう覚えておく。

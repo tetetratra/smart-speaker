@@ -73,7 +73,6 @@ func (b *Backend) Say(text string) error {
 		map[string]any{"type": "input_audio_buffer.speech_started", "item_id": b.user},
 		map[string]any{"type": "input_audio_buffer.speech_stopped", "item_id": b.user},
 		map[string]any{"type": "input_audio_buffer.committed", "item_id": b.user},
-		map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": b.user, "transcript": text},
 	} {
 		if err := b.send(event); err != nil {
 			return err
@@ -133,6 +132,20 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 			}
 			b.send(map[string]any{"type": "conversation.item.added", "item": m["item"], "previous_item_id": m["previous_item_id"]})
 		case "response.create":
+			// 書き起こしの応答（会話の外の応答）には、話したことにした文をそのまま返す。
+			if response := m["response"].(map[string]any); response["conversation"] == "none" {
+				id := "transcript/" + b.user
+				for _, event := range []any{
+					map[string]any{"type": "response.created", "response": map[string]any{"id": id, "metadata": response["metadata"]}},
+					map[string]any{"type": "response.done", "response": map[string]any{"id": id, "status": "completed", "metadata": response["metadata"],
+						"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": b.text}}}}}},
+				} {
+					if err = b.send(event); err != nil {
+						break
+					}
+				}
+				break
+			}
 			responseID, itemID := fmt.Sprintf("response%d", b.count), fmt.Sprintf("assistant%d", b.count)
 			metadata := m["response"].(map[string]any)["metadata"]
 			text := "確認しました。\n" + b.text + "。続けて話してください。"

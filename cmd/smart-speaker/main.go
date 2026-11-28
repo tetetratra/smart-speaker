@@ -38,7 +38,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/plugins/playbackvolume"
 	"github.com/tetetratra/smart-speaker/internal/plugins/switchbot"
 	"github.com/tetetratra/smart-speaker/internal/plugins/userlocation"
-	"github.com/tetetratra/smart-speaker/internal/plugins/websearch"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/states/generation"
 	"github.com/tetetratra/smart-speaker/internal/tools"
@@ -70,12 +69,11 @@ func main() {
 		log.Fatalf("failed to init conversation history: %v", err)
 	}
 	services := runtimeServices{AppContext: ctx, TTS: ttsSelector, History: historyStore}
-	// グラフの外からの入力（Claude Codeの通知・Web検索の結果・位置や室温などの変化）は、gateway を通ってグラフへ入る。
+	// グラフの外からの入力（Claude Codeの通知・位置や室温などの変化）は、gateway を通ってグラフへ入る。
 	// サービスはグラフのコンポーネントより先に作るので、gateway だけ先に作って送り口を渡す。
 	services.Gateway = gateway.New()
 	services.Deliver = services.Gateway.Deliver
-	services.Plugins, err = buildPlugins(plugin.Deps{AppContext: ctx, Deliver: services.Deliver, Config: cfg.DecodePluginConfig, DataDir: filepath.Dir(cfg.Memory.StorePath),
-		OpenAI: plugin.OpenAIConfig{APIKey: cfg.APIKey, ResponsesModel: cfg.ResponsesModel}})
+	services.Plugins, err = buildPlugins(plugin.Deps{AppContext: ctx, Deliver: services.Deliver, Config: cfg.DecodePluginConfig, DataDir: filepath.Dir(cfg.Memory.StorePath)})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -203,7 +201,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	// Realtime はツールを持たず会話だけで返事をするので、ツールの使い方を含むプラグインの指示は頭脳AIにだけ渡す。
 	stages.transcription, stages.response, err = realtime.NewStages(realtime.Config{
 		WakeMode: services.WakeMode,
-		APIKey:   cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint, TranscriptionModel: cfg.RealtimeTranscriptionModel,
+		APIKey:   cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint,
 		TurnDetection: cfg.RealtimeVAD, NoiseReduction: cfg.RealtimeNoiseReduction,
 		Instructions: cfg.SystemPrompt, Generation: generationStore,
 		IdleTimeout: cfg.ConversationIdleTimeout,
@@ -218,7 +216,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	stages.brain, err = brain.NewStage(brain.Config{APIKey: cfg.APIKey, Endpoint: cfg.Brain.Endpoint,
 		Model: cfg.Brain.Model, ReasoningEffort: cfg.Brain.ReasoningEffort,
 		Instructions: plugin.Instructions(cfg.BrainSystemPrompt, services.Plugins),
-		Tools:        brainTools(toolSchemas), Executor: execution.New(toolHandlers),
+		Tools:        toolSchemas, Executor: execution.New(toolHandlers),
 		History: historyStore, Memory: memoryStore, Generation: generationStore,
 	})
 	if err != nil {
@@ -265,19 +263,6 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	stages.tts.Name = "tts"
 	stages.rtcpeer.Name = "rtcpeer"
 	return stages, nil
-}
-
-// brainTools は頭脳AIに渡すツール定義を返す。Web検索は Responses API 組み込みの web_search を頭脳AIが使うので、
-// 結果が後から届く web_search プラグインのツールは渡さない（予約ジョブのスクリプトからは引き続き呼べる）。
-func brainTools(definitions []any) []any {
-	result := make([]any, 0, len(definitions))
-	for _, definition := range definitions {
-		if tool, ok := definition.(map[string]any); ok && tool["name"] == websearch.ToolName {
-			continue
-		}
-		result = append(result, definition)
-	}
-	return result
 }
 
 func buildToolRegistry(cfg app.Config, memoryStore *memory.Store, services runtimeServices) ([]any, map[string]tools.Handler) {
@@ -357,7 +342,6 @@ func buildPlugins(deps plugin.Deps) ([]plugin.Plugin, error) {
 		userlocation.New(deps),
 		playbackvolume.New(deps),
 		switchBot,
-		websearch.New(deps),
 		calendar,
 		claudeCode,
 		mcp,
