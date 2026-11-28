@@ -53,7 +53,7 @@ observe:
 		}
 	}
 	if !recorded {
-		t.Fatal("待機の記録が会話管理へ送られていません")
+		t.Fatal("待機の記録が記録係へ送られていません")
 	}
 	results := 0
 	for _, record := range r.records() {
@@ -97,13 +97,13 @@ func TestNearFieldNoiseReductionCanBeSelected(t *testing.T) {
 }
 
 func TestInvalidNoiseReductionFailsBeforeConnecting(t *testing.T) {
-	if _, err := NewStage(Config{APIKey: "local", NoiseReduction: "invalid"}); err == nil {
+	if _, _, err := NewStages(Config{APIKey: "local", NoiseReduction: "invalid"}); err == nil {
 		t.Fatal("未対応のノイズ除去設定が受理されました")
 	}
 }
 
 func TestInvalidTurnDetectionFailsBeforeConnecting(t *testing.T) {
-	if _, err := NewStage(Config{APIKey: "local", TurnDetection: "invalid"}); err == nil {
+	if _, _, err := NewStages(Config{APIKey: "local", TurnDetection: "invalid"}); err == nil {
 		t.Fatal("未対応の発話区切り設定が受理されました")
 	}
 }

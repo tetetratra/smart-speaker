@@ -61,7 +61,8 @@ flowchart LR
     browser{{"ブラウザ<br/>web/"}}
     chat["wschat<br/>画面連携"]
     localStt{{"local-stt<br/>ローカル文字起こし"}}
-    rt["realtime<br/>Realtime連携"]
+    rtIn["realtime-transcription<br/>Realtime連携（音声入力・文字起こし）"]
+    rtOut["realtime-response<br/>Realtime連携（応答生成）"]
     openaiRealtime{{"OpenAI Realtime API<br/>wss://api.openai.com/v1/realtime"}}
     elevenLabs{{"ElevenLabs API<br/>https://api.elevenlabs.io"}}
     voicevox{{"VOICEVOX<br/>http://voicevox:50021"}}
@@ -89,24 +90,26 @@ flowchart LR
     browser <==>|"WebSocket<br/>画面・WebRTC制御"| chat
     output ==>|"WebRTC<br/>応答音声"| browser
     wake <==>|"HTTP<br/>文字起こし"| localStt
-    rt <==>|"WebSocket<br/>会話セッション"| openaiRealtime
+    rtIn <==>|"WebSocket<br/>会話セッション（rtIn と rtOut で1本を共有）"| openaiRealtime
+    rtOut <==>|"WebSocket<br/>会話セッション（共有）"| openaiRealtime
     chat -->|"EventRTCSignal<br/>WebRTC制御"| peer
     peer -->|"EventRTCSignal<br/>WebRTC制御"| chat
     peer -->|"EventRTCPeerAudioFrame<br/>マイク音声フレーム<br/>EventRTCPeerOutputSink<br/>音声送信先"| wake
     peer -->|"EventRTCPeerOutputSink<br/>音声送信先"| output
-    wake -->|"EventRTCPeerAudioFrame<br/>マイク音声フレーム<br/>EventRTCPeerOutputSink<br/>音声送信先<br/>EventLocalWakeUtterance<br/>呼びかけ判定済み発話"| rt
+    wake -->|"EventRTCPeerAudioFrame<br/>マイク音声フレーム<br/>EventRTCPeerOutputSink<br/>音声送信先<br/>EventLocalWakeUtterance<br/>呼びかけ判定済み発話"| rtIn
     wake -->|"EventWakeTranscription<br/>呼びかけ文字起こし結果"| chat
-    rt -->|"EventResponseText<br/>応答テキスト"| segment
+    rtOut -->|"EventResponseText<br/>応答テキスト"| segment
     segment -->|"EventTimelineItem<br/>発話項目<br/>EventAgentTimelineEnd<br/>応答終了"| ttsNode
     ttsNode -->|"EventPlayableSpeech<br/>合成音声<br/>EventAgentTimelineEnd<br/>応答終了"| frame
     frame -->|"EventAudioFrame<br/>音声フレーム"| pace
     pace -->|"EventAudioFrame<br/>音声フレーム"| output
-    output -->|"EventAudioSent<br/>音声送信済み"| rt
+    output -->|"EventAudioSent<br/>音声送信済み"| rtOut
     output -->|"EventAudioSent<br/>音声送信済み"| chat
-    rt -->|"EventGenerationChanged<br/>応答世代の変更<br/>EventSpeechStart<br/>発話開始<br/>EventSpeechEnd<br/>発話終了<br/>EventRealtimeStatus<br/>Realtime接続状態<br/>SessionReset<br/>セッションリセット"| chat
+    rtIn -->|"EventGenerationChanged<br/>応答世代の変更<br/>EventSpeechStart<br/>発話開始<br/>EventSpeechEnd<br/>発話終了<br/>EventRealtimeStatus<br/>Realtime接続状態<br/>SessionReset<br/>セッションリセット"| chat
     ttsNode <==>|"HTTPS<br/>音声合成"| elevenLabs
     ttsNode <==>|"HTTP<br/>音声合成"| voicevox
-    rt <-.->|"世代の更新・判定"| generationStore
+    rtIn <-.->|"世代の更新・判定"| generationStore
+    rtOut <-.->|"世代の更新・判定"| generationStore
     generationStore -.->|"古い世代の破棄"| segment
     generationStore -.->|"古い世代の破棄"| ttsNode
     generationStore -.->|"古い世代の破棄"| frame
@@ -114,7 +117,7 @@ flowchart LR
     generationStore -.->|"古い世代の破棄"| output
     generationStore -.->|"古い世代の破棄"| chat
     wake <-.->|"呼びかけ判定"| wakeModeStore
-    rt <-.->|"状態の参照、会話中の延長"| wakeModeStore
+    rtIn <-.->|"状態の参照、会話中の延長"| wakeModeStore
     ttsSelectionStore -.->|"使う音声合成"| ttsNode
     browser <-.->|"参照・切替"| ttsSelectionStore
 ```
@@ -123,9 +126,10 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    manager["conversationmanager<br/>会話管理"]
+    recorder["conversationrecorder<br/>会話の記録"]
     openaiResponses{{"OpenAI Responses API<br/>https://api.openai.com/v1/responses"}}
-    rt["realtime<br/>Realtime連携"]
+    rtIn["realtime-transcription<br/>Realtime連携（音声入力・文字起こし）"]
+    rtOut["realtime-response<br/>Realtime連携（応答生成）"]
     tool["toolcaller<br/>ツール実行"]
     webSearchTool("【Web検索】<br/>web_search")
     scheduler["automation<br/>予約ジョブ"]
@@ -143,27 +147,28 @@ flowchart LR
         automationStore[("automations<br/>予約ジョブ")]
     end
 
-    manager <==>|"HTTPS<br/>メモリ抽出"| openaiResponses
-    rt -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話・ツールの記録<br/>EventConversationInput{ModelAlreadyKnows: true, UserAlreadyKnows: true}<br/>モデルの発話・遮られた記録などの記録<br/>EventConversationInput{ModelShouldRespond: true}<br/>ローカルの呼びかけ判定を通った発話<br/><br/>EventConversationHistorySync<br/>会話履歴の読み出し同期<br/>EventConversationIdle<br/>無操作の継続<br/>EventConversationRecordsUsed<br/>参照済みの外部記録"| manager
-    manager --->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼・ローカルの呼びかけ判定を通った発話<br/><br/>EventConversationHistorySync<br/>会話履歴の読み出し同期"| rt
-    rt -->|"EventToolRequest<br/>ツール実行依頼"| tool
-    tool --->|"EventConversationCommitRequest<br/>ツール結果の会話反映依頼"| rt
-    manager -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（schedule.source が一致するジョブを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
+    recorder <==>|"HTTPS<br/>メモリ抽出"| openaiResponses
+    rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話<br/>EventConversationInput{ModelShouldRespond: true}<br/>ローカルの呼びかけ判定を通った発話"| recorder
+    rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録<br/>EventConversationInput{ModelAlreadyKnows: true, UserAlreadyKnows: true}<br/>モデルの発話・遮られた記録などの記録<br/><br/>EventConversationHistorySync<br/>会話履歴の読み出し同期<br/>EventConversationIdle<br/>無操作の継続<br/>EventConversationRecordsUsed<br/>参照済みの外部記録"| recorder
+    recorder --->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼・ローカルの呼びかけ判定を通った発話<br/><br/>EventConversationHistorySync<br/>会話履歴の読み出し同期"| rtOut
+    rtOut -->|"EventToolRequest<br/>ツール実行依頼"| tool
+    tool --->|"EventConversationCommitRequest<br/>ツール結果の会話反映依頼"| rtOut
+    recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（schedule.source が一致するジョブを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
     scheduler -->|"ジョブのスクリプトを実行"| runner
     runner -->|"remind・ツールの呼び出しと結果・スクリプトの失敗"| scheduler
-    scheduler -->|"EventConversationInput{ModelShouldRespond: true}<br/>remind<br/>EventConversationInput{}<br/>スクリプトから呼んだツールの記録・スクリプトの失敗"| manager
+    scheduler -->|"EventConversationInput{ModelShouldRespond: true}<br/>remind<br/>EventConversationInput{}<br/>スクリプトから呼んだツールの記録・スクリプトの失敗"| recorder
     tool -->|"呼び出し<br/>受け付けだけ返る"| webSearchTool
     runner -->|"スクリプトからの呼び出し"| webSearchTool
     webSearchTool -->|"Deliver<br/>後から届く検索結果"| gateway
     locationAPI -->|"Deliver<br/>居場所の変化"| gateway
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
     hub2Watcher -->|"Deliver<br/>温度・湿度・明るさの段階の変化"| gateway
-    gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化"| manager
-    manager <-.->|"記録、無操作が続いたときに<br/>時間がたった・大きくなりすぎた古い会話を取り出し"| historyStore
-    historyStore -.->|"接続時の文脈復元"| rt
-    memoryStore -.->|"接続時の文脈"| rt
-    manager <-.->|"古い会話からの抽出結果"| memoryStore
-    manager -->|"EventConversationRecordAdded<br/>画面に出す記録の追加"| chat
+    gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化"| recorder
+    recorder <-.->|"記録、無操作が続いたときに<br/>時間がたった・大きくなりすぎた古い会話を取り出し"| historyStore
+    historyStore -.->|"接続時の文脈復元"| rtOut
+    memoryStore -.->|"接続時の文脈"| rtOut
+    recorder <-.->|"古い会話からの抽出結果"| memoryStore
+    recorder -->|"EventConversationRecordAdded<br/>画面に出す記録の追加"| chat
     chat ==>|"WebSocket<br/>記録の追加<br/>（ユーザーの発話は吹き出し、それ以外はホワイトボード）"| browser
     scheduler <-.->|"期限の来た予約の読み出し・次回時刻の保存"| automationStore
 ```
@@ -172,7 +177,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    rt["realtime<br/>Realtime連携"]
+    rtOut["realtime-response<br/>Realtime連携（応答生成）"]
     tool["toolcaller<br/>ツール実行"]
     scheduler["automation<br/>予約ジョブ"]
     runner("script.Runner<br/>スクリプト実行")
@@ -210,8 +215,8 @@ flowchart LR
     locationStore[("【現在地】<br/>userlocation<br/>ユーザーの居場所")]
     browser{{"ブラウザ<br/>web/"}}
 
-    rt -->|"EventToolRequest<br/>ツール実行依頼"| tool
-    tool -->|"EventConversationCommitRequest<br/>ツール結果の会話反映依頼"| rt
+    rtOut -->|"EventToolRequest<br/>ツール実行依頼"| tool
+    tool -->|"EventConversationCommitRequest<br/>ツール結果の会話反映依頼"| rtOut
     tool -->|"ツール呼び出し"| toolset
     scheduler -->|"ジョブのスクリプトを実行"| runner
     runner -->|"スクリプトからのツール呼び出し"| toolset

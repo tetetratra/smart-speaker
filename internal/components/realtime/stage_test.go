@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"github.com/tetetratra/smart-speaker/internal/components/conversationmanager"
+	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
 	"github.com/tetetratra/smart-speaker/internal/components/generationcontroller"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
@@ -56,7 +56,7 @@ func newTestHistory(t *testing.T) *conversationhistory.Store {
 
 func createRig(t *testing.T, initialText string, inbound <-chan types.ConversationInput, options ...func(*Config)) *rig {
 	t.Helper()
-	// 会話管理のゴルーチンは停止の直後まで保存しうるため、t.TempDirの厳密な後片付けを避ける。まれに一時ディレクトリが残っても構わない。
+	// 記録係のゴルーチンは停止の直後まで保存しうるため、t.TempDirの厳密な後片付けを避ける。まれに一時ディレクトリが残っても構わない。
 	dir, err := os.MkdirTemp("", "realtime-rig")
 	if err != nil {
 		t.Fatal(err)
@@ -99,16 +99,30 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 	for _, option := range options {
 		option(&cfg)
 	}
-	node, err := NewStage(cfg)
+	node, response, err := NewStages(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.node = node
-	manager := conversationmanager.NewStage(conversationmanager.Config{History: r.history})
+	// 文字起こし側と応答生成側の出口を1つにまとめる。どちらの入口も同じイベントループへ届くので、入力は文字起こし側へ送る。
+	downstream := make(chan types.Event)
+	for _, out := range []*graph.Stage{node, response} {
+		go func(out *graph.Stage) {
+			for e := range out.Downstream {
+				select {
+				case downstream <- e:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}(out)
+	}
+	go response.Run(ctx)
+	manager := conversationrecorder.NewStage(conversationrecorder.Config{History: r.history})
 	managerQueue := eventqueue.New[types.Event](nil)
 	r.managerQueue = managerQueue
 	go manager.Run(ctx)
-	// 外からの入力は、gateway と同じく会話管理へイベントとして届ける。
+	// 外からの入力は、gateway と同じく記録係へイベントとして届ける。
 	go func() {
 		for {
 			select {
@@ -158,7 +172,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 			select {
 			case <-ctx.Done():
 				return
-			case e, ok := <-node.Downstream:
+			case e, ok := <-downstream:
 				if !ok {
 					return
 				}
@@ -495,14 +509,14 @@ func TestAPIErrorLeavesPendingStateAndStopsOldPlayback(t *testing.T) {
 }
 func TestIdleNotifiesConversationManagerOnceWithoutReset(t *testing.T) {
 	ctx := context.Background()
-	s := &stage{cfg: Config{IdleTimeout: time.Millisecond, RotateAfter: time.Hour}, lastActivity: time.Now().Add(-time.Second), started: time.Now(), ready: true, transport: &transport{}, node: &graph.Stage{Downstream: make(chan types.Event, 10)}}
+	s := &stage{cfg: Config{IdleTimeout: time.Millisecond, RotateAfter: time.Hour}, lastActivity: time.Now().Add(-time.Second), started: time.Now(), ready: true, transport: &transport{}, response: &graph.Stage{Downstream: make(chan types.Event, 10)}}
 	s.tick(ctx, time.Now())
-	if e := <-s.node.Downstream; !types.Is[types.EventConversationIdle](e) {
+	if e := <-s.response.Downstream; !types.Is[types.EventConversationIdle](e) {
 		t.Fatal(e)
 	}
 	s.tick(ctx, time.Now())
 	select {
-	case e := <-s.node.Downstream:
+	case e := <-s.response.Downstream:
 		t.Fatal("リセットまたは二重通知", e)
 	default:
 	}
@@ -517,21 +531,22 @@ func TestQueuedOldConnectionEventsAreIgnoredImmediatelyAfterDisconnect(t *testin
 	gen := generation.NewStore()
 	gen.Next()
 	s := &stage{cfg: Config{Generation: gen}, controller: generationcontroller.New(gen), queue: eventqueue.New[incoming](nil), epoch: 1, ready: true, peers: map[string]bool{}, responses: map[string]*response{"old": {generation: 1}}, items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}}
-	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
+	s.transcription = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
+	s.response = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
 	s.queue.Push(incoming{epoch: 1, err: fmt.Errorf("接続切断")})
 	s.queue.Push(incoming{epoch: 1, data: []byte(`{"type":"response.output_text.delta","response_id":"old","item_id":"late","delta":"旧接続の後着"}`)})
 	s.queue.Push(incoming{epoch: 1, data: []byte(`{"type":"session.updated"}`)})
 	done := make(chan struct{})
 	go func() { s.run(ctx); close(done) }()
 	select {
-	case <-s.node.Downstream:
+	case <-s.transcription.Downstream:
 	case <-ctx.Done():
 		t.Fatal("切断通知なし")
 	}
 	// タイマーイベントを後続に入れ、旧データをすべて処理した後に終了する。
 	s.queue.Push(incoming{event: time.Now()})
 	select {
-	case e := <-s.node.Downstream:
+	case e := <-s.transcription.Downstream:
 		if !types.Is[types.EventGenerationChanged](e) {
 			t.Fatal(e)
 		}
@@ -681,7 +696,7 @@ func TestStaleHistorySyncReleasesWriter(t *testing.T) {
 	select {
 	case <-done:
 	default:
-		t.Fatal("旧接続の同期で会話管理が止まる")
+		t.Fatal("旧接続の同期で記録係が止まる")
 	}
 	noToolCommand(t, s)
 }
@@ -768,7 +783,7 @@ func TestToolRecordsCarryDisplayFields(t *testing.T) {
 	t.Fatal("ツールの記録がありません", r.records())
 }
 
-// ユーザーの発話とテキスト入力は、会話管理から画面に送られる（チャット欄に出す）よう UserAlreadyKnows を立てない。
+// ユーザーの発話とテキスト入力は、記録係から画面に送られる（チャット欄に出す）よう UserAlreadyKnows を立てない。
 // 文字起こしが空の発話は見せる中身がないので立てる。
 func TestUserUtteranceRecordsAreShownOnScreen(t *testing.T) {
 	userInput := func(r *rig) types.ConversationInput {

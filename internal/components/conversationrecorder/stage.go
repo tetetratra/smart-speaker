@@ -1,6 +1,6 @@
-// Package conversationmanager は会話の記録と外部入力を集約する。外部入力は gateway から、予約ジョブの実行結果は予約ジョブのコンポーネントから、イベントとして届く。
+// Package conversationrecorder は会話の記録と外部入力を集約する。外部入力は gateway から、予約ジョブの実行結果は予約ジョブのコンポーネントから、イベントとして届く。
 // 会話に入れた記録（EventConversationInput）は realtime と予約ジョブのコンポーネントへ流し、予約ジョブ側は購読可能な記録だけを扱う。
-package conversationmanager
+package conversationrecorder
 
 import (
 	"context"
@@ -29,7 +29,7 @@ type stage struct {
 
 func NewStage(cfg Config) *graph.Stage {
 	s := &stage{cfg: cfg, history: cfg.History, seen: map[string]bool{}, unused: map[string]bool{}}
-	s.node = &graph.Stage{Name: "conversationmanager", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.node = &graph.Stage{Name: "conversationrecorder", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s.node
 }
 
@@ -94,7 +94,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 // UserAlreadyKnows が立っていない記録は、保存したあとで画面へ送る。どこに出すか（チャット欄・ホワイトボード）は画面が決める。
 func (s *stage) save(ctx context.Context, input types.ConversationInput) {
 	if err := s.history.Append(input.Record); err != nil {
-		log.Printf("会話管理: 会話履歴の保存: %v", err)
+		log.Printf("会話の記録: 会話履歴の保存: %v", err)
 	}
 	if !input.UserAlreadyKnows {
 		s.emit(ctx, types.EventConversationRecordAdded{ConversationRecord: input.Record})
