@@ -156,31 +156,29 @@ flowchart LR
 
     recorder <==>|"HTTPS<br/>メモリ抽出"| openaiResponses
     decision <==>|"HTTPS<br/>発話の振り分け"| openaiDecisions
-    brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの web_search"| openaiResponses
-    rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話（ローカルの呼びかけ判定を通った発話も）"| recorder
-    rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録<br/><br/>EventConversationHistorySync<br/>会話履歴の読み出し同期<br/>EventConversationIdle<br/>無操作の継続<br/>EventConversationRecordsUsed<br/>参照済みの外部記録"| recorder
+    brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの Web 検索"| openaiResponses
+    rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話（Realtime が会話の外の応答で書き起こしたもの。ローカルの呼びかけ判定を通った発話も）"| recorder
+    rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録<br/><br/>EventConversationIdle<br/>無操作の継続<br/>EventConversationRecordsUsed<br/>参照済みの外部記録"| recorder
     brain -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録・話す内容"| recorder
-    recorder -->|"EventConversationInput<br/>保存した記録（すべて）<br/>EventConversationHistorySync<br/>会話履歴の読み出し同期"| flow
+    recorder -->|"EventConversationInput<br/>保存した記録（すべて）"| flow
     flow -->|"EventDecisionRequest<br/>ユーザーの発話の判定依頼"| decision
-    decision -->|"EventDecision<br/>そのまま返す・軽い/強いモデルに任せる・もう少し聞く・応答しない"| flow
+    decision -->|"EventDecision<br/>そのまま返す・頭脳AIに任せる・もう少し聞く・応答しない"| flow
     flow -->|"EventBrainRequest<br/>判定で任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応"| brain
     brain -->|"ツール呼び出し"| toolset
-    flow -->|"EventResponseRequest<br/>応答依頼（一次応答・頭脳AIの話す内容・そのまま返す）<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）<br/>EventConversationHistorySync<br/>会話履歴の読み出し同期"| rtOut
+    flow -->|"EventResponseRequest<br/>応答依頼（一次応答・頭脳AIの話す内容・そのまま返す）<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
     recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（schedule.source が一致するジョブを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
     scheduler -->|"ジョブのスクリプトを実行"| runner
     runner -->|"remind・ツールの呼び出しと結果・スクリプトの失敗"| scheduler
     scheduler -->|"EventConversationInput{ModelShouldRespond: true}<br/>remind<br/>EventConversationInput{}<br/>スクリプトから呼んだツールの記録・スクリプトの失敗"| recorder
-    toolset -->|"Deliver<br/>Claude Codeの通知・後から届く検索結果"| gateway
+    toolset -->|"Deliver<br/>Claude Codeの通知"| gateway
     locationAPI -->|"Deliver<br/>居場所の変化"| gateway
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
     hub2Watcher -->|"Deliver<br/>温度・湿度・明るさの段階の変化"| gateway
     gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化"| recorder
     recorder <-.->|"記録、無操作が続いたときに<br/>時間がたった・大きくなりすぎた古い会話を取り出し"| historyStore
-    historyStore -.->|"判定に渡す全履歴"| decision
+    historyStore -.->|"判定に渡す今のセッションの会話"| decision
     historyStore -.->|"推論に渡す全履歴"| brain
     memoryStore -.->|"推論に渡す長期メモリ"| brain
-    historyStore -.->|"接続時の文脈復元"| rtOut
-    memoryStore -.->|"接続時の文脈"| rtOut
     recorder <-.->|"古い会話からの抽出結果"| memoryStore
     recorder -->|"EventConversationRecordAdded<br/>画面に出す記録の追加"| chat
     chat ==>|"WebSocket<br/>記録の追加<br/>（ユーザーの発話は吹き出し、それ以外はホワイトボード）"| browser
@@ -197,7 +195,6 @@ flowchart LR
     gateway["gateway<br/>グラフの外との境目"]
 
     subgraph toolset["ツール"]
-        webSearchTool["【Web検索】<br/>web_search"]
         claudeCodeTool["【Claude Code】<br/>ask_claude_code<br/>answer_claude_code_permission<br/>cancel_claude_code<br/>list_claude_code_sessions<br/>read_claude_code_session<br/>（agentbridge.Service）"]
         calendarTool["【Googleカレンダー】<br/>google_calendar_list<br/>google_calendar_create<br/>google_calendar_update"]
         mcpTool["【MCP】<br/>&lt;サーバー名&gt;__&lt;ツール名&gt;<br/>config.yaml に登録したサーバーのツール"]
@@ -211,7 +208,6 @@ flowchart LR
     end
 
 
-    openaiResponses{{"OpenAI Responses API<br/>https://api.openai.com/v1/responses"}}
     agentBridge{{"agent-bridge<br/>Claude Code連携（Mac）"}}
     googleCalendar{{"Google Calendar API<br/>https://www.googleapis.com/calendar/v3"}}
     googleOAuth{{"Google OAuth<br/>カレンダーの認可"}}
@@ -228,12 +224,10 @@ flowchart LR
     locationStore[("【現在地】<br/>userlocation<br/>ユーザーの居場所")]
     browser{{"ブラウザ<br/>web/"}}
 
-    brain -->|"ツール呼び出し（Web検索は組み込みの web_search を使うので、web_search ツールは渡さない）"| toolset
+    brain -->|"ツール呼び出し（Web 検索は Responses API 組み込みのものを使う）"| toolset
     scheduler -->|"ジョブのスクリプトを実行"| runner
     runner -->|"スクリプトからのツール呼び出し"| toolset
 
-    webSearchTool <==>|"HTTPS<br/>Web検索"| openaiResponses
-    webSearchTool -->|"Deliver<br/>後から届く検索結果"| gateway
     claudeCodeTool <==>|"HTTP<br/>依頼・承認・取消・参照"| agentBridge
     agentBridge -->|"HTTP<br/>Claude Codeの通知"| claudeCodeTool
     claudeCodeTool -->|"Deliver<br/>Claude Codeの通知"| gateway
@@ -314,4 +308,65 @@ flowchart LR
     settings <==>|"requestJSON<br/>/api/tts・/api/mcp/servers"| httpAPI
     settings ==>|"location.href<br/>/oauth/mcp/start?server=…<br/>認可を始める（画面ごと移動し、終わると設定画面へ戻る）"| oauthMCP
     pages <==>|"requestJSON<br/>/api/memories・/api/jobs・/api/switchbot/scenes"| httpAPI
+```
+
+## 会話フロー
+
+「明日の予定を教えて」とユーザーが聞いてから、答えを読み上げるまでの流れです。
+振り分けで頭脳AIに任せると判定された場合で、Realtime がまず一次応答を話し、頭脳AIがカレンダーを見て用意した内容を、あとから Realtime が話し言葉にして伝えます。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor user as ユーザー（端末）
+    participant rt as realtime-transcription<br/>realtime-response
+    participant rtapi as Realtime API
+    participant recorder as conversationrecorder
+    participant flow as conversationflow
+    participant decision as decision
+    participant dapi as Decisions API
+    participant brain as brain
+    participant rapi as Responses API
+    participant cal as google_calendar_list
+    participant speak as 読み上げ<br/>（segment・tts・output）
+
+    user->>rt: マイク音声（WebRTC）
+    rt->>rtapi: input_audio_buffer.append
+    rtapi-->>rt: speech_started（世代を進め、読み上げ中の応答を止める）
+    rtapi-->>rt: input_audio_buffer.committed（発話の区切り）
+    rt->>rtapi: response.create（conversation: none、その音声だけを書き起こす）
+    rtapi-->>rt: response.done「明日の予定を教えて」
+    rt->>recorder: ユーザーの発話の記録
+    recorder->>flow: 保存した記録（ターンを始める）
+    flow->>decision: EventDecisionRequest
+    decision->>dapi: 今のセッションの会話で、返す・任せる・待つ・応答しないを選ばせる
+    dapi-->>decision: delegate（頭脳AIに任せる）
+    decision-->>flow: EventDecision
+
+    par 一次応答
+        flow->>rt: EventResponseRequest（答えを用意中。）
+        rt->>rtapi: system の item ＋ response.create
+        rtapi-->>rt: 「ちょっと見てみるね」
+        rt->>speak: EventResponseText
+        speak->>user: 一次応答の音声
+    and 頭脳AI
+        flow->>brain: EventBrainRequest
+        brain->>rapi: 全履歴・長期メモリ・ツール定義
+        rapi-->>brain: function_call google_calendar_list
+        brain->>cal: 明日の予定を取得
+        cal-->>brain: 予定の一覧
+        brain->>recorder: ツールの記録（画面のホワイトボードにも出る）
+        brain->>rapi: 関数の結果を足して、もう一度呼ぶ
+        rapi-->>brain: 話すことと参考（話すことの1〜5倍）
+    end
+
+    brain->>recorder: 頭脳AIの話す内容の記録
+    recorder->>flow: 保存した記録（今のターンへの答え）
+    flow->>rt: EventResponseRequest（用意した内容）
+    Note over flow: ターンを終える
+    rt->>rtapi: system の item ＋ response.create（一次応答の生成が終わってから）
+    rtapi-->>rt: 話すことを会話の流れに合わせて言い直した文
+    rt->>speak: EventResponseText
+    speak->>user: 答えの音声
+    rt->>recorder: 読み上げ終えた区切りごとに、モデルの発話の記録
 ```
