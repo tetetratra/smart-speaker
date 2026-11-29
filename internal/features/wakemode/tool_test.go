@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 // 会話からまどろみモードを切り替えられ、廃止した判定設定は受け付けない。
@@ -23,7 +22,7 @@ func TestSetWakeModeOnlySwitchesRequired(t *testing.T) {
 		_, err := tool.Run(context.Background(), args)
 		return err
 	}
-	if err := run(`{"required":true}`); err != nil || !store.Snapshot(time.Now()).Required {
+	if err := run(`{"required":true}`); err != nil || !store.Snapshot().Required {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{`{"required":true,"words":["ねえ"]}`, `{"required":true,"min_similarity":0.6}`, `{"required":"true"}`} {

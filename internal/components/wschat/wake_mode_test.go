@@ -17,9 +17,7 @@ import (
 func TestWakeModeSyncAndExpiry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	settings := wakemode.DefaultSettings()
-	settings.ConversationTimeout = 300 * time.Millisecond
-	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "wake.json"), settings)
+	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "wake.json"), wakemode.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +78,7 @@ func TestWakeModeSyncAndExpiry(t *testing.T) {
 		t.Fatalf("他画面へ反映されていません: %+v", got)
 	}
 	// 外部APIと同じ経路で会話中にし、音声接続なしでも通知されることを確認する。
-	store.Wake(time.Now())
+	store.Wake()
 	for _, conn := range []*websocket.Conn{first, second} {
 		for {
 			if got := read(conn); got.Awake {
@@ -92,14 +90,14 @@ func TestWakeModeSyncAndExpiry(t *testing.T) {
 	if got := read(third); !got.Required || !got.Awake {
 		t.Fatalf("再接続時の状態が違います: %+v", got)
 	}
-	store.Touch(time.Now())
-	deadline := *store.Snapshot(time.Now()).AwakeUntil
+	// 会話の時計がまどろみに戻したら、すべての画面へ通知する。
+	wakemode.DozeAction{Store: store}.Run(ctx)
 	for _, conn := range []*websocket.Conn{first, second, third} {
 		for {
 			got := read(conn)
 			if !got.Awake {
-				if !got.Required || time.Now().Before(deadline) {
-					t.Fatalf("期限より前に会話が終了しました: %+v", got)
+				if !got.Required {
+					t.Fatalf("まどろみモードが外れました: %+v", got)
 				}
 				break
 			}

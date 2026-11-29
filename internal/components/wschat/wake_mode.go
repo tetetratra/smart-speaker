@@ -41,7 +41,7 @@ func RegisterWakeMode(mux *http.ServeMux, store *wakemode.Store) {
 				message := ""
 				if err := json.Unmarshal(data, &request); err != nil || request.Type != "set_wake_mode" || request.Required == nil {
 					message = "set_wake_modeのrequiredにtrueまたはfalseを指定してください"
-				} else if _, err := store.SetRequired(*request.Required, time.Now()); err != nil {
+				} else if _, err := store.SetRequired(*request.Required); err != nil {
 					message = "まどろみ設定を保存できませんでした"
 				}
 				select {
@@ -52,18 +52,10 @@ func RegisterWakeMode(mux *http.ServeMux, store *wakemode.Store) {
 			}
 		}()
 
-		// 状態の期限にだけタイマーを設定する。延長通知を受けたら最新の期限へ設定し直す。
-		timer := time.NewTimer(time.Hour)
-		defer timer.Stop()
+		// 半覚醒の開始も終了（会話の時計がまどろみに戻す）も、ストアが変更として通知する。
 		messageType, messageError := "wake_mode", ""
 		for {
-			timer.Stop()
-			snapshot := store.Snapshot(time.Now())
-			var expires <-chan time.Time
-			if snapshot.AwakeUntil != nil {
-				timer.Reset(time.Until(*snapshot.AwakeUntil))
-				expires = timer.C
-			}
+			snapshot := store.Snapshot()
 			data, _ := json.Marshal(map[string]any{
 				"type": messageType, "required": snapshot.Required, "awake": snapshot.Awake, "error": messageError,
 			})
@@ -78,7 +70,6 @@ func RegisterWakeMode(mux *http.ServeMux, store *wakemode.Store) {
 			case <-ctx.Done():
 				return
 			case <-changed:
-			case <-expires:
 			case messageError = <-results:
 				messageType = "wake_mode_result"
 			}

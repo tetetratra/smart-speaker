@@ -79,7 +79,8 @@ func TestIdlePassesOnlyUnusedRecordIDsAndKeepsHistory(t *testing.T) {
 		<-s.node.Downstream
 	}
 	s.handle(context.Background(), types.EventConversationRecordsUsed{IDs: []string{"used"}})
-	s.handle(context.Background(), types.EventConversationIdle{})
+	// 会話の時計から呼ばれる処理で、まだ応答に使っていない記録だけを残させる。
+	IdleAction{s: s}.Run(context.Background())
 	if len(keep) != 1 || !keep["unused"] {
 		t.Fatal(keep)
 	}

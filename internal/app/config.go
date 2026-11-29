@@ -36,12 +36,14 @@ type Config struct {
 	SystemPrompt            string
 	BrainSystemPrompt       string
 	ConversationIdleTimeout time.Duration
-	TTSProvider             string
-	ElevenLabs              ElevenLabsConfig
-	Voicevox                VoicevoxConfig
-	RTCIceAdvertiseIPs      []string
-	WSAddr                  string
-	WebDistDir              string
+	// ConversationQuietAfter は、前に相手にした発話からこれだけ空いたら、短い独り言を無視しやすくする長さ。
+	ConversationQuietAfter time.Duration
+	TTSProvider            string
+	ElevenLabs             ElevenLabsConfig
+	Voicevox               VoicevoxConfig
+	RTCIceAdvertiseIPs     []string
+	WSAddr                 string
+	WebDistDir             string
 	// pluginConfigs は config.yaml の plugins の下の、プラグインの名前ごとの設定。中身はプラグインが読む。
 	pluginConfigs map[string]yaml.Node
 }
@@ -203,6 +205,7 @@ type configFile struct {
 	} `yaml:"openai"`
 	Conversation struct {
 		IdleTimeoutSeconds *int `yaml:"idle_timeout_seconds"`
+		QuietAfterSeconds  *int `yaml:"quiet_after_seconds"`
 	} `yaml:"conversation"`
 	Memory struct {
 		Model              string `yaml:"model"`
@@ -308,6 +311,7 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		ConversationHistoryPath: filepath.Join(dataDir, "conversation-history.json"),
 		Memory:                  memoryCfg,
 		ConversationIdleTimeout: idleTimeout,
+		ConversationQuietAfter:  conversationQuietAfter(file.Conversation.QuietAfterSeconds),
 		TTSProvider:             stringOr(file.TTS.Provider, "voicevox"),
 		ElevenLabs: ElevenLabsConfig{
 			APIKey:  env("ELEVENLABS_API_KEY"),
@@ -354,6 +358,15 @@ func conversationIdleTimeout(seconds *int) time.Duration {
 	const defaultConversationIdleTimeout = 30 * time.Minute
 	if seconds == nil || *seconds < 0 {
 		return defaultConversationIdleTimeout
+	}
+	return time.Duration(*seconds) * time.Second
+}
+
+// conversationQuietAfterは、短い独り言を無視しやすくする、前の会話からの間隔を返す。0以下は既定値にする。
+func conversationQuietAfter(seconds *int) time.Duration {
+	const defaultConversationQuietAfter = 5 * time.Minute
+	if seconds == nil || *seconds <= 0 {
+		return defaultConversationQuietAfter
 	}
 	return time.Duration(*seconds) * time.Second
 }

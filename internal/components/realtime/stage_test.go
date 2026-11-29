@@ -100,7 +100,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 		option(&cfg)
 	}
 	r.gen = cfg.Generation
-	transcription, response, err := NewStages(cfg)
+	transcription, response, _, err := NewStages(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 			}
 		}
 	}()
-	manager := conversationrecorder.NewStage(conversationrecorder.Config{History: r.history})
+	manager, _ := conversationrecorder.NewStage(conversationrecorder.Config{History: r.history})
 	managerQueue := eventqueue.New[types.Event](nil)
 	r.managerQueue = managerQueue
 	go manager.Run(ctx)
@@ -191,7 +191,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 						return
 					}
 					switch e.(type) {
-					case types.EventConversationInput, types.EventConversationIdle, types.EventConversationRecordsUsed:
+					case types.EventConversationInput, types.EventConversationRecordsUsed:
 						managerQueue.Push(e)
 					}
 
@@ -216,7 +216,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 	update := r.wait("session.update")
 	session := update["session"].(map[string]any)
 	vad := session["audio"].(map[string]any)["input"].(map[string]any)["turn_detection"].(map[string]any)
-	if vad["create_response"] != false || vad["interrupt_response"] != (cfg.WakeMode == nil || !cfg.WakeMode.Snapshot(time.Now()).Required) {
+	if vad["create_response"] != false || vad["interrupt_response"] != (cfg.WakeMode == nil || !cfg.WakeMode.Snapshot().Required) {
 		t.Fatal(vad)
 	}
 	if cfg.TurnDetection == "server_vad" {
@@ -397,21 +397,26 @@ func TestAPIErrorLeavesPendingStateAndStopsOldPlayback(t *testing.T) {
 	}
 	// disconnectで永久待ちを解消し、次回の接続から文脈を復元できる。
 }
-func TestIdleNotifiesConversationManagerOnceWithoutReset(t *testing.T) {
-	ctx := context.Background()
-	s := &stage{cfg: Config{IdleTimeout: time.Millisecond, RotateAfter: time.Hour}, lastActivity: time.Now().Add(-time.Second), started: time.Now(), ready: true, transport: &transport{}, response: &graph.Stage{Downstream: make(chan types.Event, 10)}}
-	s.tick(ctx, time.Now())
-	if e := <-s.response.Downstream; !types.Is[types.EventConversationIdle](e) {
-		t.Fatal(e)
+
+// 会話の時計から知らされた最後の会話の時刻を、イベントループで張り直しの判定に使う。
+func TestTalkActionUpdatesLastTalk(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	s := newTestStage(t)
+	s.queue = eventqueue.New[incoming](nil)
+	s.transport = nil
+	talk := TalkAction{s: s}
+	if talk.After() != 0 {
+		t.Fatal("会話のたびにすぐ知らせる必要があります")
 	}
-	s.tick(ctx, time.Now())
-	select {
-	case e := <-s.response.Downstream:
-		t.Fatal("リセットまたは二重通知", e)
-	default:
+	talk.Run(ctx)
+	in, ok := s.queue.Pop(ctx)
+	if !ok {
+		t.Fatal("イベントループへ渡していません")
 	}
-	if s.transport == nil {
-		t.Fatal("無操作で接続を張り直しました")
+	at, ok := in.event.(talked)
+	if !ok || time.Since(time.Time(at)) > time.Second {
+		t.Fatal(in.event)
 	}
 }
 

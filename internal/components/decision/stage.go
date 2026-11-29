@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/conversation"
+	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -27,9 +28,16 @@ type Config struct {
 	Model    string
 	Endpoint string
 	History  *conversationhistory.Store
+	// QuietAfter は、前に相手にした発話からこれだけ空いたら、時間が空いたとみなす長さ。0以下なら既定の5分。
+	QuietAfter time.Duration
+	// WakeMode は、半覚醒（タップで呼ばれた）かを見るのに使う。nil ならまどろみモードは使わない。
+	WakeMode *wakemode.Store
 	// Client はテストで差し替える。nil なら http.DefaultClient に時間切れを付けたものを使う。
 	Client *http.Client
 }
+
+// defaultQuietAfter は、時間が空いたとみなす既定の長さ。
+const defaultQuietAfter = 5 * time.Minute
 
 type stage struct {
 	node  *graph.Stage
@@ -38,6 +46,9 @@ type stage struct {
 	// previous は前回の判定に渡した会話。キャッシュの境目を置く位置を決めるのに使う。判定は並行して動くので mu で守る。
 	mu       sync.Mutex
 	previous string
+	// lastActive は、最後に相手にすると判定した（EventConversationActive を出した）時刻。時間が空いたかの判定に使う。
+	// 会話の時計（conversationclock）も同じイベントで進むので、ここで覚えておけば時計から読まなくてよい。
+	lastActive time.Time
 }
 
 func NewStage(cfg Config) (*graph.Stage, error) {
@@ -52,6 +63,9 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 	}
 	if cfg.Endpoint == "" {
 		cfg.Endpoint = "https://api.openai.com/v1/decisions"
+	}
+	if cfg.QuietAfter <= 0 {
+		cfg.QuietAfter = defaultQuietAfter
 	}
 	if cfg.Client == nil {
 		// 判定が返らないとユーザーは無言で待つことになるので、長く待たずに頭脳AIへ回す。
@@ -78,20 +92,54 @@ func (s *stage) run(ctx context.Context) {
 		s.tasks.Add(1)
 		go func() {
 			defer s.tasks.Done()
-			choice := s.decide(ctx)
-			select {
-			case s.node.Downstream <- types.EventDecision{Decision: types.Decision{TurnID: req.TurnID, GenerationID: req.GenerationID, Choice: choice}}:
-			case <-ctx.Done():
+			choice := s.decide(ctx, s.quiet(time.Now()))
+			// 相手にする発話なら、会話の時計を進める。独り言などで時計を進めると、会話が続いているとみなしてしまうため。
+			if choice != types.DecisionIgnore {
+				s.mu.Lock()
+				s.lastActive = time.Now()
+				s.mu.Unlock()
+				s.emit(ctx, types.EventConversationActive{})
 			}
+			s.emit(ctx, types.EventDecision{Decision: types.Decision{TurnID: req.TurnID, GenerationID: req.GenerationID, Choice: choice}})
 		}()
 	}
 }
 
+func (s *stage) emit(ctx context.Context, e types.Event) {
+	select {
+	case s.node.Downstream <- e:
+	case <-ctx.Done():
+	}
+}
+
+// quiet は、時間が空いたあとの発話かを、振り分けに伝える1行で返す。空いていなければ空文字を返す。
+//
+// 前の会話から時間が空いたあとの短い発話は、アシスタントへの呼びかけでないことが多い。
+// そこで、前に相手にした発話から QuietAfter 以上空いていたら、そのことを伝え、独り言とみなしやすくする。
+// 半覚醒（まどろみモードでタップしたあと）は、呼ばれたと分かっているので当てはめない。
+func (s *stage) quiet(now time.Time) string {
+	if s.cfg.WakeMode != nil && s.cfg.WakeMode.Snapshot().Awake {
+		return ""
+	}
+	s.mu.Lock()
+	last := s.lastActive
+	s.mu.Unlock()
+	// 起動してからまだ相手にした発話がなければ、どれだけ空いたかは分からないが、空いているものとして扱う。
+	if last.IsZero() {
+		return "[前のやりとりから時間が空いています]"
+	}
+	if elapsed := now.Sub(last); elapsed >= s.cfg.QuietAfter {
+		return fmt.Sprintf("[前のやりとりから%d分空いています]", int(elapsed.Minutes()))
+	}
+	return ""
+}
+
 // decide は判定する。API が失敗したときや答えを拒否したときは、頭脳AIに任せる。
 // 頭脳AIなら自分宛てでない発話にも「何も話さない」と答えられるので、無言のまま止まるより安全なため。
-func (s *stage) decide(ctx context.Context) types.DecisionChoice {
+// quiet は、時間が空いたあとの発話なら、そのことを伝える1行（空いていなければ空文字）。
+func (s *stage) decide(ctx context.Context, quiet string) types.DecisionChoice {
 	started := time.Now()
-	answer, err := s.call(ctx, s.input())
+	answer, err := s.call(ctx, s.input(), quiet)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("decision: 判定に失敗したため頭脳AIに任せます: %v", err)
@@ -105,13 +153,18 @@ func (s *stage) decide(ctx context.Context) types.DecisionChoice {
 		log.Printf("decision: 想定外の判定 %q のため頭脳AIに任せます", answer.choice)
 		choice = types.DecisionDelegate
 	}
+	switch {
+	// 時間が空いたあとで判定に迷っているときは、応答しない。独り言に応答するより、言い直してもらうほうが困らないため。
+	case answer.confidence < lowConfidence && quiet != "" && choice != types.DecisionIgnore:
+		log.Printf("decision: 判定 %s は confidence が低く、時間が空いたあとの発話なので応答しません", choice)
+		choice = types.DecisionIgnore
 	// 判定に迷っているときは頭脳AIに任せる。頭脳AIなら、そのまま返す・待つ・何も話さない、も選べるため。
-	if answer.confidence < lowConfidence && choice != types.DecisionDelegate {
+	case answer.confidence < lowConfidence && quiet == "" && choice != types.DecisionDelegate:
 		log.Printf("decision: 判定 %s は confidence が低いため頭脳AIに任せます", choice)
 		choice = types.DecisionDelegate
 	}
 	// 振り分けの精度と待ち時間を後から確かめられるよう、確率・所要時間・キャッシュの効き具合を残す。
-	log.Printf("decision: 判定=%s confidence=%.2f 確率=%s 所要=%s 入力=%d（キャッシュ=%d、書き込み=%d）", choice, answer.confidence, answer.probabilities, time.Since(started).Round(time.Millisecond), answer.inputTokens, answer.cachedTokens, answer.cacheWriteTokens)
+	log.Printf("decision: 判定=%s confidence=%.2f 確率=%s 時間の空き=%q 所要=%s 入力=%d（キャッシュ=%d、書き込み=%d）", choice, answer.confidence, answer.probabilities, quiet, time.Since(started).Round(time.Millisecond), answer.inputTokens, answer.cachedTokens, answer.cacheWriteTokens)
 	return choice
 }
 
@@ -153,13 +206,14 @@ const questionInstructions = `あなたは家庭用の音声アシスタント�
 会話の中でいちばん新しいユーザー（user）の発話に、音声で話すAIがそのまま答えられるか、裏の頭脳AIに任せるべきかなどを選んでください。
 会話には、頭脳AIが前に用意した内容（background(brain) の行。「要点」と「参考」）も含まれます。音声で話すAIはこれも知っています。
 音声は自動で文字起こししているため、聞き取りの誤りや、物音・テレビ・ほかの人の声が混ざることがあります。
-ユーザーが話し始めると、音声で話すAIの発話や、頭脳AIが用意中の答えは止まります。そのため、ユーザーの直前の依頼にまだ答えを伝えていないときに相槌（「うん」など）が来たら、応答しないのではなく、その依頼に答える選択肢を選んでください。`
+ユーザーが話し始めると、音声で話すAIの発話や、頭脳AIが用意中の答えは止まります。そのため、ユーザーの直前の依頼にまだ答えを伝えていないときに相槌（「うん」など）が来たら、応答しないのではなく、その依頼に答える選択肢を選んでください。
+会話の最後に「[前のやりとりから時間が空いています]」のような行があれば、前の会話から時間が空いたあとの発話です。このときは独り言であることが多いので、短くて、アシスタントへの呼びかけや依頼らしくない発話（「あー疲れた」「どこ置いたっけ」など）は ignore を選んでください。はっきりした依頼や呼びかけ（「明日の天気は？」など）は、今までどおり選んでください。直前にアシスタントが自分から話していた（予約ジョブの知らせなど）ときは、それへの返事なので独り言とみなさないでください。`
 
 var choices = []map[string]any{
 	{"value": string(types.DecisionRespond), "description": "挨拶・お礼・雑談・呼びかけだけ、直前のやりとりの続き（「他には？」「それって？」「じゃあそれで」）など、新しい操作や調べものが要らず、渡した会話（頭脳AIが前に用意した内容も含む）の範囲で答えられる発話。答えを伝えている途中で遮られた（system の「途中でユーザーに遮られました」の記録がある）ときの相槌も含む（伝えきれなかった内容を伝え直す）。"},
 	{"value": string(types.DecisionDelegate), "description": "家電の操作、アプリの画面を開く・切り替える・戻る操作、予定・天気・予約ジョブ・メモリなどアプリが持つ情報の確認、調べもの、判断や提案が要る依頼。渡した会話にない、以前の話や覚えていることを尋ねる質問も含む。頭脳AIに任せた直前の依頼にまだ答えを伝えていない（一次応答のあとに、答えを伝える agent の行がない）ときの相槌も含む。迷う場合もこれを選ぶ。"},
 	{"value": string(types.DecisionWait), "description": "「えっと」「うーん」のように話し始めただけで、自分への依頼の続きがありそうな発話。"},
-	{"value": string(types.DecisionIgnore), "description": "物音、テレビやほかの人の声、独り言、意味の通らない断片など、自分への依頼ではない入力。アシスタントが答えを伝え終えたあとの相槌（「うん」「そうそう」「なるほど」）で、返事が要らない発話も含む。ユーザーが待つよう明示した場合も含む。"},
+	{"value": string(types.DecisionIgnore), "description": "物音、テレビやほかの人の声、独り言、意味の通らない断片など、自分への依頼ではない入力。前のやりとりから時間が空いたあとの、短くて呼びかけや依頼らしくない発話も含む。アシスタントが答えを伝え終えたあとの相槌（「うん」「そうそう」「なるほど」）で、返事が要らない発話も含む。ユーザーが待つよう明示した場合も含む。"},
 }
 
 type answer struct {
@@ -169,10 +223,15 @@ type answer struct {
 	inputTokens, cachedTokens, cacheWriteTokens int
 }
 
-func (s *stage) call(ctx context.Context, parts []string) (answer, error) {
-	content := make([]map[string]any, 0, len(parts))
+// call は Decisions API を呼ぶ。quiet（時間が空いたことを伝える1行）は、会話の後ろに足す。
+// 毎回変わりうるので、キャッシュの境目は置かない（次の呼び出しの入力の先頭とそろわないため）。
+func (s *stage) call(ctx context.Context, parts []string, quiet string) (answer, error) {
+	content := make([]map[string]any, 0, len(parts)+1)
 	for _, part := range parts {
 		content = append(content, map[string]any{"type": "input_text", "text": part, "prompt_cache_breakpoint": map[string]any{"mode": "explicit"}})
+	}
+	if quiet != "" {
+		content = append(content, map[string]any{"type": "input_text", "text": quiet})
 	}
 	payload := map[string]any{
 		"model":                s.cfg.Model,

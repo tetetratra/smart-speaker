@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -26,7 +27,7 @@ func testStage(t *testing.T, handler http.HandlerFunc) *stage {
 	if err := history.Append(types.ConversationRecord{ID: "1", Role: types.RoleUser, Text: "明日の天気は？", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	return &stage{cfg: Config{APIKey: "local-test", Model: "gpt-6-luna", Endpoint: server.URL, History: history, Client: server.Client()}}
+	return &stage{cfg: Config{APIKey: "local-test", Model: "gpt-6-luna", Endpoint: server.URL, History: history, QuietAfter: 5 * time.Minute, Client: server.Client()}}
 }
 
 // 会話の履歴と今回の発話を Decisions API に渡し、選ばれた選択肢を返す。
@@ -39,7 +40,7 @@ func TestDecideSendsHistoryAndReturnsChoice(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&payload)
 		_, _ = w.Write([]byte(`{"answers":[{"type":"choice","name":"turn","choice":"delegate","confidence":0.9,"probabilities":[]}],"usage":{"input_tokens":10}}`))
 	})
-	got := s.decide(context.Background())
+	got := s.decide(context.Background(), "")
 	if got != types.DecisionDelegate {
 		t.Fatal(got)
 	}
@@ -61,14 +62,14 @@ func TestDecideSendsHistoryAndReturnsChoice(t *testing.T) {
 func TestDecideFallsBackToStrongModel(t *testing.T) {
 	for _, body := range []string{`{"answers":[{"type":"refusal","name":"turn"}]}`, `{"answers":[{"type":"choice","choice":"unknown"}]}`, `broken`} {
 		s := testStage(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) })
-		if got := s.decide(context.Background()); got != types.DecisionDelegate {
+		if got := s.decide(context.Background(), ""); got != types.DecisionDelegate {
 			t.Fatal(body, got)
 		}
 	}
 	s := testStage(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "overloaded", http.StatusServiceUnavailable)
 	})
-	if got := s.decide(context.Background()); got != types.DecisionDelegate {
+	if got := s.decide(context.Background(), ""); got != types.DecisionDelegate {
 		t.Fatal(got)
 	}
 }
@@ -83,9 +84,80 @@ func TestRunReturnsDecisionForRequest(t *testing.T) {
 	defer cancel()
 	go s.run(ctx)
 	s.node.Upstream <- types.EventDecisionRequest{DecisionRequest: types.DecisionRequest{TurnID: "turn1", GenerationID: 3}}
+	// 相手にする発話なので、判定結果の前に会話の時計を進める合図を出す。
+	if e := <-s.node.Downstream; !types.Is[types.EventConversationActive](e) {
+		t.Fatal(e)
+	}
 	got := (<-s.node.Downstream).(types.EventDecision)
 	if got.TurnID != "turn1" || got.GenerationID != 3 || got.Choice != types.DecisionRespond {
 		t.Fatal(got)
+	}
+	if s.lastActive.IsZero() {
+		t.Fatal("相手にした時刻を覚えていません")
+	}
+}
+
+// ignore と判定した発話では、会話の時計を進めない。独り言が続いても、時間が空いたままとして扱うため。
+func TestRunDoesNotSendActiveForIgnore(t *testing.T) {
+	s := testStage(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"answers":[{"type":"choice","choice":"ignore","confidence":0.9}]}`))
+	})
+	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event)}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	go s.run(ctx)
+	s.node.Upstream <- types.EventDecisionRequest{DecisionRequest: types.DecisionRequest{TurnID: "turn1"}}
+	if got, ok := (<-s.node.Downstream).(types.EventDecision); !ok || got.Choice != types.DecisionIgnore {
+		t.Fatal(got)
+	}
+	if !s.lastActive.IsZero() {
+		t.Fatal("ignore で時刻を進めました")
+	}
+}
+
+// 前に相手にした発話から QuietAfter 以上空いていたら、時間が空いたことを伝える1行を返す。半覚醒中は返さない。
+func TestQuietLine(t *testing.T) {
+	s := testStage(t, nil)
+	now := time.Now()
+	if got := s.quiet(now); got != "[前のやりとりから時間が空いています]" {
+		t.Fatal("起動してから相手にした発話がなければ、空いているものとして扱います", got)
+	}
+	s.lastActive = now.Add(-4 * time.Minute)
+	if got := s.quiet(now); got != "" {
+		t.Fatal(got)
+	}
+	s.lastActive = now.Add(-12 * time.Minute)
+	if got := s.quiet(now); got != "[前のやりとりから12分空いています]" {
+		t.Fatal(got)
+	}
+	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "wake.json"), wakemode.DefaultSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetRequired(true); err != nil {
+		t.Fatal(err)
+	}
+	store.Wake()
+	s.cfg.WakeMode = store
+	if got := s.quiet(now); got != "" {
+		t.Fatal("半覚醒中は当てはめません", got)
+	}
+}
+
+// 時間が空いたことは、キャッシュの境目を置かずに会話の後ろへ足す。迷ったときは頭脳AIに任せず、応答しない。
+func TestDecideIgnoresWhenQuietAndConfidenceIsLow(t *testing.T) {
+	var payload map[string]any
+	s := testStage(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		_, _ = w.Write([]byte(`{"answers":[{"type":"choice","choice":"respond","confidence":0.4}]}`))
+	})
+	if got := s.decide(context.Background(), "[前のやりとりから時間が空いています]"); got != types.DecisionIgnore {
+		t.Fatal(got)
+	}
+	content := payload["input"].([]any)[0].(map[string]any)["content"].([]any)
+	last := content[len(content)-1].(map[string]any)
+	if last["text"] != "[前のやりとりから時間が空いています]" || last["prompt_cache_breakpoint"] != nil {
+		t.Fatal(content)
 	}
 }
 
@@ -96,7 +168,7 @@ func TestDecideUsesStrongModelWhenConfidenceIsLow(t *testing.T) {
 		`{"answers":[{"type":"choice","choice":"respond","confidence":0.49}]}`,
 	} {
 		s := testStage(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) })
-		if got := s.decide(context.Background()); got != types.DecisionDelegate {
+		if got := s.decide(context.Background(), ""); got != types.DecisionDelegate {
 			t.Fatal(body, got)
 		}
 	}

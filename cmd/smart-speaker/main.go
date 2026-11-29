@@ -15,6 +15,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/audiopace"
 	"github.com/tetetratra/smart-speaker/internal/components/automation"
 	"github.com/tetetratra/smart-speaker/internal/components/brain"
+	"github.com/tetetratra/smart-speaker/internal/components/conversationclock"
 	"github.com/tetetratra/smart-speaker/internal/components/conversationflow"
 	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
 	"github.com/tetetratra/smart-speaker/internal/components/decision"
@@ -139,11 +140,11 @@ func closeStages(stages ...*graph.Stage) {
 }
 
 type appStages struct {
-	chat, rtcpeer, transcription, response, recorder, flow, decision, brain, segment, tts, frame, pace, output, gateway, automation *graph.Stage
+	chat, rtcpeer, transcription, response, recorder, flow, decision, brain, clock, segment, tts, frame, pace, output, gateway, automation *graph.Stage
 }
 
 func (s appStages) all() []*graph.Stage {
-	return []*graph.Stage{s.chat, s.rtcpeer, s.transcription, s.response, s.recorder, s.flow, s.decision, s.brain, s.segment, s.tts, s.frame, s.pace, s.output, s.gateway, s.automation}
+	return []*graph.Stage{s.chat, s.rtcpeer, s.transcription, s.response, s.recorder, s.flow, s.decision, s.brain, s.clock, s.segment, s.tts, s.frame, s.pace, s.output, s.gateway, s.automation}
 }
 
 func ttsConfig(cfg app.Config) tts.Config {
@@ -198,17 +199,18 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 		toolSchemas, toolHandlers = buildToolRegistry(cfg, memoryStore, services)
 	}
 	// Realtime はツールを持たず会話だけで返事をするので、ツールの使い方を含むプラグインの指示は頭脳AIにだけ渡す。
-	stages.transcription, stages.response, err = realtime.NewStages(realtime.Config{
+	var talk realtime.TalkAction
+	stages.transcription, stages.response, talk, err = realtime.NewStages(realtime.Config{
 		WakeMode: services.WakeMode,
 		APIKey:   cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint,
 		TurnDetection: cfg.RealtimeVAD, NoiseReduction: cfg.RealtimeNoiseReduction,
 		Instructions: cfg.SystemPrompt, Generation: generationStore,
-		IdleTimeout: cfg.ConversationIdleTimeout,
 	})
 	if err != nil {
 		return appStages{}, err
 	}
-	stages.decision, err = decision.NewStage(decision.Config{APIKey: cfg.APIKey, Model: cfg.DecisionsModel, Endpoint: cfg.DecisionsEndpoint, History: historyStore})
+	stages.decision, err = decision.NewStage(decision.Config{APIKey: cfg.APIKey, Model: cfg.DecisionsModel, Endpoint: cfg.DecisionsEndpoint,
+		History: historyStore, QuietAfter: cfg.ConversationQuietAfter, WakeMode: services.WakeMode})
 	if err != nil {
 		return appStages{}, err
 	}
@@ -229,11 +231,23 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	if services.AutomationStage != nil {
 		stages.automation = services.AutomationStage.Stage()
 	}
-	stages.recorder = conversationrecorder.NewStage(conversationrecorder.Config{History: historyStore,
+	var memorize conversationrecorder.IdleAction
+	stages.recorder, memorize = conversationrecorder.NewStage(conversationrecorder.Config{History: historyStore,
 		OnIdle: func(ctx context.Context, keep map[string]bool) {
 			memoryCreatorHook.MemorizeOld(ctx, historyStore, keep)
 		},
+		IdleTimeout: cfg.ConversationIdleTimeout,
 	})
+	// 会話の時計は、最後に相手に向けた合図があってから一定時間たったら、それぞれの処理を呼ぶ。
+	quietActions := []conversationclock.QuietAction{talk}
+	if services.WakeMode != nil {
+		quietActions = append(quietActions, wakemode.DozeAction{Store: services.WakeMode})
+	}
+	// idle_timeout_seconds が0ならメモリ化しない。
+	if cfg.ConversationIdleTimeout > 0 {
+		quietActions = append(quietActions, memorize)
+	}
+	stages.clock = conversationclock.NewStage(conversationclock.Config{Actions: quietActions})
 
 	ttsCfg := ttsConfig(cfg)
 	ttsCfg.Selector = services.TTS
@@ -286,11 +300,15 @@ func wireGraph(g *graph.Graph, s appStages) {
 	recorder, flow, decisionNode, brainNode := add(s.recorder), add(s.flow), add(s.decision), add(s.brain)
 	// 会話の記録は、すべて記録係（recorder）が保存してから会話の流れ（flow）へ渡す。
 	connect(g, transcription, recorder, types.EventConversationInput{})
-	connect(g, response, recorder, types.EventConversationInput{}, types.EventConversationIdle{}, types.EventConversationRecordsUsed{})
+	connect(g, response, recorder, types.EventConversationInput{}, types.EventConversationRecordsUsed{})
 	connect(g, brainNode, recorder, types.EventConversationInput{})
 	connect(g, recorder, flow, types.EventConversationInput{})
 	connect(g, flow, decisionNode, types.EventDecisionRequest{})
 	connect(g, decisionNode, flow, types.EventDecision{})
+	// 会話の時計は、振り分けが相手にすると判定した発話と、タップなどで半覚醒になったことで進む。
+	clock := add(s.clock)
+	connect(g, decisionNode, clock, types.EventConversationActive{})
+	connect(g, transcription, clock, types.EventConversationActive{})
 	connect(g, flow, brainNode, types.EventBrainRequest{})
 	connect(g, flow, response, types.EventResponseRequest{}, types.EventConversationInput{})
 	gw := add(s.gateway)

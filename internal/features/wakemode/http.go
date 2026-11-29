@@ -5,7 +5,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"time"
 )
 
 // RegisterHTTP は、画面からまどろみの状態を読み書きする API を mux に登録する。
@@ -22,7 +21,7 @@ func RegisterHTTP(mux *http.ServeMux, store *Store) {
 			return
 		}
 		if r.Method == http.MethodGet {
-			writeJSON(w, 200, store.Snapshot(time.Now()))
+			writeJSON(w, 200, store.Snapshot())
 			return
 		}
 		var req struct {
@@ -39,7 +38,7 @@ func RegisterHTTP(mux *http.ServeMux, store *Store) {
 			http.Error(w, "JSONは1件だけ指定してください", 400)
 			return
 		}
-		mode, err := store.SetRequired(*req.Required, time.Now())
+		mode, err := store.SetRequired(*req.Required)
 		if err != nil {
 			http.Error(w, err.Error(), 400)
 			return
@@ -58,7 +57,7 @@ func RegisterHTTP(mux *http.ServeMux, store *Store) {
 			http.Error(w, "待機モードを利用できません", 503)
 			return
 		}
-		writeJSON(w, 200, store.Wake(time.Now()))
+		writeJSON(w, 200, store.Wake())
 	})
 }
 

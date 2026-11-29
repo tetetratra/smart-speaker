@@ -1,7 +1,7 @@
 package types
 
 // 記録係（conversationrecorder）とやりとりするイベント。会話の中身は EventConversationInput で運び、
-// 接続・無操作・応答への利用を知らせる進行の合図は、合図ごとのイベントで運ぶ。
+// 応答への利用を知らせる進行の合図は、合図ごとのイベントで運ぶ。
 
 // ConversationInput は保存する記録と、モデルとユーザーがその記録をもう知っているかを持つ。
 // bool は処理の分岐にだけ使い、履歴には保存しない。
@@ -22,8 +22,9 @@ type ConversationInput struct {
 // EventConversationInput は会話の中身を運ぶ。
 type EventConversationInput struct{ ConversationInput }
 
-// EventConversationIdle は、会話が落ち着いた状態で無操作が続いたことを知らせる。古い履歴のメモリ化に使う。
-type EventConversationIdle struct{}
+// EventConversationActive は、相手に向けた合図があったことを会話の時計（conversationclock）へ知らせる。
+// 振り分けが ignore 以外と判定した発話と、タップなどで半覚醒になったときに流す。
+type EventConversationActive struct{}
 
 // EventConversationRecordsUsed は応答開始時点で参照した外部記録を通知する。
 type EventConversationRecordsUsed struct{ IDs []string }
@@ -33,6 +34,6 @@ type EventConversationRecordsUsed struct{ IDs []string }
 type EventConversationRecordAdded struct{ ConversationRecord }
 
 func (EventConversationInput) isEvent()       {}
-func (EventConversationIdle) isEvent()        {}
+func (EventConversationActive) isEvent()      {}
 func (EventConversationRecordsUsed) isEvent() {}
 func (EventConversationRecordAdded) isEvent() {}

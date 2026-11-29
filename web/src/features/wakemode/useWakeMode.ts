@@ -3,7 +3,7 @@ import { wsURL } from '../../shared/backend'
 import { createSocket, type Socket } from '../../shared/socket'
 import { requireWake, wake as wakeNow } from './api'
 
-// awakeは半覚醒で、最後の会話から1分は通常どおり会話できる状態。
+// awakeは半覚醒で、最後の会話から3分は通常どおり会話できる状態。
 export type WakeMode = { required: boolean, awake: boolean }
 
 export type WakeModeState = {

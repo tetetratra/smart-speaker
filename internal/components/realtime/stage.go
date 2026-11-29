@@ -19,7 +19,7 @@ type Config struct {
 	APIKey, Model, Endpoint, Instructions string
 	TurnDetection, NoiseReduction         string
 	Generation                            *generation.Store
-	RotateAfter, IdleTimeout              time.Duration
+	RotateAfter                           time.Duration
 }
 
 type response struct {
@@ -72,9 +72,12 @@ type stage struct {
 	epoch                       uint64
 	connecting, ready, speaking bool
 	active                      string
-	started, lastActivity       time.Time
-	// lastTalk は、ユーザーが最後に話し始めたか、最後に応答を始めた時刻。セッションを張り直すかの判定に使う。
-	lastTalk     time.Time
+	started                     time.Time
+	// lastTalk は最後の会話の時刻。会話の時計（conversationclock）が、振り分けが相手にすると判定した発話のたびに知らせる（TalkAction）。
+	// セッションを張り直すかの判定に使う。
+	lastTalk time.Time
+	// awake は、前の見回りで半覚醒だったか。半覚醒になったことに気づいたら、会話の時計を進める。
+	awake        bool
 	peers        map[string]bool
 	pendingAudio [][]byte
 	responses    map[string]*response
@@ -88,9 +91,10 @@ type stage struct {
 
 // NewStages は、1本の会話セッションを共有する、文字起こし（transcription）と応答生成（response）の2つのコンポーネントを作る。
 // 接続とイベントループは transcription 側が動かし、response 側は受けたイベントをそのループへ渡す。
-func NewStages(cfg Config) (transcription, response *graph.Stage, err error) {
+// talk は、会話の時計から最後の会話の時刻を受け取る処理。
+func NewStages(cfg Config) (transcription, response *graph.Stage, talk TalkAction, err error) {
 	if cfg.APIKey == "" {
-		return nil, nil, fmt.Errorf("realtime: API key is required")
+		return nil, nil, TalkAction{}, fmt.Errorf("realtime: API key is required")
 	}
 	if cfg.Model == "" {
 		cfg.Model = "gpt-realtime-2.1"
@@ -99,16 +103,16 @@ func NewStages(cfg Config) (transcription, response *graph.Stage, err error) {
 		cfg.TurnDetection = "semantic_vad"
 	}
 	if cfg.TurnDetection != "semantic_vad" && cfg.TurnDetection != "server_vad" {
-		return nil, nil, fmt.Errorf("realtime: 発話区切りはsemantic_vadまたはserver_vadを指定してください: %s", cfg.TurnDetection)
+		return nil, nil, TalkAction{}, fmt.Errorf("realtime: 発話区切りはsemantic_vadまたはserver_vadを指定してください: %s", cfg.TurnDetection)
 	}
 	if cfg.NoiseReduction == "" {
 		cfg.NoiseReduction = "far_field"
 	}
 	if cfg.NoiseReduction != "far_field" && cfg.NoiseReduction != "near_field" {
-		return nil, nil, fmt.Errorf("realtime: ノイズ除去はfar_fieldまたはnear_fieldを指定してください: %s", cfg.NoiseReduction)
+		return nil, nil, TalkAction{}, fmt.Errorf("realtime: ノイズ除去はfar_fieldまたはnear_fieldを指定してください: %s", cfg.NoiseReduction)
 	}
 	if cfg.Generation == nil {
-		return nil, nil, fmt.Errorf("realtime: 世代のStoreが必要")
+		return nil, nil, TalkAction{}, fmt.Errorf("realtime: 世代のStoreが必要")
 	}
 	if cfg.RotateAfter <= 0 {
 		cfg.RotateAfter = 55 * time.Minute
@@ -116,14 +120,24 @@ func NewStages(cfg Config) (transcription, response *graph.Stage, err error) {
 	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](nil), controller: generationcontroller.New(cfg.Generation), peers: map[string]bool{}}
 	s.transcription = &graph.Stage{Name: "realtime-transcription", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	s.response = &graph.Stage{Name: "realtime-response", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.forward, CloseFn: func() error { return nil }}
-	return s.transcription, s.response, nil
+	return s.transcription, s.response, TalkAction{s: s}, nil
 }
+
+// TalkAction は、会話の時計（conversationclock）から、会話があるたびにすぐ呼ばれる処理。最後の会話の時刻を、イベントループで更新させる。
+// 張り直すかどうかは、イベントループの見回り（tick）が決める。
+type TalkAction struct{ s *stage }
+
+// talked は、イベントループへ渡す最後の会話の時刻。
+type talked time.Time
+
+func (a TalkAction) After() time.Duration    { return 0 }
+func (a TalkAction) Run(ctx context.Context) { a.s.queue.Push(incoming{event: talked(time.Now())}) }
 
 // emit は、イベントの種類に応じて、文字起こし側か応答生成側のどちらかから出す。
 func (s *stage) emit(ctx context.Context, e types.Event) {
 	node := s.response
 	switch e := e.(type) {
-	case types.EventGenerationChanged, types.EventSpeechStart, types.EventSpeechEnd, types.EventRealtimeStatus:
+	case types.EventGenerationChanged, types.EventSpeechStart, types.EventSpeechEnd, types.EventRealtimeStatus, types.EventConversationActive:
 		node = s.transcription
 	case types.EventConversationInput:
 		if e.Record.Role == types.RoleUser {
@@ -189,6 +203,8 @@ func (s *stage) run(ctx context.Context) {
 				s.handle(ctx, e)
 			case time.Time:
 				s.tick(ctx, e)
+			case talked:
+				s.lastTalk = time.Time(e)
 			}
 			continue
 		}
@@ -215,7 +231,7 @@ func (s *stage) run(ctx context.Context) {
 			s.userGenerations = map[string]types.GenerationID{}
 			instructions := s.cfg.Instructions
 			s.wakeModeRequired = s.wakeRequired()
-			s.wakeGated = s.cfg.WakeMode != nil && s.cfg.WakeMode.Snapshot(time.Now()).Gated()
+			s.wakeGated = s.cfg.WakeMode != nil && s.cfg.WakeMode.Snapshot().Gated()
 			s.transport.send(sessionUpdate(s.cfg, instructions))
 			continue
 		}
@@ -321,10 +337,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 	}
 }
 func (s *stage) tick(ctx context.Context, now time.Time) {
-	// 発話中や応答の準備・再生中は、会話が続いているので半覚醒を延長する。
-	if s.cfg.WakeMode != nil && (s.speaking || s.active != "" || len(s.pendingRequests) > 0 || s.hasPendingOutput()) {
-		s.cfg.WakeMode.Touch(now)
-	}
+	s.noticeAwake(ctx)
 	if s.refreshWakeMode(ctx) {
 		return
 	}
@@ -333,15 +346,8 @@ func (s *stage) tick(ctx context.Context, now time.Time) {
 	if s.speaking || s.active != "" || len(s.pendingRequests) > 0 || len(s.repairs) > 0 || s.hasPendingOutput() {
 		return
 	}
-
-	// 無操作が続いても会話の文脈は保ったまま、古い履歴のメモリ化だけを記録係へ頼む。
-	if s.cfg.IdleTimeout > 0 && !s.lastActivity.IsZero() && now.Sub(s.lastActivity) >= s.cfg.IdleTimeout {
-		s.emit(ctx, types.EventConversationIdle{})
-		s.lastActivity = time.Time{}
-		return
-	}
 	if s.transport == nil {
-		if len(s.peers) > 0 && !s.connecting && now.Sub(s.lastActivity) > time.Second {
+		if len(s.peers) > 0 && !s.connecting {
 			s.connect(ctx)
 		}
 		return
