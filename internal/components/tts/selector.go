@@ -2,6 +2,8 @@ package tts
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 )
@@ -10,15 +12,13 @@ import (
 type Selector struct {
 	mu           sync.RWMutex
 	selected     string
+	options      []ProviderOption
 	synthesizers map[string]speechSynthesizer
-	// voicevoxCreditは、VOICEVOX の利用規約が求めるクレジット表記。
-	voicevoxCredit string
 }
 
 type ProviderOption struct {
-	ID        string `json:"id"`
-	Label     string `json:"label"`
-	Available bool   `json:"available"`
+	ID    string `json:"id"`
+	Label string `json:"label"`
 	// Creditは、そのTTSを使うときに画面へ表示するクレジット表記。不要なTTSでは空。
 	Credit string `json:"credit,omitempty"`
 }
@@ -28,21 +28,40 @@ type Selection struct {
 	Providers []ProviderOption `json:"providers"`
 }
 
+// NewSelector は設定の Providers から、選べる音声合成の一覧を作る。
+// 設定の誤りに起動時に気づけるよう、ID や URL がおかしければエラーにする。
 func NewSelector(cfg Config) (*Selector, error) {
-	initial, err := newSynthesizer(cfg)
-	if err != nil {
-		return nil, err
+	if len(cfg.Providers) == 0 {
+		return nil, fmt.Errorf("tts: providers is empty")
 	}
-	s := &Selector{selected: initial.Name(), synthesizers: map[string]speechSynthesizer{initial.Name(): initial}, voicevoxCredit: voicevoxCredit(cfg.Voicevox.SpeakerName)}
-	for _, provider := range []string{ProviderVoicevox, ProviderElevenLabs} {
-		if _, ok := s.synthesizers[provider]; ok {
-			continue
+	s := &Selector{synthesizers: map[string]speechSynthesizer{}}
+	client := &http.Client{}
+	for _, p := range cfg.Providers {
+		id := strings.TrimSpace(p.ID)
+		if id == "" {
+			return nil, fmt.Errorf("tts: provider id is required")
 		}
-		candidate := cfg
-		candidate.Provider = provider
-		if synth, err := newSynthesizer(candidate); err == nil {
-			s.synthesizers[provider] = synth
+		if _, ok := s.synthesizers[id]; ok {
+			return nil, fmt.Errorf("tts: provider id %q is duplicated", id)
 		}
+		rawURL := strings.TrimSpace(p.URL)
+		u, err := url.Parse(rawURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, fmt.Errorf("tts: provider %q: url must be an absolute http(s) URL: %q", id, rawURL)
+		}
+		label := strings.TrimSpace(p.Label)
+		if label == "" {
+			label = id
+		}
+		s.options = append(s.options, ProviderOption{ID: id, Label: label, Credit: strings.TrimSpace(p.Credit)})
+		s.synthesizers[id] = &httpSynthesizer{id: id, url: rawURL, client: client}
+	}
+	s.selected = strings.TrimSpace(cfg.Provider)
+	if s.selected == "" {
+		s.selected = s.options[0].ID
+	}
+	if s.synthesizers[s.selected] == nil {
+		return nil, fmt.Errorf("tts: provider %q is not in providers", s.selected)
 	}
 	return s, nil
 }
@@ -50,10 +69,7 @@ func NewSelector(cfg Config) (*Selector, error) {
 func (s *Selector) Snapshot() Selection {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return Selection{Provider: s.selected, Providers: []ProviderOption{
-		{ID: ProviderVoicevox, Label: "VOICEVOX", Available: s.synthesizers[ProviderVoicevox] != nil, Credit: s.voicevoxCredit},
-		{ID: ProviderElevenLabs, Label: "ElevenLabs", Available: s.synthesizers[ProviderElevenLabs] != nil},
-	}}
+	return Selection{Provider: s.selected, Providers: append([]ProviderOption(nil), s.options...)}
 }
 
 func (s *Selector) Select(provider string) (Selection, error) {
@@ -72,14 +88,4 @@ func (s *Selector) current() speechSynthesizer {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.synthesizers[s.selected]
-}
-
-// voicevoxCreditは、話者名が分かれば「VOICEVOX:話者名」、分からなければ「VOICEVOX」を返す。
-// 話者名を設定と一致させるのは運用者の責任とし、ここでは検証しない。
-func voicevoxCredit(speakerName string) string {
-	speakerName = strings.TrimSpace(speakerName)
-	if speakerName == "" {
-		return "VOICEVOX"
-	}
-	return "VOICEVOX:" + speakerName
 }

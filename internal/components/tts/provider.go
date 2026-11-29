@@ -3,26 +3,33 @@ package tts
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/tetetratra/smart-speaker/internal/graph"
 )
 
 const (
-	ProviderElevenLabs = "elevenlabs"
-	ProviderVoicevox   = "voicevox"
-
 	ttsPCMOutputSampleRate     = 24000
 	ttsPCMOutputBytesPerSample = 2
 	ttsPCMOutputChannels       = 1
 	ttsPlaybackPaddingSec      = 0.5
 )
 
+// Config は音声合成の設定。音声合成はすべて、URL を叩いて WAV を受け取る外部のアダプタに任せる。
 type Config struct {
-	Selector   *Selector
-	Provider   string
-	ElevenLabs ElevenLabsConfig
-	Voicevox   VoicevoxConfig
+	// Provider は起動時に選ぶ Providers の ID。空なら先頭を選ぶ。
+	Provider  string
+	Providers []ProviderConfig
+}
+
+// ProviderConfig は1つの音声合成の設定。
+// URL へ JSON {"text": "..."} を POST し、24kHz・16bit・モノラルの WAV を受け取る。
+// 話者などの指定は URL のクエリに書き、コアは解釈しない。
+type ProviderConfig struct {
+	ID    string
+	Label string
+	URL   string
+	// Credit は、その音声合成を使うときに画面へ表示するクレジット表記。不要なら空。
+	Credit string
 }
 
 type synthesizedSpeech struct {
@@ -34,30 +41,12 @@ type speechSynthesizer interface {
 	SynthesizeSpeech(ctx context.Context, text string) (synthesizedSpeech, error)
 }
 
-func NewStage(cfg Config) (*graph.Stage, error) {
-	if cfg.Selector != nil {
-		return newStageWithSource(cfg.Selector.current), nil
+// NewStage は、音声生成のたびに selector で選ばれている音声合成を使うステージを作る。
+func NewStage(selector *Selector) (*graph.Stage, error) {
+	if selector == nil {
+		return nil, fmt.Errorf("tts: selector is required")
 	}
-	synthesizer, err := newSynthesizer(cfg)
-	if err != nil {
-		return nil, err
-	}
-	return newStageWithSynthesizer(synthesizer)
-}
-
-func newSynthesizer(cfg Config) (speechSynthesizer, error) {
-	provider := strings.TrimSpace(cfg.Provider)
-	if provider == "" {
-		provider = ProviderVoicevox
-	}
-	switch provider {
-	case ProviderElevenLabs:
-		return newElevenLabsSynthesizerFromConfig(cfg.ElevenLabs)
-	case ProviderVoicevox:
-		return newVoicevoxSynthesizer(cfg.Voicevox)
-	default:
-		return nil, fmt.Errorf("tts: unknown provider %q", provider)
-	}
+	return newStageWithSource(selector.current), nil
 }
 
 func ttsDurationSeconds(bytes int64) float64 {

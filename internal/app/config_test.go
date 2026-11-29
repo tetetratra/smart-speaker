@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/components/tts"
 )
 
 // loadFromYAMLはYAML文字列と環境変数からConfigを作る。
@@ -58,7 +60,7 @@ func TestReadConfigFileRejectsUnknownKeys(t *testing.T) {
 }
 
 func TestReadConfigFileRejectsWrongTypes(t *testing.T) {
-	if _, err := loadFromYAML(t, "tts:\n  voicevox:\n    speaker_id: abc\n", minimalEnv); err == nil {
+	if _, err := loadFromYAML(t, "tts:\n  providers: abc\n", minimalEnv); err == nil {
 		t.Fatal("型の誤りでエラーになりません")
 	}
 }
@@ -75,9 +77,6 @@ func TestBuildConfigDefaults(t *testing.T) {
 		"Memory.StorePath":       {cfg.Memory.StorePath, "data/memories.json"},
 		"WakeModeStorePath":      {cfg.WakeModeStorePath, "data/wake-mode.json"},
 		"AutomationStorePath":    {cfg.AutomationStorePath, "data/automations.json"},
-		"TTSProvider":            {cfg.TTSProvider, "voicevox"},
-		"Voicevox.Endpoint":      {cfg.Voicevox.Endpoint, "http://voicevox:50021"},
-		"ElevenLabs.Model":       {cfg.ElevenLabs.Model, "eleven_v3"},
 		"WSAddr":                 {cfg.WSAddr, ":8081"},
 		"WebDistDir":             {cfg.WebDistDir, "web/dist"},
 	}
@@ -86,8 +85,9 @@ func TestBuildConfigDefaults(t *testing.T) {
 			t.Errorf("%s = %q, want %q", name, c[0], c[1])
 		}
 	}
-	if cfg.Voicevox.SpeakerID != 1 || cfg.Voicevox.SpeedScale != nil {
-		t.Errorf("Voicevox = %+v", cfg.Voicevox)
+	wantTTS := tts.Config{Providers: []tts.ProviderConfig{{ID: "voicevox", Label: "VOICEVOX", URL: "http://tts-voicevox:8080/tts?speaker=1", Credit: "VOICEVOX:ずんだもん"}}}
+	if !reflect.DeepEqual(cfg.TTS, wantTTS) {
+		t.Errorf("TTS = %+v, want %+v", cfg.TTS, wantTTS)
 	}
 	if cfg.ConversationIdleTimeout != 30*time.Minute {
 		t.Errorf("ConversationIdleTimeout = %s", cfg.ConversationIdleTimeout)
@@ -127,23 +127,19 @@ memory:
 automations:
   store_path: /tmp/automations.json
 tts:
-  provider: elevenlabs
-  voicevox:
-    endpoint: http://localhost:50021
-    speaker_id: 0
-    speed_scale: 1.25
-  elevenlabs:
-    voice_id: voice
-    model: eleven_flash_v2_5
+  provider: eleven
+  providers:
+    - id: zundamon
+      label: VOICEVOX（ずんだもん）
+      url: http://tts-voicevox:8080/tts?speaker=1&speed=1.25
+      credit: VOICEVOX:ずんだもん
+    - id: eleven
+      url: http://tts-elevenlabs:8080/tts?voice_id=voice
 wake:
   store_path: /tmp/wake.json
 
 `
-	env := map[string]string{
-		"OPENAI_API_KEY":     "openai",
-		"ELEVENLABS_API_KEY": "eleven",
-	}
-	cfg := mustLoadFromYAML(t, content, env)
+	cfg := mustLoadFromYAML(t, content, minimalEnv)
 
 	checks := map[string][2]string{
 		"WSAddr":              {cfg.WSAddr, ":9090"},
@@ -154,11 +150,6 @@ wake:
 		"Memory.Model":        {cfg.Memory.Model, "gpt-memory"},
 		"Memory.StorePath":    {cfg.Memory.StorePath, "/app/data/memories.json"},
 		"AutomationStorePath": {cfg.AutomationStorePath, "/tmp/automations.json"},
-		"TTSProvider":         {cfg.TTSProvider, "elevenlabs"},
-		"Voicevox.Endpoint":   {cfg.Voicevox.Endpoint, "http://localhost:50021"},
-		"ElevenLabs.APIKey":   {cfg.ElevenLabs.APIKey, "eleven"},
-		"ElevenLabs.VoiceID":  {cfg.ElevenLabs.VoiceID, "voice"},
-		"ElevenLabs.Model":    {cfg.ElevenLabs.Model, "eleven_flash_v2_5"},
 		"WakeModeStorePath":   {cfg.WakeModeStorePath, "/tmp/wake.json"},
 	}
 	for name, c := range checks {
@@ -166,11 +157,12 @@ wake:
 			t.Errorf("%s = %q, want %q", name, c[0], c[1])
 		}
 	}
-	if cfg.Voicevox.SpeakerID != 0 {
-		t.Errorf("Voicevox.SpeakerID = %d, want 0", cfg.Voicevox.SpeakerID)
-	}
-	if cfg.Voicevox.SpeedScale == nil || *cfg.Voicevox.SpeedScale != 1.25 {
-		t.Errorf("Voicevox.SpeedScale = %v, want 1.25", cfg.Voicevox.SpeedScale)
+	wantTTS := tts.Config{Provider: "eleven", Providers: []tts.ProviderConfig{
+		{ID: "zundamon", Label: "VOICEVOX（ずんだもん）", URL: "http://tts-voicevox:8080/tts?speaker=1&speed=1.25", Credit: "VOICEVOX:ずんだもん"},
+		{ID: "eleven", URL: "http://tts-elevenlabs:8080/tts?voice_id=voice"},
+	}}
+	if !reflect.DeepEqual(cfg.TTS, wantTTS) {
+		t.Errorf("TTS = %+v, want %+v", cfg.TTS, wantTTS)
 	}
 	if cfg.ConversationIdleTimeout != 0 {
 		t.Errorf("ConversationIdleTimeout = %s, want 0", cfg.ConversationIdleTimeout)
@@ -204,12 +196,9 @@ func TestBuildConfigRTCIceAdvertiseIPsEnvOverridesYAML(t *testing.T) {
 }
 
 func TestBuildConfigFallsBackOnOutOfRangeNumbers(t *testing.T) {
-	cfg := mustLoadFromYAML(t, "conversation:\n  idle_timeout_seconds: -1\ntts:\n  voicevox:\n    speed_scale: -1\n", minimalEnv)
+	cfg := mustLoadFromYAML(t, "conversation:\n  idle_timeout_seconds: -1\n", minimalEnv)
 	if cfg.ConversationIdleTimeout != 30*time.Minute {
 		t.Errorf("ConversationIdleTimeout = %s, want default", cfg.ConversationIdleTimeout)
-	}
-	if cfg.Voicevox.SpeedScale != nil {
-		t.Errorf("Voicevox.SpeedScale = %v, want nil", *cfg.Voicevox.SpeedScale)
 	}
 }
 
@@ -238,7 +227,7 @@ func TestConfigSampleYAMLIsLoadable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config.sample.yaml（全項目有効）: %v", err)
 	}
-	if cfg.Voicevox.SpeedScale == nil || len(cfg.RTCIceAdvertiseIPs) != 1 {
+	if len(cfg.TTS.Providers) != 2 || len(cfg.RTCIceAdvertiseIPs) != 1 {
 		t.Fatalf("コメントアウトされた項目が有効になっていません: %+v", cfg)
 	}
 }
@@ -261,7 +250,7 @@ func TestBuildConfigAppendsAdditionalSystemPrompt(t *testing.T) {
 func TestLegacyEnvWarnings(t *testing.T) {
 	env := map[string]string{"TTS_PROVIDER": "voicevox", "ELEVENLABS_MODEL_ID": "eleven_v3", "WS_ADDR": " ", "OPENAI_API_KEY": "secret"}
 	got := legacyEnvWarnings(func(name string) string { return env[name] })
-	if len(got) != 2 || !strings.Contains(got[0], "ELEVENLABS_MODEL_ID") || !strings.Contains(got[0], "tts.elevenlabs.model") || !strings.Contains(got[1], "TTS_PROVIDER") {
+	if len(got) != 2 || !strings.Contains(got[0], "ELEVENLABS_MODEL_ID") || !strings.Contains(got[0], "tts.providers") || !strings.Contains(got[1], "TTS_PROVIDER") {
 		t.Fatalf("warnings = %#v", got)
 	}
 }
@@ -306,20 +295,14 @@ func TestPluginConfigs(t *testing.T) {
 	}
 }
 
-func TestLoadVoicevoxSpeakerName(t *testing.T) {
-	cases := []struct {
-		yaml string
-		want string
-	}{
-		{"", "ずんだもん"},
-		{"tts:\n  voicevox:\n    speaker_id: 2\n", ""},
-		{"tts:\n  voicevox:\n    speaker_id: 2\n    speaker_name: \" 四国めたん \"\n", "四国めたん"},
-		{"tts:\n  voicevox:\n    speaker_name: 春日部つむぎ\n", "春日部つむぎ"},
-	}
-	for _, c := range cases {
-		cfg := mustLoadFromYAML(t, c.yaml, minimalEnv)
-		if cfg.Voicevox.SpeakerName != c.want {
-			t.Errorf("yaml=%q: SpeakerName = %q, want %q", c.yaml, cfg.Voicevox.SpeakerName, c.want)
+// 以前の tts.voicevox・tts.elevenlabs が残っていたら、移行し忘れに気づけるよう起動時にエラーにする。
+func TestReadConfigFileRejectsLegacyTTSKeys(t *testing.T) {
+	for _, content := range []string{
+		"tts:\n  voicevox:\n    speaker_id: 1\n",
+		"tts:\n  elevenlabs:\n    voice_id: voice\n",
+	} {
+		if _, err := loadFromYAML(t, content, minimalEnv); err == nil {
+			t.Errorf("yaml=%q: 古いTTSの設定でエラーになりません", content)
 		}
 	}
 }

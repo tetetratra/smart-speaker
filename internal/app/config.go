@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/tetetratra/smart-speaker/internal/components/tts"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 )
 
@@ -38,9 +39,7 @@ type Config struct {
 	ConversationIdleTimeout time.Duration
 	// ConversationQuietAfter は、前に相手にした発話からこれだけ空いたら、短い独り言を無視しやすくする長さ。
 	ConversationQuietAfter time.Duration
-	TTSProvider            string
-	ElevenLabs             ElevenLabsConfig
-	Voicevox               VoicevoxConfig
+	TTS                    tts.Config
 	RTCIceAdvertiseIPs     []string
 	WSAddr                 string
 	WebDistDir             string
@@ -95,17 +94,14 @@ type MemoryConfig struct {
 	HistoryMaxBytes int
 }
 
-type ElevenLabsConfig struct {
-	APIKey  string
-	VoiceID string
-	Model   string
-}
-
-type VoicevoxConfig struct {
-	Endpoint    string
-	SpeakerID   int
-	SpeakerName string
-	SpeedScale  *float64
+// defaultTTSProviderは、tts.providers を書かなかったときに使う音声合成。
+// docker-compose の tts-voicevox コンテナのずんだもん（スタイルID 1）で、VOICEVOX の利用規約が求めるクレジットを付ける。
+// ID を以前のプロバイダ名と同じ "voicevox" にして、画面の選択値を変えない。
+var defaultTTSProvider = tts.ProviderConfig{
+	ID:     "voicevox",
+	Label:  "VOICEVOX",
+	URL:    "http://tts-voicevox:8080/tts?speaker=1",
+	Credit: "VOICEVOX:ずんだもん",
 }
 
 // DefaultConfigPathは設定ファイルの既定の場所。作業ディレクトリからの相対パス。
@@ -124,12 +120,12 @@ var legacyEnvVars = map[string]string{
 	"MEMORY_STORE_PATH":                 "memory.store_path",
 	"AUTOMATIONS_STORE_PATH":            "automations.store_path",
 	"CONVERSATION_IDLE_TIMEOUT_SECONDS": "conversation.idle_timeout_seconds",
-	"TTS_PROVIDER":                      "tts.provider",
-	"VOICEVOX_ENDPOINT":                 "tts.voicevox.endpoint",
-	"VOICEVOX_SPEAKER_ID":               "tts.voicevox.speaker_id",
-	"VOICEVOX_SPEED_SCALE":              "tts.voicevox.speed_scale",
-	"ELEVENLABS_VOICE_ID":               "tts.elevenlabs.voice_id",
-	"ELEVENLABS_MODEL_ID":               "tts.elevenlabs.model",
+	"TTS_PROVIDER":                      "tts.providers",
+	"VOICEVOX_ENDPOINT":                 "tts.providers",
+	"VOICEVOX_SPEAKER_ID":               "tts.providers",
+	"VOICEVOX_SPEED_SCALE":              "tts.providers",
+	"ELEVENLABS_VOICE_ID":               "tts.providers",
+	"ELEVENLABS_MODEL_ID":               "tts.providers",
 	"WAKE_MODE_STORE_PATH":              "wake.store_path",
 	"WS_ADDR":                           "server.ws_addr",
 	"WEB_DIST_DIR":                      "server.web_dist_dir",
@@ -214,17 +210,13 @@ type configFile struct {
 		StorePath string `yaml:"store_path"`
 	} `yaml:"automations"`
 	TTS struct {
-		Provider string `yaml:"provider"`
-		Voicevox struct {
-			Endpoint    string   `yaml:"endpoint"`
-			SpeakerID   *int     `yaml:"speaker_id"`
-			SpeakerName string   `yaml:"speaker_name"`
-			SpeedScale  *float64 `yaml:"speed_scale"`
-		} `yaml:"voicevox"`
-		ElevenLabs struct {
-			VoiceID string `yaml:"voice_id"`
-			Model   string `yaml:"model"`
-		} `yaml:"elevenlabs"`
+		Provider  string `yaml:"provider"`
+		Providers []struct {
+			ID     string `yaml:"id"`
+			Label  string `yaml:"label"`
+			URL    string `yaml:"url"`
+			Credit string `yaml:"credit"`
+		} `yaml:"providers"`
 	} `yaml:"tts"`
 	Wake struct {
 		StorePath string `yaml:"store_path"`
@@ -273,12 +265,13 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 	}
 	dataDir := filepath.Dir(memoryCfg.StorePath)
 
-	// 選択肢
-	// eleven_multilingual_v2: 漢字で読めないことが多い
-	// eleven_flash_v2_5: 未検証。数字や日付の読み上げが難点らしい。リアルタイム向け
-	// eleven_turbo_v2_5: 40,000 文字/リクエスト の上限あり
-	// eleven_v3: 高品質だがレイテンシは高め。HTTPストリーミングで利用する
-	elevenLabsModel := stringOr(file.TTS.ElevenLabs.Model, "eleven_v3")
+	ttsCfg := tts.Config{Provider: strings.TrimSpace(file.TTS.Provider)}
+	for _, p := range file.TTS.Providers {
+		ttsCfg.Providers = append(ttsCfg.Providers, tts.ProviderConfig{ID: p.ID, Label: p.Label, URL: p.URL, Credit: p.Credit})
+	}
+	if len(ttsCfg.Providers) == 0 {
+		ttsCfg.Providers = []tts.ProviderConfig{defaultTTSProvider}
+	}
 
 	// デプロイスクリプトが本番サーバーのIPを取得して渡すため、環境変数があればそちらを優先する。
 	iceIPs := trimStrings(file.RTC.ICEAdvertiseIPs)
@@ -309,22 +302,11 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		Memory:                  memoryCfg,
 		ConversationIdleTimeout: idleTimeout,
 		ConversationQuietAfter:  conversationQuietAfter(file.Conversation.QuietAfterSeconds),
-		TTSProvider:             stringOr(file.TTS.Provider, "voicevox"),
-		ElevenLabs: ElevenLabsConfig{
-			APIKey:  env("ELEVENLABS_API_KEY"),
-			VoiceID: strings.TrimSpace(file.TTS.ElevenLabs.VoiceID),
-			Model:   elevenLabsModel,
-		},
-		Voicevox: VoicevoxConfig{
-			Endpoint:    stringOr(file.TTS.Voicevox.Endpoint, "http://voicevox:50021"),
-			SpeakerID:   intOr(file.TTS.Voicevox.SpeakerID, 1),
-			SpeakerName: voicevoxSpeakerName(file.TTS.Voicevox.SpeakerName, file.TTS.Voicevox.SpeakerID),
-			SpeedScale:  positiveFloat(file.TTS.Voicevox.SpeedScale),
-		},
-		RTCIceAdvertiseIPs: iceIPs,
-		WSAddr:             stringOr(file.Server.WSAddr, ":8081"),
-		WebDistDir:         stringOr(file.Server.WebDistDir, "web/dist"),
-		pluginConfigs:      file.Plugins,
+		TTS:                     ttsCfg,
+		RTCIceAdvertiseIPs:      iceIPs,
+		WSAddr:                  stringOr(file.Server.WSAddr, ":8081"),
+		WebDistDir:              stringOr(file.Server.WebDistDir, "web/dist"),
+		pluginConfigs:           file.Plugins,
 	}, nil
 }
 
@@ -340,14 +322,6 @@ func intOr(value *int, defaultValue int) int {
 		return defaultValue
 	}
 	return *value
-}
-
-func positiveFloat(value *float64) *float64 {
-	if value == nil || *value <= 0 {
-		return nil
-	}
-	v := *value
-	return &v
 }
 
 // conversationIdleTimeoutは古い会話履歴を長期メモリ化するまでの無操作時間を返す。0は無効、負の値は既定値にする。
@@ -401,15 +375,4 @@ func joinPrompts(mainPrompt, localPrompt string) string {
 	mainPrompt = strings.TrimRight(mainPrompt, "\n")
 	localPrompt = strings.TrimLeft(localPrompt, "\n")
 	return mainPrompt + "\n\n" + localPrompt
-}
-
-// voicevoxSpeakerNameは、クレジット表記に使う話者名を決める。
-// 既定のスタイルID 1 はずんだもんなので、speaker_id も省略されたときだけ「ずんだもん」を補う。
-// speaker_id だけ変えた場合に別の話者名を表示しないよう、そのときは空のままにする。
-func voicevoxSpeakerName(name string, speakerID *int) string {
-	name = strings.TrimSpace(name)
-	if name == "" && speakerID == nil {
-		return "ずんだもん"
-	}
-	return name
 }

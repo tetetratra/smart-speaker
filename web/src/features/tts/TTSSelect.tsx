@@ -39,9 +39,7 @@ export function TTSSelect() {
         >
           {!selection && <option value="">{pending ? '読み込み中' : '取得できません'}</option>}
           {selection?.providers.map((provider) => (
-            <option key={provider.id} value={provider.id} disabled={!provider.available}>
-              {provider.label}{provider.available ? '' : '（未設定）'}
-            </option>
+            <option key={provider.id} value={provider.id}>{provider.label}</option>
           ))}
         </select>
         {error && <button className="live-admin-btn" onClick={() => void request()} disabled={pending}>再取得</button>}

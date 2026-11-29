@@ -87,31 +87,27 @@ automations:
   # store_path: "data/automations.json"
 
 tts:
-  # 音声合成のプロバイダ。"voicevox" または "elevenlabs"。既定: "voicevox"
-  # 画面から切り替えた場合も、サーバー再起動時はこの値に戻ります。
+  # 起動時に選ぶ音声合成（providers の id）。画面から切り替えた場合も、サーバー再起動時はこの値に戻ります。
+  # 既定: providers の先頭
   # provider: "voicevox"
 
-  voicevox:
-    # VOICEVOX Engine の HTTP エンドポイント。既定: "http://voicevox:50021"（Docker Compose 内の VOICEVOX）
-    # endpoint: "http://voicevox:50021"
-
-    # スタイルID。VOICEVOX Engine の GET /speakers が返す各スタイルの id を指定します。既定: 1
-    # speaker_id: 1
-
-    # 話者名。設定画面に「VOICEVOX:話者名」のクレジットとして表示します。
-    # VOICEVOX と各キャラクターの利用規約がクレジット表記を求めるため、speaker_id の話者と一致させてください。
-    # 既定: speaker_id も省略したときは "ずんだもん"（スタイルID 1 の話者）、speaker_id だけ指定したときはなし（「VOICEVOX」とだけ表示）
-    # speaker_name: "ずんだもん"
-
-    # 話速。指定した場合だけ /audio_query の speedScale を上書きします。0 以下は無視します。既定: なし
-    # speed_scale: 1.1
-
-  elevenlabs:
-    # ElevenLabs の voice ID。APIキー（ELEVENLABS_API_KEY）と両方そろうと ElevenLabs を選べます。既定: なし
-    # voice_id: ""
-
-    # ElevenLabs のモデル。既定: "eleven_v3"
-    # model: "eleven_v3"
+  # 選べる音声合成の一覧。それぞれ別のコンテナで動くアダプタ（services/tts-*）の URL を書きます。
+  # サーバーは url へ JSON {"text": "..."} を POST し、24kHz・16bit・モノラルの WAV を受け取ります。
+  # 話者や話速はアダプタごとに url のクエリで指定します（各アダプタの README を参照）。
+  # 既定: 下の VOICEVOX（ずんだもん）の1件だけ
+  # providers:
+  #   - id: "voicevox"
+  #     # 設定画面に出す名前。既定: id
+  #     label: "VOICEVOX"
+  #     # speaker は VOICEVOX Engine の GET /speakers が返すスタイルの id。speed（話速）も指定できます。
+  #     url: "http://tts-voicevox:8080/tts?speaker=1"
+  #     # 設定画面に出すクレジット表記。既定: なし
+  #     # VOICEVOX と各キャラクターの利用規約がクレジット表記を求めるため、「VOICEVOX:話者名」を speaker の話者と一致させて書きます。
+  #     credit: "VOICEVOX:ずんだもん"
+  #   # ElevenLabs。APIキーは環境変数 ELEVENLABS_API_KEY で tts-elevenlabs コンテナに渡します。
+  #   - id: "elevenlabs"
+  #     label: "ElevenLabs"
+  #     url: "http://tts-elevenlabs:8080/tts?voice_id=<voice ID>"
 
 wake:
   # まどろみモードのオン・オフの保存先。既定: memory.store_path と同じディレクトリの "wake-mode.json"
