@@ -62,7 +62,7 @@ func TestRespondDecisionRequestsResponseAndEndsTurn(t *testing.T) {
 	}
 	gen := s.judge(t, req, types.DecisionRespond)
 	res := s.next(t).(types.EventResponseRequest)
-	if res.GenerationID != gen || res.Notice != "" || res.NewGeneration {
+	if res.GenerationID != gen || res.Notice != respondNotice || res.NewGeneration {
 		t.Fatal(res)
 	}
 	if s.turn != nil {

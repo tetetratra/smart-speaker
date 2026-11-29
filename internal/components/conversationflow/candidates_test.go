@@ -41,14 +41,14 @@ func (s *stage) judge(t *testing.T, req types.EventDecisionRequest, choice types
 	return change.GenerationID
 }
 
-// 発話が確定したら、判定を待たずに、そのまま返す応答と一次応答の候補を作らせる。一次応答にだけ「答えを用意中。」を渡す。
+// 発話が確定したら、判定を待たずに、そのまま返す応答と一次応答の候補を作らせる。それぞれに、その候補だけへの指示を渡す。
 func TestCommittedRequestsCandidates(t *testing.T) {
 	s := testStage()
 	req := s.committedUtterance(t, "1/u1")
 	if req.UtteranceID != "1/u1" || req.GenerationID != s.cfg.Generation.Current() || len(req.Candidates) != 2 {
 		t.Fatal(req)
 	}
-	if req.Candidates[0].Kind != types.CandidateRespond || req.Candidates[0].Notice != "" || req.Candidates[1].Kind != types.CandidateFirst || req.Candidates[1].Notice != firstResponseNotice {
+	if req.Candidates[0].Kind != types.CandidateRespond || req.Candidates[0].Notice != respondNotice || req.Candidates[1].Kind != types.CandidateFirst || req.Candidates[1].Notice != firstResponseNotice {
 		t.Fatal(req.Candidates)
 	}
 }
@@ -114,6 +114,19 @@ func TestFailedCandidateFallsBackToResponse(t *testing.T) {
 	first := s.next(t).(types.EventResponseRequest)
 	if first.Text != "" || first.Notice != firstResponseNotice {
 		t.Fatal(first)
+	}
+}
+
+// そのまま返す応答の候補を作れなかったときも、判定のあとに作らせる応答に、同じ指示を渡す。
+func TestFailedRespondCandidateFallsBackWithNotice(t *testing.T) {
+	s := testStage()
+	s.committedUtterance(t, "1/u1")
+	req := s.saidWithID(t, "1/u1", "ありがとう")
+	s.judge(t, req, types.DecisionRespond)
+	s.candidate("1/u1", types.CandidateRespond, "", false)
+	got := s.next(t).(types.EventResponseRequest)
+	if got.Text != "" || got.Notice != respondNotice {
+		t.Fatal(got)
 	}
 }
 
