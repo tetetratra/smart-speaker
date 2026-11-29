@@ -72,4 +72,8 @@ docker compose -f "$COMPOSE_FILE" up -d --build --remove-orphans
 docker image prune -f || echo "使われなくなったイメージを消せませんでした。" >&2
 docker builder prune -f --filter until=168h || echo "古いビルドキャッシュを消せませんでした。" >&2
 
-docker compose -f "$COMPOSE_FILE" logs -f server
+# 起動直後のログを少しだけ見せて終える。ログを流し続けると、スクリプトが終わらず、終わったことを機械的に判断できない。
+# 起動を待つため、数秒おいてから出す。続けて見たいときは、表示する案内のコマンドで追う。
+sleep 5
+docker compose -f "$COMPOSE_FILE" logs --tail=30 server
+echo "ログを追うには: docker --context $CONTEXT_NAME compose -f $COMPOSE_FILE logs -f server"
