@@ -87,7 +87,6 @@ func (t *streamTTS) handleSpeech(ctx context.Context, item types.TimelineItem) {
 		return
 	}
 	duration := ttsDurationSeconds(int64(len(speech.PCM)))
-	log.Printf("%s: tts duration=%.3fs bytes=%d", synthesizer.Name(), duration, len(speech.PCM))
 	playable := types.PlayableSpeech{
 		GenerationID:     item.GenerationID,
 		SequenceID:       item.SequenceID,

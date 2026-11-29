@@ -64,14 +64,6 @@ func (s *stage) handleOffer(sig types.RTCSignal) {
 		if c == nil {
 			return
 		}
-		log.Printf(
-			"rtcpeer: local ICE candidate client_id=%s type=%s protocol=%s address=%s port=%d",
-			clientID,
-			c.Typ.String(),
-			c.Protocol.String(),
-			c.Address,
-			c.Port,
-		)
 		init := c.ToJSON()
 		s.emit(types.EventRTCSignal{RTCSignal: types.RTCSignal{
 			Type: "webrtc.ice",
@@ -92,15 +84,9 @@ func (s *stage) handleOffer(sig types.RTCSignal) {
 			s.emitPeerOutputSink(clientID, nil, opusChannels, false)
 		}
 	})
-	peer.OnICEConnectionStateChange(func(state webrtc.ICEConnectionState) {
-		log.Printf("rtcpeer: ICE connection state=%s client_id=%s", state.String(), clientID)
-	})
 	peer.OnTrack(func(trackRemote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
-		log.Printf("rtcpeer: incoming track kind=%s codec=%s/%d channels=%d", trackRemote.Kind().String(), trackRemote.Codec().MimeType, trackRemote.Codec().ClockRate, trackRemote.Codec().Channels)
 		go s.handleIncomingTrack(clientID, trackRemote)
 	})
-
-	log.Printf("rtcpeer: using opus channels=%d", opusChannels)
 
 	peerState.mu.Lock()
 	peerState.peer = peer
@@ -158,9 +144,7 @@ func newPeerConnection(iceAdvertiseIPs []string) (*webrtc.PeerConnection, error)
 	if err := s.SetEphemeralUDPPortRange(icePortMin, icePortMax); err != nil {
 		return nil, err
 	}
-	log.Printf("rtcpeer: use ICE UDP port range %d-%d", icePortMin, icePortMax)
 	if len(iceAdvertiseIPs) > 0 {
-		log.Printf("rtcpeer: use ICE advertise IPs: %s", strings.Join(iceAdvertiseIPs, ","))
 		if err := s.SetICEAddressRewriteRules(webrtc.ICEAddressRewriteRule{
 			External:        iceAdvertiseIPs,
 			AsCandidateType: webrtc.ICECandidateTypeSrflx,

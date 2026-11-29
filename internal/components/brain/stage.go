@@ -163,7 +163,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		for _, c := range out.calls {
 			result := s.cfg.Executor.Execute(ctx, types.ToolRequest{ToolCallID: c.CallID, Name: c.Name, Arguments: json.RawMessage(c.Arguments), GenerationID: req.GenerationID})
 			output := string(result.Output)
-			log.Printf("brain: 依頼 %s ツール %s 引数=%s 結果=%s", req.RequestID, c.Name, c.Arguments, output)
+			log.Printf("brain: 依頼 %s ツール %s 引数=%s 結果=%s", req.RequestID, c.Name, c.Arguments, head(output))
 			// ツールの実行はユーザーがまだ知らないので、画面に出す。
 			s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool, Text: c.Name + ": " + c.Arguments + " → " + output,
 				GenerationID: req.GenerationID, Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)),
@@ -357,6 +357,17 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 }
 
 // outputSummary は、Responses API の出力の各項目を、推論の暗号文を除いて1行にまとめる。
+// head は、ツールの結果のように長くなりうる文字列を、ログに出す長さに切り詰める。
+func head(text string) string {
+	runes := []rune(text)
+	if len(runes) <= logHeadChars {
+		return text
+	}
+	return fmt.Sprintf("%s…（%d文字）", string(runes[:logHeadChars]), len(runes))
+}
+
+const logHeadChars = 200
+
 func outputSummary(items []json.RawMessage) string {
 	parts := make([]string, 0, len(items))
 	for _, raw := range items {

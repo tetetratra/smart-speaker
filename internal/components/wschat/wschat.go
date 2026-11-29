@@ -237,7 +237,8 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 	for {
 		_, data, err := conn.Read(r.Context())
 		if err != nil {
-			if websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+			// タブを閉じたとき（StatusGoingAway）も、正常な切断として扱う。
+			if status := websocket.CloseStatus(err); status != websocket.StatusNormalClosure && status != websocket.StatusGoingAway {
 				log.Printf("wschat read error: %v", err)
 			}
 			return
