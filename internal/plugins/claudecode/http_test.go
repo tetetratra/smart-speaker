@@ -3,6 +3,7 @@ package claudecode
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -79,5 +80,54 @@ func TestAgentEventsIngressFailureIsRetryable(t *testing.T) {
 		if rec.Code != want {
 			t.Fatal(rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestAgentEventsRouteToSelectedAgent(t *testing.T) {
+	var delivered []types.ConversationInput
+	accept := func(_ context.Context, input types.ConversationInput) error {
+		delivered = append(delivered, input)
+		return nil
+	}
+	claude := agentbridge.NewService(agentbridge.NewClient("http://bridge.test", "token"), accept)
+	codex := agentbridge.NewService(agentbridge.NewClient("http://bridge.test/codex", "token", agentbridge.Codex), accept)
+	for _, test := range []struct {
+		name, agent   string
+		claude, codex *agentbridge.Service
+		want          int
+		source        string
+	}{
+		{"省略はClaude", "", claude, codex, 202, "claude_code"},
+		{"明示Claude", "claude", claude, codex, 202, "claude_code"},
+		{"Codex", "codex", claude, codex, 202, "codex"},
+		{"Codexのみ", "codex", nil, codex, 202, "codex"},
+		{"Claude無効", "claude", nil, codex, 503, ""},
+		{"Codex無効", "codex", claude, nil, 503, ""},
+		{"未知", "other", claude, codex, 400, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			registerAgentEventsAPI(mux, test.claude, "token", test.codex)
+			body := fmt.Sprintf(`{"agent":%q,"type":"completed","event_id":%q,"task_id":"t","session_id":"s","summary":"Claude Codeという元の結果"}`, test.agent, test.name)
+			req := httptest.NewRequest(http.MethodPost, "/api/agent-events", strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer token")
+			rec := httptest.NewRecorder()
+			before := len(delivered)
+			mux.ServeHTTP(rec, req)
+			if rec.Code != test.want {
+				t.Fatal(rec.Code, rec.Body.String())
+			}
+			if test.want == 202 {
+				if len(delivered) != before+1 {
+					t.Fatal(delivered)
+				}
+				record := delivered[len(delivered)-1].Record
+				if record.Source != test.source || !strings.Contains(record.Text, "Claude Codeという元の結果") {
+					t.Fatal(record)
+				}
+			} else if len(delivered) != before {
+				t.Fatal("無効な通知を受け付けました")
+			}
+		})
 	}
 }

@@ -15,6 +15,7 @@ const (
 
 // Event はブリッジから届く通知。type によって使う項目が変わる。
 type Event struct {
+	Agent     Agent           `json:"agent,omitempty"`
 	Context   json.RawMessage `json:"context,omitempty"`
 	Type      string          `json:"type"`
 	EventID   string          `json:"event_id"`

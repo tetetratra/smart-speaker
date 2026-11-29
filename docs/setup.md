@@ -107,9 +107,11 @@ SwitchBot アプリでトークンとシークレットを発行し、`SWITCHBOT
 - VOICEVOX の声は `tts.voicevox.speaker_id` で選びます。
 - ElevenLabs を使う場合は、`ELEVENLABS_API_KEY` と `tts.elevenlabs.voice_id` を設定します。
 
-### Claude Code
+### Claude Code / Codex
 
-Mac で [agent-bridge](../services/agent-bridge/README.md) を常駐させ、サーバーには `config.yaml` の `plugins.claudecode.url` と環境変数 `AGENT_BRIDGE_TOKEN` を設定します。
+Mac で [agent-bridge](../services/agent-bridge/README.md) を常駐させ、サーバーには環境変数 `AGENT_BRIDGE_TOKEN` と、`config.yaml` の `plugins.claudecode.url`（Claude Code）または `plugins.codex.url`（Codex）を設定します。
+両方を使う場合は、同じブリッジのURLをそれぞれに設定します。URL に `/codex` を付ける必要はありません。
+Codex は Mac に CLI をインストールしてログインしておきます。起動と承認の設定は agent-bridge の説明を参照してください。
 
 ### 現在地 API
 

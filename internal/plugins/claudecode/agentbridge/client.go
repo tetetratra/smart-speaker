@@ -18,12 +18,18 @@ import (
 // ツールの実行は直列なので、Macが眠っていても他のツールを長く止めないよう、短い期限で諦める。
 type Client struct {
 	BaseURL string
+	Agent   Agent
 	Token   string
 	HTTP    *http.Client
 }
 
-func NewClient(baseURL, token string) *Client {
+func NewClient(baseURL, token string, agents ...Agent) *Client {
+	var agent Agent
+	if len(agents) > 0 {
+		agent = agents[0]
+	}
 	return &Client{
+		Agent:   agent,
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		Token:   token,
 		HTTP: &http.Client{
@@ -36,11 +42,12 @@ func NewClient(baseURL, token string) *Client {
 // Error はブリッジがエラーで答えたときの内容。
 type Error struct {
 	Status  int
+	Agent   Agent
 	Message string
 }
 
 func (e *Error) Error() string {
-	return fmt.Sprintf("Claude Codeのブリッジがエラーを返しました（%d）: %s", e.Status, e.Message)
+	return fmt.Sprintf("%sのブリッジがエラーを返しました（%d）: %s", e.Agent.Label(), e.Status, e.Message)
 }
 
 // StartTask は作業を依頼する。workdir は作業ディレクトリの候補の名前で、空ならブリッジが先頭の候補を使う。
@@ -99,7 +106,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return fmt.Errorf("Claude Codeのブリッジ（Mac）に接続できません。Macがスリープ中か、ブリッジが止まっている可能性があります: %w", err)
+		return fmt.Errorf("%sのブリッジ（Mac）に接続できません。Macがスリープ中か、ブリッジが止まっている可能性があります: %w", c.Agent.Label(), err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -114,7 +121,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 		if payload.Error == "" {
 			payload.Error = strings.TrimSpace(string(data))
 		}
-		return &Error{Status: resp.StatusCode, Message: payload.Error}
+		return &Error{Status: resp.StatusCode, Message: payload.Error, Agent: c.Agent}
 	}
 	if out == nil || len(data) == 0 {
 		return nil

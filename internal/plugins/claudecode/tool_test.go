@@ -13,12 +13,13 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-func newTools(t *testing.T) (map[string]*Tool, *agentbridge.Service, *[]string) {
+func newTools(t *testing.T, agents ...agentbridge.Agent) (map[string]*Tool, *agentbridge.Service, *[]string) {
 	var requests []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests = append(requests, r.Method+" "+r.URL.RequestURI())
+		path := strings.TrimPrefix(r.URL.Path, "/codex")
 		switch {
-		case r.URL.Path == "/tasks":
+		case path == "/tasks":
 			// 送られた作業ディレクトリの名前を返し、ツールが渡せているか確かめる。空なら既定の候補を使ったことにする。
 			// session_id が s1 なら作業中のセッションへの追加の依頼として扱う。
 			var body struct {
@@ -35,16 +36,20 @@ func newTools(t *testing.T) (map[string]*Tool, *agentbridge.Service, *[]string) 
 			}
 			w.WriteHeader(http.StatusAccepted)
 			_ = json.NewEncoder(w).Encode(map[string]string{"status": status, "task_id": "t1", "session_id": "s1", "workdir": body.Workdir})
-		case r.URL.Path == "/sessions":
+		case path == "/sessions":
 			_, _ = w.Write([]byte(`{"workdirs":["work","speaker"],"sessions":[{"session_id":"s1","workdir":"speaker","title":"PDFの要約","created_at":"2026-11-07T08:00:00.000Z","last_modified":"2026-11-07T09:30:00.000Z","first_prompt":"PDFを読んで","running":false,"from_smart_speaker":true}]}`))
-		case strings.HasPrefix(r.URL.Path, "/sessions/"):
+		case strings.HasPrefix(path, "/sessions/"):
 			_, _ = w.Write([]byte(`{"session_id":"s1","workdir":"speaker","total":5,"offset":0,"messages":[{"role":"assistant","text":"読みました","tools":["[Read] a.pdf"],"at":"2026-11-07T09:30:00.000Z"}]}`))
 		default:
 			w.WriteHeader(http.StatusNoContent)
 		}
 	}))
 	t.Cleanup(server.Close)
-	service := agentbridge.NewService(agentbridge.NewClient(server.URL, "token"), func(context.Context, types.ConversationInput) error { return nil })
+	baseURL := server.URL
+	if len(agents) > 0 && agents[0] == agentbridge.Codex {
+		baseURL += "/codex"
+	}
+	service := agentbridge.NewService(agentbridge.NewClient(baseURL, "token", agents...), func(context.Context, types.ConversationInput) error { return nil })
 	byName := map[string]*Tool{}
 	for _, op := range Operations {
 		byName[op] = &Tool{Service: service, Operation: op}
@@ -143,5 +148,39 @@ func TestDefinitionsDeclareParameters(t *testing.T) {
 	}
 	if _, err := (&Tool{Operation: OpList}).Run(context.Background(), map[string]any{}); err == nil {
 		t.Fatal("設定がないのに動きました")
+	}
+}
+
+func TestCodexToolsUseCodexRoutesAndDescriptions(t *testing.T) {
+	tools, _, requests := newTools(t, agentbridge.Codex)
+	for _, test := range []struct {
+		operation, name, path string
+		args                  map[string]any
+	}{
+		{OpAsk, "ask_codex", "POST /codex/tasks", map[string]any{"input": "Claude Codeと比較して", "session_id": "", "workdir": ""}},
+		{OpAnswer, "answer_codex_permission", "POST /codex/permissions/r1", map[string]any{"request_id": "r1", "allow": true}},
+		{OpCancel, "cancel_codex", "POST /codex/tasks/t1/cancel", map[string]any{"task_id": "t1"}},
+		{OpList, "list_codex_sessions", "GET /codex/sessions?limit=10", map[string]any{}},
+		{OpRead, "read_codex_session", "GET /codex/sessions/s1/messages?limit=6&offset=0", map[string]any{"session_id": "s1"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tool := tools[test.operation]
+			definition, _ := json.Marshal(tool.Definition())
+			if tool.Name() != test.name || strings.Contains(string(definition), "Claude Code") || strings.Contains(string(definition), "claude_code") {
+				t.Fatal(tool.Name(), string(definition))
+			}
+			result, err := tool.Run(context.Background(), test.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (*requests)[len(*requests)-1] != test.path {
+				t.Fatal(*requests)
+			}
+			for _, key := range []string{"instructions", "note"} {
+				if text, ok := result[key].(string); ok && strings.Contains(text, "Claude Code") {
+					t.Fatal(result)
+				}
+			}
+		})
 	}
 }

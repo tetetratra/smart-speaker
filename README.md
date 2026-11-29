@@ -32,7 +32,7 @@ docker compose up --build
 
 - [セットアップとローカル起動](docs/setup.md)：設定、起動、テスト、外部サービス連携の設定
 - [本番環境へのデプロイ](docs/deploy.md)
-- [agent-bridge](services/agent-bridge/README.md)：Claude Code 連携のために Mac で常駐させるブリッジ
+- [agent-bridge](services/agent-bridge/README.md)：Claude Code・Codex 連携のために Mac で常駐させるブリッジ
 
 設定の全項目と既定値は [config.sample.yaml](config.sample.yaml) にあります。
 
@@ -46,7 +46,7 @@ docker compose up --build
 | `internal/features/<名前>` | 本体に組み込む機能（長期メモリ・まどろみ・予約ジョブ・ホワイトボード・画面切替・応答世代）。ストア・ツール・HTTP など 1 つの機能の部品を 1 つのディレクトリにまとめ、`cmd/smart-speaker` が直接つなぐ |
 | `internal/plugin`、`internal/plugins/<名前>` | プラグインの受け口と、各プラグイン（config で有効にし、Plugin interface だけで本体とつながる機能） |
 | `web/` | ブラウザの画面（React）。`web/src` を、画面の切り替えと配線（`app/`）、本体の機能（`features/<名前>`）、任意機能（`plugins/<名前>`）、機能に依存しない土台（`shared/`）に分ける。依存は `app/` → `features/`・`plugins/` → `shared/` の一方向にする |
-| `services/agent-bridge` | Claude Code 連携のブリッジ |
+| `services/agent-bridge` | Claude Code・Codex 連携のブリッジ |
 | `scripts/` | デプロイなどのスクリプト |
 
 ## コンポーネントとデータの流れ
@@ -237,7 +237,7 @@ flowchart LR
     end
 
 
-    agentBridge{{"agent-bridge<br/>Claude Code連携（Mac）"}}
+    agentBridge{{"agent-bridge<br/>Claude Code・Codex連携（Mac）"}}
     mcpRemote{{"リモートの MCP サーバー<br/>Streamable HTTP（url）"}}
     mcpLocal{{"ローカルの MCP サーバー<br/>stdio の子プロセス（command）"}}
     mcpAuthServer{{"MCP サーバーの認可サーバー<br/>OAuth"}}

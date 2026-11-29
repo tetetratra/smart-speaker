@@ -34,3 +34,10 @@ test("AGENT_BRIDGE_WORKDIRS の誤りは起動時に止める", () => {
 test("以前の AGENT_BRIDGE_WORKDIR だけがあれば、新しい名前を案内する", () => {
   assert.throws(() => loadConfig({ ...base, AGENT_BRIDGE_WORKDIR: work }), /AGENT_BRIDGE_WORKDIRS/);
 });
+
+test("AGENT_BRIDGE_CODEX_PATHは前後の空白を除き、未指定と空白だけなら既定のCLIを使う", () => {
+  const env = { ...base, AGENT_BRIDGE_WORKDIRS: `work=${work}` };
+  assert.equal(loadConfig({ ...env, AGENT_BRIDGE_CODEX_PATH: " /opt/codex/bin/codex " }).codexPath, "/opt/codex/bin/codex");
+  assert.equal(loadConfig(env).codexPath, undefined);
+  assert.equal(loadConfig({ ...env, AGENT_BRIDGE_CODEX_PATH: "   " }).codexPath, undefined);
+});

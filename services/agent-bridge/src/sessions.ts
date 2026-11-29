@@ -125,7 +125,7 @@ export function toTurns(messages: SessionMessage[]): SessionTurn[] {
 }
 
 // samePath は末尾の / やシンボリックリンク（/tmp と /private/tmp など）の違いを無視して比べる。
-function samePath(a: string, b: string): boolean {
+export function samePath(a: string, b: string): boolean {
   const real = (p: string) => {
     try {
       return realpathSync(p);

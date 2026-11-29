@@ -13,10 +13,14 @@ import (
 
 // registerAgentEventsAPI は、手元のMacの agent-bridge から承認依頼・完了・失敗の通知を受け取る。
 // 他のAPIと違い、Macで作業を進める入口になるので共有トークンで認証する。
-func registerAgentEventsAPI(mux *http.ServeMux, service *agentbridge.Service, token string) {
+func registerAgentEventsAPI(mux *http.ServeMux, service *agentbridge.Service, token string, codexServices ...*agentbridge.Service) {
+	var codex *agentbridge.Service
+	if len(codexServices) > 0 {
+		codex = codexServices[0]
+	}
 	mux.HandleFunc("/api/agent-events", func(w http.ResponseWriter, r *http.Request) {
-		if service == nil {
-			http.Error(w, "Claude Code連携は設定されていません", http.StatusServiceUnavailable)
+		if service == nil && codex == nil {
+			http.Error(w, "エージェント連携は設定されていません", http.StatusServiceUnavailable)
 			return
 		}
 		if r.Method != http.MethodPost {
@@ -39,7 +43,20 @@ func registerAgentEventsAPI(mux *http.ServeMux, service *agentbridge.Service, to
 			http.Error(w, "JSONは1件だけ指定してください", http.StatusBadRequest)
 			return
 		}
-		if err := service.HandleEvent(r.Context(), event); err != nil {
+		selected := service
+		switch event.Agent {
+		case "", agentbridge.Claude:
+		case agentbridge.Codex:
+			selected = codex
+		default:
+			http.Error(w, "未対応のエージェントです", http.StatusBadRequest)
+			return
+		}
+		if selected == nil {
+			http.Error(w, "指定したエージェント連携は設定されていません", http.StatusServiceUnavailable)
+			return
+		}
+		if err := selected.HandleEvent(r.Context(), event); err != nil {
 			if r.Context().Err() != nil {
 				return
 			}

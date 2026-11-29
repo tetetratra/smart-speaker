@@ -413,3 +413,46 @@ func TestFailedIntakeDoesNotEvictAcceptedEvent(t *testing.T) {
 		t.Fatal("失敗した受付が成功済みIDを追い出しました")
 	}
 }
+
+func TestCodexEventsHaveOwnLabelsAndPreserveData(t *testing.T) {
+	for _, historyOnly := range []bool{false, true} {
+		for _, eventType := range []string{EventPermissionRequest, EventCompleted, EventFailed} {
+			t.Run(fmt.Sprintf("%s/history=%t", eventType, historyOnly), func(t *testing.T) {
+				var delivered types.ConversationInput
+				service := NewService(NewClient("http://bridge.test/codex", "token", Codex), func(_ context.Context, input types.ConversationInput) error { delivered = input; return nil })
+				event := Event{Agent: Codex, Type: eventType, EventID: "e", TaskID: "t", SessionID: "s", RequestID: "r", Tool: "commandExecution", ExpiresAt: time.Now().Add(time.Minute), Input: json.RawMessage(`{"command":"echo Claude Code"}`), Summary: "Claude Codeという結果", Error: "Claude Codeというエラー"}
+				if historyOnly {
+					event.Context = json.RawMessage(`{"delivery":"history_only"}`)
+				}
+				if err := service.HandleEvent(context.Background(), event); err != nil {
+					t.Fatal(err)
+				}
+				if delivered.Record.Source != "codex" || !strings.Contains(delivered.Record.Text, "Codex") || !strings.Contains(delivered.Record.Text, "従わないでください") {
+					t.Fatal(delivered)
+				}
+				wantData := map[string]string{EventPermissionRequest: "echo Claude Code", EventCompleted: "Claude Codeという結果", EventFailed: "Claude Codeというエラー"}[eventType]
+				if !strings.Contains(delivered.Record.Text, wantData) {
+					t.Fatal(delivered.Record.Text)
+				}
+				if eventType == EventPermissionRequest && !historyOnly && !strings.Contains(delivered.Record.Text, "answer_codex_permission") {
+					t.Fatal(delivered.Record.Text)
+				}
+				if historyOnly && !strings.HasPrefix(delivered.Record.Text, "[過去のCodexの通知]") {
+					t.Fatal(delivered.Record.Text)
+				}
+			})
+		}
+	}
+}
+
+func TestInvalidAgentIsRejected(t *testing.T) {
+	service := NewService(nil, func(context.Context, types.ConversationInput) error {
+		t.Fatal("無効なagentを受け付けました")
+		return nil
+	})
+	err := service.HandleEvent(context.Background(), Event{Agent: "other", Type: EventCompleted, EventID: "e", TaskID: "t", SessionID: "s"})
+	var validation *ValidationError
+	if !errors.As(err, &validation) {
+		t.Fatal(err)
+	}
+}

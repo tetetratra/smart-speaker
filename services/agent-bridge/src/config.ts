@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
-// Workdir はClaude Codeに作業させる場所の候補。名前は音声エージェントが選ぶときに使う。
+// Workdir はエージェントに作業させる場所の候補。名前は音声エージェントが選ぶときに使う。
 export type Workdir = { name: string; path: string };
 
 export type Config = {
@@ -11,6 +11,7 @@ export type Config = {
   workdirs: Workdir[];
   eventsURL: string;
   claudePath?: string;
+  codexPath?: string;
   permissionTimeoutMs: number;
   taskTimeoutMs: number;
   maxTasks: number;
@@ -36,6 +37,7 @@ export function loadConfig(env: Env = process.env): Config {
     workdirs: parseWorkdirs(env),
     eventsURL: required("AGENT_BRIDGE_EVENTS_URL"),
     claudePath: env.AGENT_BRIDGE_CLAUDE_PATH?.trim() || undefined,
+    codexPath: env.AGENT_BRIDGE_CODEX_PATH?.trim() || undefined,
     permissionTimeoutMs: seconds(env.AGENT_BRIDGE_PERMISSION_TIMEOUT_SECONDS, 300),
     taskTimeoutMs: seconds(env.AGENT_BRIDGE_TASK_TIMEOUT_SECONDS, 3600),
     maxTasks: positiveInt(env.AGENT_BRIDGE_MAX_TASKS, 1),
