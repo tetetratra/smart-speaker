@@ -1,6 +1,10 @@
 // Package conversationflow は会話の流れを決める。会話の記録（conversationrecorder が保存したもの）を受け取り、
 // ユーザーの発話なら振り分け（decision）を頼み、判定結果に応じて頭脳AI（brain）に任せたり、realtime-response に応答を頼んだりする。
 // 後から届いた結果や知らせで応答を求めるもの（ModelShouldRespond）は、頭脳AIに回す。
+//
+// 書き起こし・振り分けを待ってから応答を作ると、一次応答まで時間がかかる。そこで、発話が確定した時点で
+// 「そのまま返す場合の応答」と「頭脳AIに任せる場合の一次応答」の候補を realtime-response に作らせておき、
+// 判定が出たら使うほうを話させる。何を・いつ・どの順で話すかはここで決め、realtime-response は頼まれたものを作って話すだけにする。
 package conversationflow
 
 import (
@@ -22,8 +26,24 @@ type Config struct {
 type turn struct {
 	id         string
 	generation types.GenerationID
+	// utterance は、この発話の記録の ID。先に作らせた候補を探すのに使う。
+	utterance string
 	// brainRequest は、頭脳AIに任せたときの依頼の ID。判定待ちの間は空。
 	brainRequest string
+	// waiting は、判定が出て、話させる候補ができあがるのを待っているときの、その候補の種類。
+	waiting types.CandidateKind
+	// firstSpoken は、頭脳AIに任せたとき、一次応答をもう話させたか。頭脳AIの答えは、一次応答のあとに話させる。
+	firstSpoken bool
+	// answer は、一次応答より先に届いた頭脳AIの答え。answered は、答えが届いたか（何も話さない答えを含む）。
+	answer   *types.ResponseRequest
+	answered bool
+}
+
+// candidates は、発話1回に対して先に作らせた候補。できあがった文章と、作れなかったかを持つ。
+type candidates struct {
+	generation types.GenerationID
+	texts      map[types.CandidateKind]string
+	done       map[types.CandidateKind]bool
 }
 
 type stage struct {
@@ -32,13 +52,15 @@ type stage struct {
 	turn *turn
 	// held は、ターンの途中に届いた、ターンの外の応答依頼。ターンが終わったら届いた順に流す。
 	held []types.ResponseRequest
+	// candidates は、発話の記録の ID ごとの、先に作らせた候補。
+	candidates map[string]*candidates
 }
 
 func NewStage(cfg Config) (*graph.Stage, error) {
 	if cfg.Generation == nil {
 		return nil, fmt.Errorf("conversationflow: 世代のStoreが必要")
 	}
-	s := &stage{cfg: cfg}
+	s := &stage{cfg: cfg, candidates: map[string]*candidates{}}
 	s.node = &graph.Stage{Name: "conversationflow", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s.node, nil
 }
@@ -67,6 +89,38 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		s.record(ctx, e.ConversationInput)
 	case types.EventDecision:
 		s.decided(ctx, e.Decision)
+	case types.EventUtteranceCommitted:
+		s.committed(ctx, e.UtteranceCommitted)
+	case types.EventResponseCandidate:
+		s.candidateReady(ctx, e.ResponseCandidateResult)
+	}
+}
+
+// committed は、発話が確定したら、判定を待たずに応答の候補を作らせる。
+func (s *stage) committed(ctx context.Context, u types.UtteranceCommitted) {
+	// ユーザーが話し足して古くなった発話の候補は、もう使わないので忘れる。
+	for id, c := range s.candidates {
+		if c.generation != 0 && !s.cfg.Generation.IsCurrent(c.generation) {
+			delete(s.candidates, id)
+		}
+	}
+	s.candidates[u.UtteranceID] = &candidates{generation: u.GenerationID, texts: map[types.CandidateKind]string{}, done: map[types.CandidateKind]bool{}}
+	s.emit(ctx, types.EventResponseCandidates{ResponseCandidatesRequest: types.ResponseCandidatesRequest{UtteranceID: u.UtteranceID, GenerationID: u.GenerationID,
+		Candidates: []types.ResponseCandidate{{Kind: types.CandidateRespond}, {Kind: types.CandidateFirst, Notice: firstResponseNotice}}}})
+}
+
+// candidateReady は、できあがった候補を覚え、判定が出てその候補を待っていたターンを進める。
+func (s *stage) candidateReady(ctx context.Context, r types.ResponseCandidateResult) {
+	c := s.candidates[r.UtteranceID]
+	if c == nil {
+		return
+	}
+	c.done[r.Kind] = true
+	if r.OK {
+		c.texts[r.Kind] = r.Text
+	}
+	if t := s.turn; t != nil && t.utterance == r.UtteranceID && t.waiting == r.Kind {
+		s.proceed(ctx, t)
 	}
 }
 
@@ -92,7 +146,7 @@ func (s *stage) startTurn(ctx context.Context, record types.ConversationRecord) 
 	if record.GenerationID != 0 && !s.cfg.Generation.IsCurrent(record.GenerationID) {
 		return
 	}
-	s.turn = &turn{id: uuid.NewString(), generation: record.GenerationID}
+	s.turn = &turn{id: uuid.NewString(), generation: record.GenerationID, utterance: record.ID}
 	s.emit(ctx, types.EventDecisionRequest{DecisionRequest: types.DecisionRequest{TurnID: s.turn.id, GenerationID: record.GenerationID}})
 }
 
@@ -112,15 +166,49 @@ func (s *stage) decided(ctx context.Context, d types.Decision) {
 	}
 	switch d.Choice {
 	case types.DecisionRespond:
-		s.emit(ctx, types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: t.generation}})
-		s.endTurn(ctx)
+		t.waiting = types.CandidateRespond
+		s.proceed(ctx, t)
 	case types.DecisionDelegate:
 		t.brainRequest = uuid.NewString()
 		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: t.brainRequest, GenerationID: t.generation}})
-		// 頭脳AIが考えている間の沈黙を埋める。頭脳AIの話す内容は、この応答の後に並ぶ。
-		s.emit(ctx, types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: t.generation, Notice: firstResponseNotice}})
+		// 頭脳AIが考えている間の沈黙を、一次応答で埋める。頭脳AIの話す内容は、この応答の後に並ぶ。
+		t.waiting = types.CandidateFirst
+		s.proceed(ctx, t)
 	default:
-		// もう少し聞く・応答しない。どちらも何もせず、次の発話を待つ。
+		// もう少し聞く・応答しない。どちらも何もせず、次の発話を待つ。作らせた候補は使わない。
+		s.endTurn(ctx)
+	}
+}
+
+// proceed は、判定で決めた候補ができあがっていれば話させ、ターンを進める。
+// 候補を作らせていない、または作れなかったときは、今までどおり判定のあとに応答を作らせる。
+func (s *stage) proceed(ctx context.Context, t *turn) {
+	if !s.current(t) {
+		s.endTurn(ctx)
+		return
+	}
+	c := s.candidates[t.utterance]
+	if c != nil && !c.done[t.waiting] {
+		return
+	}
+	req := types.ResponseRequest{GenerationID: t.generation}
+	if c != nil && c.texts[t.waiting] != "" {
+		req.Text = c.texts[t.waiting]
+	} else if t.waiting == types.CandidateFirst {
+		req.Notice = firstResponseNotice
+	}
+	s.emit(ctx, types.EventResponseRequest{ResponseRequest: req})
+	if t.waiting == types.CandidateRespond {
+		s.endTurn(ctx)
+		return
+	}
+	t.waiting = ""
+	t.firstSpoken = true
+	// 頭脳AIの答えが一次応答より先に届いていたら、ここで続けて話させる。
+	if t.answered {
+		if t.answer != nil {
+			s.emit(ctx, types.EventResponseRequest{ResponseRequest: *t.answer})
+		}
 		s.endTurn(ctx)
 	}
 }
@@ -132,8 +220,21 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 	t := s.turn
 	if t != nil && t.brainRequest != "" && t.brainRequest == requestID {
 		// ユーザーが話し足していたら、古い答えは伝えない。
-		if s.current(t) && !silent {
-			s.emit(ctx, types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: t.generation, Notice: brainNotice(record.Text)}})
+		if !s.current(t) {
+			s.endTurn(ctx)
+			return
+		}
+		var answer *types.ResponseRequest
+		if !silent {
+			answer = &types.ResponseRequest{GenerationID: t.generation, Notice: brainNotice(record.Text)}
+		}
+		// 一次応答の候補がまだできあがっていなければ、一次応答を話させるまで答えを持っておく。
+		if !t.firstSpoken {
+			t.answer, t.answered = answer, true
+			return
+		}
+		if answer != nil {
+			s.emit(ctx, types.EventResponseRequest{ResponseRequest: *answer})
 		}
 		s.endTurn(ctx)
 		return
@@ -151,8 +252,11 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 	s.emit(ctx, types.EventResponseRequest{ResponseRequest: req})
 }
 
-// endTurn はターンを終え、ためていた応答依頼を流す。
+// endTurn はターンを終え、ためていた応答依頼を流す。このターンの発話に作らせた候補は、もう使わないので忘れる。
 func (s *stage) endTurn(ctx context.Context) {
+	if s.turn != nil {
+		delete(s.candidates, s.turn.utterance)
+	}
 	s.turn = nil
 	held := s.held
 	s.held = nil

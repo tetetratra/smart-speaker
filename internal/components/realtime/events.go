@@ -30,7 +30,9 @@ type serverEvent struct {
 		Metadata   map[string]string
 		Output     []struct {
 			ID, Type, Text string
-			Content        []struct{ Text string }
+			// Phase は、応答の item が前置き（commentary）か最終回答（final_answer）か。
+			Phase   string `json:"phase"`
+			Content []struct{ Text string }
 		}
 		Usage *usage
 	} `json:"response"`
@@ -98,8 +100,11 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		if s.awaitingInputCommit == e.ItemID {
 			s.awaitingInputCommit = ""
 		}
-		// 応答はここでは始めない。書き起こしが届いたら会話の流れが振り分け、応答依頼として届く。
+		// 応答はここでは始めない。会話の流れに発話の確定を知らせ、候補を作るかどうかと、どう応答するかは会話の流れが決める。
 		s.transcribe(e.ItemID)
+		if gen, ok := s.userGenerations[e.ItemID]; ok && e.ItemID != "" {
+			s.emit(ctx, types.EventUtteranceCommitted{UtteranceCommitted: types.UtteranceCommitted{UtteranceID: s.recordID(e.ItemID), GenerationID: gen}})
+		}
 		s.maybeRespond(ctx)
 	case "conversation.item.added", "conversation.item.created":
 		s.previous[e.Item.ID] = e.PreviousItemID
@@ -109,8 +114,8 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		delete(s.repairs, e.ItemID)
 		s.maybeRespond(ctx)
 	case "response.created":
-		// 書き起こしの応答は会話の外で作るので、生成中の応答としては扱わない。
-		if e.Response.Metadata[transcriptMetadataKey] != "" {
+		// 書き起こしと候補の応答は会話の外で作るので、生成中の応答としては扱わない。
+		if e.Response.Metadata[transcriptMetadataKey] != "" || e.Response.Metadata[candidateKindKey] != "" {
 			return
 		}
 		gen64, err := strconv.ParseUint(e.Response.Metadata["generation"], 10, 64)
@@ -176,6 +181,10 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 			s.transcribed(ctx, itemID, e.Response.Status, e)
 			return
 		}
+		if kind := e.Response.Metadata[candidateKindKey]; kind != "" {
+			s.candidateDone(ctx, e.Response.Metadata[candidateUtteranceKey], types.CandidateKind(kind), e)
+			return
+		}
 		// 最終回答がなく前置きだけだった応答は、取っておいた前置きを読み上げる。
 		if r := s.responses[e.Response.ID]; r != nil && !r.final {
 			for _, c := range r.commentary {
@@ -234,6 +243,84 @@ func (s *stage) transcribed(ctx context.Context, itemID, status string, e server
 		}
 	}
 	s.record(ctx, itemID, types.RoleUser, strings.TrimSpace(text.String()), gen)
+}
+
+// candidateKindKey・candidateUtteranceKey は、候補の応答の metadata で、候補の種類と、どの発話への候補かを入れるキー。
+const (
+	candidateKindKey      = "candidate_kind"
+	candidateUtteranceKey = "candidate_utterance"
+)
+
+// makeCandidates は、判定の前に応答の候補を、会話の外の応答（conversation: none）で作らせる。
+// どの候補を作るか、どれを使うかは会話の流れが決める。ここでは頼まれたとおりに作り、できあがった文章を返すだけにする。
+// 会話の外の応答は、書き起こしや生成中の応答と並行して作れる（実 API で確認済み）。
+func (s *stage) makeCandidates(ctx context.Context, req types.ResponseCandidatesRequest) {
+	if !s.ready || s.transport == nil {
+		for _, c := range req.Candidates {
+			s.emit(ctx, types.EventResponseCandidate{ResponseCandidateResult: types.ResponseCandidateResult{UtteranceID: req.UtteranceID, Kind: c.Kind}})
+		}
+		return
+	}
+	// 遮られた応答を話した分だけに直し、届いている外部の記録を足してから作らせる。候補が実際と違う会話を読まないようにするため。
+	// サーバーは届いた順にイベントを処理するので、直し終わりを待たずに頼んでよい。
+	s.repairInterrupted()
+	s.flushExternal()
+	// 日時の知らせは、ふつうの応答と同じく会話の末尾に足す。候補ごとに instructions を変えるとキャッシュが効かなくなるため、
+	// instructions を変えるのは、この候補だけへの指示（Notice）がある候補だけにする。
+	s.sendNotice(time.Now(), "")
+	for _, c := range req.Candidates {
+		response := map[string]any{"conversation": "none", "output_modalities": []string{"text"},
+			"metadata": map[string]string{candidateKindKey: string(c.Kind), candidateUtteranceKey: req.UtteranceID}}
+		// ほかの候補も同じ会話を読むので、この候補だけへの指示は会話に足さず、instructions に足して渡す。
+		if notice := strings.TrimSpace(c.Notice); notice != "" {
+			response["instructions"] = s.cfg.Instructions + "\n\n## この応答だけへの指示\n" + notice
+		}
+		s.transport.send(map[string]any{"type": "response.create", "response": response})
+		s.candidatesInFlight[req.UtteranceID+"\x00"+string(c.Kind)] = types.ResponseCandidateResult{UtteranceID: req.UtteranceID, Kind: c.Kind}
+	}
+}
+
+// candidateDone は、できあがった候補の文章を会話の流れへ返す。
+// Realtime は前置き（commentary）と最終回答（final_answer）に同じ文を出すことがあるので、最終回答があればそれだけを使う。
+func (s *stage) candidateDone(ctx context.Context, utteranceID string, kind types.CandidateKind, e serverEvent) {
+	delete(s.candidatesInFlight, utteranceID+"\x00"+string(kind))
+	var final, commentary strings.Builder
+	for _, out := range e.Response.Output {
+		target := &final
+		if out.Phase == "commentary" {
+			target = &commentary
+		}
+		for _, part := range out.Content {
+			target.WriteString(part.Text)
+		}
+	}
+	text := strings.TrimSpace(final.String())
+	if text == "" {
+		text = strings.TrimSpace(commentary.String())
+	}
+	ok := e.Response.Status == "completed" && text != ""
+	s.emit(ctx, types.EventResponseCandidate{ResponseCandidateResult: types.ResponseCandidateResult{UtteranceID: utteranceID, Kind: kind, Text: text, OK: ok}})
+}
+
+// failCandidates は、接続を閉じて届かなくなった候補を、作れなかったものとして会話の流れへ返す。
+// 返さないと、会話の流れが候補を待ったまま止まるため。
+func (s *stage) failCandidates(ctx context.Context) {
+	for key, result := range s.candidatesInFlight {
+		delete(s.candidatesInFlight, key)
+		s.emit(ctx, types.EventResponseCandidate{ResponseCandidateResult: result})
+	}
+}
+
+// speak は、渡された文章（先に作っておいた候補）を assistant の item として会話に足し、その item の ID で読み上げへ流す。
+// 読み上げ済みの記録や、遮られたときの修復は、ふつうの応答と同じくこの ID で扱える。
+func (s *stage) speak(ctx context.Context, gen types.GenerationID, text string) {
+	id := "item_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:24]
+	s.transport.send(map[string]any{"type": "conversation.item.create", "item": map[string]any{"id": id, "type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": text}}}})
+	s.items[id] = &assistantItem{generation: gen, generated: text}
+	s.itemOrder = append(s.itemOrder, id)
+	s.pendingOutput[id] = true
+	s.emit(ctx, types.EventResponseText{ResponseText: types.ResponseText{GenerationID: gen, ResponseID: id, ItemID: id, Text: text}})
+	s.emit(ctx, types.EventResponseText{ResponseText: types.ResponseText{GenerationID: gen, ResponseID: id, ItemID: id, Done: true}})
 }
 
 // outputText は応答の文章の差分を読み上げへ流し、読み上げ前に止めたときの補正に使えるよう覚えておく。
@@ -310,6 +397,41 @@ func (s *stage) maybeRespond(ctx context.Context) {
 		return
 	}
 	// 旧応答の未送信テキストを補正し、APIの反映通知が届くまで次の生成を始めない。
+	if s.repairInterrupted() {
+		return
+	}
+	s.flushExternal()
+	req := s.pendingRequests[0]
+	// 先に作っておいた候補を話すときは、応答を作らせずに会話へ足して流す。続けて次の依頼も送れる。
+	if req.Text != "" {
+		s.pendingRequests = s.pendingRequests[1:]
+		s.speak(ctx, req.GenerationID, req.Text)
+		s.maybeRespond(ctx)
+		return
+	}
+	s.externalRequested = make(map[string]bool, len(s.externalPending))
+	for id := range s.externalPending {
+		if !s.externalApplied[id] {
+			continue
+		}
+		s.externalRequested[id] = true
+	}
+	s.pendingRequests = s.pendingRequests[1:]
+	gen := req.GenerationID
+	if req.NewGeneration {
+		change, _ := s.controller.Start("response/" + uuid.NewString())
+		s.emit(ctx, types.EventGenerationChanged{GenerationChanged: change})
+		gen = change.GenerationID
+	}
+	response := map[string]any{"output_modalities": []string{"text"}, "metadata": map[string]string{"generation": strconv.FormatUint(uint64(gen), 10)}}
+	s.sendNotice(time.Now(), strings.TrimSpace(req.Notice))
+	s.transport.send(map[string]any{"type": "response.create", "response": response})
+	// response.createdを受信するまでの二重開始を防ぐ。
+	s.active = "pending"
+}
+
+// repairInterrupted は、世代が進んで読み上げきれなかった応答の item を、話した分だけに直す。直す依頼を送ったら true を返す。
+func (s *stage) repairInterrupted() bool {
 	repaired := false
 	for _, id := range s.itemOrder {
 		item := s.items[id]
@@ -344,30 +466,7 @@ func (s *stage) maybeRespond(ctx context.Context) {
 		}
 		repaired = true
 	}
-	if repaired {
-		return
-	}
-	s.flushExternal()
-	s.externalRequested = make(map[string]bool, len(s.externalPending))
-	for id := range s.externalPending {
-		if !s.externalApplied[id] {
-			continue
-		}
-		s.externalRequested[id] = true
-	}
-	req := s.pendingRequests[0]
-	s.pendingRequests = s.pendingRequests[1:]
-	gen := req.GenerationID
-	if req.NewGeneration {
-		change, _ := s.controller.Start("response/" + uuid.NewString())
-		s.emit(ctx, types.EventGenerationChanged{GenerationChanged: change})
-		gen = change.GenerationID
-	}
-	response := map[string]any{"output_modalities": []string{"text"}, "metadata": map[string]string{"generation": strconv.FormatUint(uint64(gen), 10)}}
-	s.sendNotice(time.Now(), strings.TrimSpace(req.Notice))
-	s.transport.send(map[string]any{"type": "response.create", "response": response})
-	// response.createdを受信するまでの二重開始を防ぐ。
-	s.active = "pending"
+	return repaired
 }
 func encodeAudio(pcm []byte) string { return base64.StdEncoding.EncodeToString(pcm) }
 

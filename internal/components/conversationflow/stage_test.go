@@ -13,7 +13,7 @@ import (
 func testStage() *stage {
 	gen := generation.NewStore()
 	gen.Next()
-	return &stage{cfg: Config{Generation: gen}, node: &graph.Stage{Downstream: make(chan types.Event, 20)}}
+	return &stage{cfg: Config{Generation: gen}, node: &graph.Stage{Downstream: make(chan types.Event, 20)}, candidates: map[string]*candidates{}}
 }
 
 func (s *stage) userSaid(text string) types.EventDecisionRequest {

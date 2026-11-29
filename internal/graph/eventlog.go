@@ -39,7 +39,11 @@ func eventDetail(evt types.Event) (string, bool) {
 	case types.EventBrainRequest:
 		return fmt.Sprintf("generation=%d, request=%s", e.GenerationID, e.RequestID), true
 	case types.EventResponseRequest:
-		return fmt.Sprintf("generation=%d, new_generation=%t, notice=%s", e.GenerationID, e.NewGeneration, quoteText(e.Notice)), true
+		return fmt.Sprintf("generation=%d, new_generation=%t, notice=%s, text=%s", e.GenerationID, e.NewGeneration, quoteText(e.Notice), quoteText(e.Text)), true
+	case types.EventUtteranceCommitted:
+		return fmt.Sprintf("utterance=%s, generation=%d", e.UtteranceID, e.GenerationID), true
+	case types.EventResponseCandidate:
+		return fmt.Sprintf("utterance=%s, kind=%s, ok=%t, text=%s", e.UtteranceID, e.Kind, e.OK, quoteText(e.Text)), true
 	case types.EventRTCSignal:
 		return formatRTCSignalDetail(e.RTCSignal), true
 	case types.EventTimelineItem:

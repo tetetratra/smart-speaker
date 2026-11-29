@@ -126,6 +126,7 @@ flowchart LR
 ### 会話
 
 ユーザーの発話ごとに、会話の流れ（conversationflow）が振り分け（decision）を頼み、その判定で、Realtime がそのまま返すか、頭脳AI（brain）に任せるかを決めます。
+判定を待ってから応答を作ると遅れるので、会話の流れは発話が確定した時点で、そのまま返す場合の応答と一次応答の候補を realtime-response に作らせておき、判定が出たら使うほうを話させます。何を・いつ・どの順で話すかは会話の流れが決め、realtime（session・transcription・response）は Realtime API とのやりとりだけを受け持ちます。
 記録はすべて記録係（conversationrecorder）が保存してから会話の流れへ渡すので、振り分けと頭脳AIが読む履歴には、今回の発話や頭脳AIの話す内容が入っています。
 会話が続いているかは、会話の時計（conversationclock）の1か所で測ります。時計が進むのは、振り分けが相手にすると判定した発話（独り言・物音などの ignore 以外）と、タップで半覚醒になったときだけです。最後に進んでから一定時間たったら、時計がセッションの張り直し・まどろみに戻す・メモリ化を呼びます。
 
@@ -174,7 +175,10 @@ flowchart LR
     clock -->|"IdleAction<br/>会話が途切れたら、古い会話をメモリ化させる"| memoryCreator
     flow -->|"EventBrainRequest<br/>判定で任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応"| brain
     brain -->|"ツール呼び出し"| toolset
-    flow -->|"EventResponseRequest<br/>応答依頼（一次応答・頭脳AIの話す内容・そのまま返す）<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
+    rtIn -->|"EventUtteranceCommitted<br/>発話が確定した（書き起こしはまだ）"| flow
+    flow -->|"EventResponseCandidates<br/>判定を待たずに、そのまま返す応答と一次応答の候補を作らせる"| rtOut
+    rtOut -->|"EventResponseCandidate<br/>できあがった候補の文章"| flow
+    flow -->|"EventResponseRequest<br/>応答依頼（使う候補の文章・頭脳AIの話す内容）<br/>※候補を作れなかったら、判定のあとに応答を作らせる<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
     recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（schedule.source が一致するジョブを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
     scheduler -->|"ジョブのスクリプトを実行"| runner
     runner -->|"remind・ツールの呼び出しと結果・スクリプトの失敗"| scheduler
@@ -331,8 +335,9 @@ flowchart LR
 ユーザーが「明日の予定を教えて」と聞いてから、答えが読み上げられるまでの流れです。
 この依頼はカレンダーを見ないと答えられないので、振り分け（decision）は頭脳AI（brain）に任せると判定します。
 頭脳AIが答えを用意するには数秒かかるため、その間に Realtime が一次応答（「ちょっと見てみるね」など）を話します。
+書き起こしと振り分けを待ってから一次応答を作ると遅れるので、会話の流れ（conversationflow）は話し終えた時点で、そのまま返す場合の応答と一次応答の候補を作らせておき、判定が出たら使うほうを話させます。
 頭脳AIが用意した答えは、あとから Realtime が会話の流れに合わせて話し言葉に言い直して伝えます。
-矢印には、上の行に送るもの（イベント名など）を、下の行にその意味を書いています。囲みの「同時に進む」は、①と②が並行して進むことを表します。
+矢印には、上の行に送るもの（イベント名など）を、下の行にその意味を書いています。囲みの「同時に進む」は、中の①と②が並行して進むことを表します。
 
 ```mermaid
 sequenceDiagram
@@ -356,20 +361,28 @@ sequenceDiagram
     rtapi-->>rtin: speech_started<br/>話し始めたので、世代を進めて読み上げ中の応答を止める
     rtapi-->>rtin: input_audio_buffer.committed<br/>話し終えたので、発話を会話に確定した
     rtin->>rtapi: response.create（conversation: none）<br/>会話に残さない応答で、最後の発話を書き起こさせる
-    rtapi-->>rtin: response.done<br/>書き起こした文「明日の予定を教えて」
-    rtin->>recorder: EventConversationInput<br/>ユーザーの発話を履歴に保存させる
-    recorder->>flow: EventConversationInput<br/>保存した発話を渡し、応答のターンを始めさせる
-    flow->>decision: EventDecisionRequest<br/>Realtime だけで答えられるかを判定させる
-    decision->>dapi: 今のセッションの会話<br/>返す・任せる・待つ・応答しないから選ばせる
-    dapi-->>decision: delegate<br/>調べものが要るので頭脳AIに任せる
-    decision->>clock: EventConversationActive<br/>相手にする発話なので、会話の時計を進める
-    decision-->>flow: EventDecision<br/>判定の結果を返す
+    rtin->>flow: EventUtteranceCommitted<br/>発話が確定したことを知らせる
+
+    par 同時に進む①：応答の候補を先に作る
+        flow->>rtout: EventResponseCandidates<br/>判定を待たずに、そのまま返す応答と一次応答の候補を作らせる
+        rtout->>rtapi: system の item（日時）＋ response.create（conversation: none）×2<br/>会話に残さない応答で候補を作らせる。一次応答には instructions で「答えを用意中」を渡す
+        rtapi-->>rtout: response.done ×2<br/>候補の文章（一次応答は「ちょっと見てみるね」）
+        rtout->>flow: EventResponseCandidate ×2<br/>できあがった候補の文章を返す
+    and 同時に進む②：書き起こしと振り分け
+        rtapi-->>rtin: response.done<br/>書き起こした文「明日の予定を教えて」
+        rtin->>recorder: EventConversationInput<br/>ユーザーの発話を履歴に保存させる
+        recorder->>flow: EventConversationInput<br/>保存した発話を渡し、応答のターンを始めさせる
+        flow->>decision: EventDecisionRequest<br/>Realtime だけで答えられるかを判定させる
+        decision->>dapi: 今のセッションの会話<br/>返す・任せる・待つ・応答しないから選ばせる
+        dapi-->>decision: delegate<br/>調べものが要るので頭脳AIに任せる
+        decision->>clock: EventConversationActive<br/>相手にする発話なので、会話の時計を進める
+        decision-->>flow: EventDecision<br/>判定の結果を返す
+    end
 
     par 同時に進む①：一次応答（頭脳AIの答えを待つ間に話す）
-        flow->>rtout: EventResponseRequest（答えを用意中。）<br/>待たせないよう、先に一次応答を話させる
-        rtout->>rtapi: system の item ＋ response.create<br/>指示を会話に足して応答させる
-        rtapi-->>rtout: 応答の文章<br/>「ちょっと見てみるね」
-        rtout->>speak: EventResponseText<br/>応答の文章を読み上げさせる
+        flow->>rtout: EventResponseRequest（Text: 一次応答の候補）<br/>待たせないよう、先に作っておいた一次応答を話させる
+        rtout->>rtapi: conversation.item.create<br/>候補を assistant の発話として会話に足す
+        rtout->>speak: EventResponseText<br/>候補の文章を読み上げさせる
         speak->>user: 音声（WebRTC）<br/>一次応答を聞かせる
     and 同時に進む②：頭脳AI（答えを用意する）
         flow->>brain: EventBrainRequest<br/>答えを用意させる
@@ -386,7 +399,7 @@ sequenceDiagram
     recorder->>flow: EventConversationInput<br/>保存した答えを渡し、今のターンへの答えとして使わせる
     flow->>rtout: EventResponseRequest<br/>用意した答えを話させる
     Note over flow: ターンを終える
-    rtout->>rtapi: system の item ＋ response.create<br/>一次応答の生成が終わってから、答えを話す応答を始めさせる
+    rtout->>rtapi: system の item ＋ response.create<br/>答えを話す応答を始めさせる
     rtapi-->>rtout: 応答の文章<br/>要点を、会話の流れに合わせて話し言葉に言い直した文
     rtout->>speak: EventResponseText<br/>応答の文章を読み上げさせる
     speak->>user: 音声（WebRTC）<br/>答えを聞かせる

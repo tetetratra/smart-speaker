@@ -132,13 +132,21 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 			}
 			b.send(map[string]any{"type": "conversation.item.added", "item": m["item"], "previous_item_id": m["previous_item_id"]})
 		case "response.create":
-			// 書き起こしの応答（会話の外の応答）には、話したことにした文をそのまま返す。
+			// 会話の外の応答のうち、書き起こしには話したことにした文をそのまま返す。
+			// 応答の候補には、そのまま返す場合の応答と、頭脳AIに任せる場合の一次応答を返す。
 			if response := m["response"].(map[string]any); response["conversation"] == "none" {
-				id := "transcript/" + b.user
+				metadata, _ := response["metadata"].(map[string]any)
+				id, text := "transcript/"+b.user, b.text
+				switch metadata["candidate_kind"] {
+				case "respond":
+					id, text = "candidate-respond/"+b.user, "確認しました。\n"+b.text+"。続けて話してください。"
+				case "first":
+					id, text = "candidate-first/"+b.user, "ちょっと見てみるね。"
+				}
 				for _, event := range []any{
 					map[string]any{"type": "response.created", "response": map[string]any{"id": id, "metadata": response["metadata"]}},
 					map[string]any{"type": "response.done", "response": map[string]any{"id": id, "status": "completed", "metadata": response["metadata"],
-						"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": b.text}}}}}},
+						"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": text}}}}}},
 				} {
 					if err = b.send(event); err != nil {
 						break
