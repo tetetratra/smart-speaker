@@ -126,7 +126,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 			}
 		}
 	}()
-	manager, _ := conversationrecorder.NewStage(conversationrecorder.Config{History: r.history})
+	manager := conversationrecorder.NewStage(conversationrecorder.Config{History: r.history})
 	managerQueue := eventqueue.New[types.Event](nil)
 	r.managerQueue = managerQueue
 	go manager.Run(ctx)
@@ -191,7 +191,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 						return
 					}
 					switch e.(type) {
-					case types.EventConversationInput, types.EventConversationRecordsUsed:
+					case types.EventConversationInput:
 						managerQueue.Push(e)
 					}
 

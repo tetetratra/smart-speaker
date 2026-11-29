@@ -231,13 +231,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	if services.AutomationStage != nil {
 		stages.automation = services.AutomationStage.Stage()
 	}
-	var memorize conversationrecorder.IdleAction
-	stages.recorder, memorize = conversationrecorder.NewStage(conversationrecorder.Config{History: historyStore,
-		OnIdle: func(ctx context.Context, keep map[string]bool) {
-			memoryCreatorHook.MemorizeOld(ctx, historyStore, keep)
-		},
-		IdleTimeout: cfg.ConversationIdleTimeout,
-	})
+	stages.recorder = conversationrecorder.NewStage(conversationrecorder.Config{History: historyStore})
 	// 会話の時計は、最後に相手に向けた合図があってから一定時間たったら、それぞれの処理を呼ぶ。
 	quietActions := []conversationclock.QuietAction{talk}
 	if services.WakeMode != nil {
@@ -245,7 +239,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	}
 	// idle_timeout_seconds が0ならメモリ化しない。
 	if cfg.ConversationIdleTimeout > 0 {
-		quietActions = append(quietActions, memorize)
+		quietActions = append(quietActions, memory.IdleAction{Hook: memoryCreatorHook, History: historyStore, Wait: cfg.ConversationIdleTimeout})
 	}
 	stages.clock = conversationclock.NewStage(conversationclock.Config{Actions: quietActions})
 
@@ -300,7 +294,7 @@ func wireGraph(g *graph.Graph, s appStages) {
 	recorder, flow, decisionNode, brainNode := add(s.recorder), add(s.flow), add(s.decision), add(s.brain)
 	// 会話の記録は、すべて記録係（recorder）が保存してから会話の流れ（flow）へ渡す。
 	connect(g, transcription, recorder, types.EventConversationInput{})
-	connect(g, response, recorder, types.EventConversationInput{}, types.EventConversationRecordsUsed{})
+	connect(g, response, recorder, types.EventConversationInput{})
 	connect(g, brainNode, recorder, types.EventConversationInput{})
 	connect(g, recorder, flow, types.EventConversationInput{})
 	connect(g, flow, decisionNode, types.EventDecisionRequest{})

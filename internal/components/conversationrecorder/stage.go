@@ -6,7 +6,6 @@ package conversationrecorder
 import (
 	"context"
 	"log"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,10 +16,6 @@ import (
 
 type Config struct {
 	History *conversationhistory.Store
-	// OnIdle は会話が IdleTimeout 途切れたときに、会話の時計（conversationclock）から呼ばれる。
-	// まだ応答に使っていない外部記録のIDを渡す。
-	OnIdle      func(context.Context, map[string]bool)
-	IdleTimeout time.Duration
 }
 
 type stage struct {
@@ -28,33 +23,12 @@ type stage struct {
 	cfg     Config
 	history *conversationhistory.Store
 	seen    map[string]bool
-	// unused は、まだ応答に使っていない外部記録のID。会話の時計からも読むので mu で守る。
-	mu     sync.Mutex
-	unused map[string]bool
 }
 
-// NewStage は記録係を作る。idle は、会話が途切れたら古い履歴をメモリ化させる処理で、会話の時計に渡す。
-func NewStage(cfg Config) (node *graph.Stage, idle IdleAction) {
-	s := &stage{cfg: cfg, history: cfg.History, seen: map[string]bool{}, unused: map[string]bool{}}
+func NewStage(cfg Config) *graph.Stage {
+	s := &stage{cfg: cfg, history: cfg.History, seen: map[string]bool{}}
 	s.node = &graph.Stage{Name: "conversationrecorder", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
-	return s.node, IdleAction{s: s}
-}
-
-// IdleAction は、会話が IdleTimeout 途切れたら、まだ応答に使っていない外部記録を除いて古い履歴をメモリ化させる処理。
-type IdleAction struct{ s *stage }
-
-func (a IdleAction) After() time.Duration { return a.s.cfg.IdleTimeout }
-func (a IdleAction) Run(ctx context.Context) {
-	if a.s.cfg.OnIdle == nil {
-		return
-	}
-	a.s.mu.Lock()
-	keep := make(map[string]bool, len(a.s.unused))
-	for id := range a.s.unused {
-		keep[id] = true
-	}
-	a.s.mu.Unlock()
-	a.s.cfg.OnIdle(ctx, keep)
+	return s.node
 }
 
 func (s *stage) emit(ctx context.Context, e types.Event) {
@@ -97,16 +71,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 			input.Record.CreatedAt = time.Now()
 		}
 		s.save(ctx, input)
-		s.mu.Lock()
-		s.unused[input.Record.ID] = true
-		s.mu.Unlock()
 		s.emit(ctx, types.EventConversationInput{ConversationInput: input})
-	case types.EventConversationRecordsUsed:
-		s.mu.Lock()
-		for _, id := range e.IDs {
-			delete(s.unused, id)
-		}
-		s.mu.Unlock()
 	}
 }
 

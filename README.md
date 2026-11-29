@@ -156,7 +156,7 @@ flowchart LR
     decision <==>|"HTTPS<br/>発話の振り分け"| openaiDecisions
     brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの Web 検索"| openaiResponses
     rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話（Realtime が会話の外の応答で書き起こしたもの）"| recorder
-    rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録<br/><br/>EventConversationRecordsUsed<br/>参照済みの外部記録"| recorder
+    rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録"| recorder
     brain -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録・話す内容"| recorder
     recorder -->|"EventConversationInput<br/>保存した記録（すべて）"| flow
     flow -->|"EventDecisionRequest<br/>ユーザーの発話の判定依頼"| decision
@@ -164,7 +164,7 @@ flowchart LR
     decision -->|"EventConversationActive<br/>相手にする発話があった"| clock
     rtIn -->|"EventConversationActive<br/>タップで半覚醒になった"| clock
     clock -->|"TalkAction<br/>会話のたびに最後の会話の時刻を知らせる<br/>（張り直すかは realtime が決める）"| rtIn
-    clock -->|"IdleAction<br/>会話が30分途切れたら、メモリ化させる"| recorder
+    clock -->|"IdleAction<br/>会話が30分途切れたら、古い会話をメモリ化させる"| memoryCreator
     flow -->|"EventBrainRequest<br/>判定で任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応"| brain
     brain -->|"ツール呼び出し"| toolset
     flow -->|"EventResponseRequest<br/>応答依頼（一次応答・頭脳AIの話す内容・そのまま返す）<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
@@ -177,7 +177,6 @@ flowchart LR
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
     hub2Watcher -->|"Deliver<br/>温度・湿度・明るさの段階の変化"| gateway
     gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化"| recorder
-    recorder -->|"OnIdle<br/>会話が途切れたときに呼び出し<br/>未使用の外部記録は対象から除外"| memoryCreator
     memoryCreator -->|"Deliver<br/>メモリ化したことの通知"| gateway
     recorder -.->|"記録の保存"| historyStore
     memoryCreator <-.->|"時間がたった古い会話や<br/>大きくなりすぎた履歴の読み出し<br/>メモリ化した記録の削除"| historyStore

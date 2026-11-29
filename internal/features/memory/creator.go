@@ -94,17 +94,21 @@ func NewCreatorHook(cfg CreatorHookConfig) (*CreatorHook, error) {
 	return h, nil
 }
 
+// IdleAction は、会話が Wait だけ途切れたら、古い会話をメモリ化する処理。会話の時計（conversationclock）から呼ばれる。
+type IdleAction struct {
+	Hook    *CreatorHook
+	History *conversationhistory.Store
+	Wait    time.Duration
+}
+
+func (a IdleAction) After() time.Duration    { return a.Wait }
+func (a IdleAction) Run(ctx context.Context) { a.Hook.MemorizeOld(ctx, a.History) }
+
 // MemorizeOld は、古い会話を塊の単位で長期メモリにする。
-// まだ応答に使っていない外部記録（keep）は対象にしない。
+// 対象は時間がたった塊か、履歴が大きくなりすぎたときの古い塊なので、届いたばかりの記録はふつう含まない。
 // 抽出に成功した記録だけを履歴から消し、失敗したら次の発火で再試行できるよう残す。
-func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhistory.Store, keep map[string]bool) {
-	var records []types.ConversationRecord
-	for _, record := range history.Snapshot() {
-		if !keep[record.ID] {
-			records = append(records, record)
-		}
-	}
-	old := h.selectOld(records)
+func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhistory.Store) {
+	old := h.selectOld(history.Snapshot())
 	if len(old) == 0 {
 		return
 	}

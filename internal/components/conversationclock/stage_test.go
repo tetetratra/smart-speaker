@@ -49,7 +49,7 @@ func TestRunsActionsAfterLastActive(t *testing.T) {
 	case <-time.After(250 * time.Millisecond):
 	}
 	// 合図以外のイベントでは時計を進めない。
-	node.Upstream <- types.EventConversationRecordsUsed{}
+	node.Upstream <- types.EventConversationInput{}
 	select {
 	case <-now.runs:
 		t.Fatal("合図以外で呼びました")
