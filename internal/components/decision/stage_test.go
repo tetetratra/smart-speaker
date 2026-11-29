@@ -40,7 +40,7 @@ func TestDecideSendsHistoryAndReturnsChoice(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&payload)
 		_, _ = w.Write([]byte(`{"answers":[{"type":"choice","name":"turn","choice":"delegate","confidence":0.9,"probabilities":[]}],"usage":{"input_tokens":10}}`))
 	})
-	got := s.decide(context.Background(), "")
+	got := s.decide(context.Background(), "", false)
 	if got != types.DecisionDelegate {
 		t.Fatal(got)
 	}
@@ -62,14 +62,14 @@ func TestDecideSendsHistoryAndReturnsChoice(t *testing.T) {
 func TestDecideFallsBackToStrongModel(t *testing.T) {
 	for _, body := range []string{`{"answers":[{"type":"refusal","name":"turn"}]}`, `{"answers":[{"type":"choice","choice":"unknown"}]}`, `broken`} {
 		s := testStage(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) })
-		if got := s.decide(context.Background(), ""); got != types.DecisionDelegate {
+		if got := s.decide(context.Background(), "", false); got != types.DecisionDelegate {
 			t.Fatal(body, got)
 		}
 	}
 	s := testStage(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "overloaded", http.StatusServiceUnavailable)
 	})
-	if got := s.decide(context.Background(), ""); got != types.DecisionDelegate {
+	if got := s.decide(context.Background(), "", false); got != types.DecisionDelegate {
 		t.Fatal(got)
 	}
 }
@@ -151,7 +151,7 @@ func TestDecideIgnoresWhenQuietAndConfidenceIsLow(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&payload)
 		_, _ = w.Write([]byte(`{"answers":[{"type":"choice","choice":"respond","confidence":0.4}]}`))
 	})
-	if got := s.decide(context.Background(), "[前のやりとりから時間が空いています]"); got != types.DecisionIgnore {
+	if got := s.decide(context.Background(), "[前のやりとりから時間が空いています]", false); got != types.DecisionIgnore {
 		t.Fatal(got)
 	}
 	content := payload["input"].([]any)[0].(map[string]any)["content"].([]any)
@@ -168,7 +168,7 @@ func TestDecideUsesStrongModelWhenConfidenceIsLow(t *testing.T) {
 		`{"answers":[{"type":"choice","choice":"respond","confidence":0.49}]}`,
 	} {
 		s := testStage(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) })
-		if got := s.decide(context.Background(), ""); got != types.DecisionDelegate {
+		if got := s.decide(context.Background(), "", false); got != types.DecisionDelegate {
 			t.Fatal(body, got)
 		}
 	}
@@ -203,5 +203,27 @@ func TestCurrentSessionStartsAfterLastMarker(t *testing.T) {
 	}
 	if got := currentSession(records[:1]); len(got) != 1 {
 		t.Fatal("目印がなければすべてを渡します", got)
+	}
+}
+
+// 話している途中で一時停止した発話なら、そのことを伝える1行を、時間が空いたことの行のあとに足す。
+func TestDecideAddsPausedNote(t *testing.T) {
+	var payload map[string]any
+	s := testStage(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		_, _ = w.Write([]byte(`{"answers":[{"type":"choice","name":"turn","choice":"ignore","confidence":0.9,"probabilities":[]}]}`))
+	})
+	s.decide(context.Background(), "[前のやりとりから時間が空いています]", true)
+	content := payload["input"].([]any)[0].(map[string]any)["content"].([]any)
+	var texts []string
+	for _, part := range content[1:] {
+		texts = append(texts, part.(map[string]any)["text"].(string))
+	}
+	if strings.Join(texts, "|") != "[前のやりとりから時間が空いています]|"+pausedNote {
+		t.Fatal(texts)
+	}
+	s.decide(context.Background(), "", false)
+	if content := payload["input"].([]any)[0].(map[string]any)["content"].([]any); len(content) != 1 {
+		t.Fatal("一時停止していないのに行を足しました", content)
 	}
 }

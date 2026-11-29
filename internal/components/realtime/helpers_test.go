@@ -8,6 +8,7 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
+	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -17,14 +18,14 @@ func newTestStage(t *testing.T) *stage {
 	gen := generation.NewStore()
 	gen.Next()
 	return &stage{
-		cfg:           Config{Generation: gen},
+		cfg:           Config{Generation: gen, Pause: playbackpause.NewStore()},
 		session:       &graph.Stage{Downstream: make(chan types.Event, 100)},
 		transcription: &graph.Stage{Downstream: make(chan types.Event, 100)},
 		response:      &graph.Stage{Downstream: make(chan types.Event, 100)},
 		transport:     &transport{commands: eventqueue.New[any](nil)},
 		controller:    generation.NewController(gen), epoch: 1, ready: true,
 		started:   time.Now(),
-		responses: map[string]*response{}, userGenerations: map[string]types.GenerationID{},
+		responses: map[string]*response{}, userGenerations: map[string]types.GenerationID{}, pausedSpeech: map[string]bool{},
 		items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}, repairs: map[string]bool{}, commentary: map[string]bool{},
 		candidatesInFlight: map[string]types.ResponseCandidateResult{}, previous: map[string]string{},
 	}

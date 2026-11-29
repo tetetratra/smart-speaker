@@ -8,6 +8,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
+	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -94,7 +95,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 		}
 	}))
 	t.Cleanup(server.Close)
-	cfg := Config{APIKey: "local-test", Endpoint: strings.Replace(server.URL, "http", "ws", 1), Generation: generation.NewStore()}
+	cfg := Config{APIKey: "local-test", Endpoint: strings.Replace(server.URL, "http", "ws", 1), Generation: generation.NewStore(), Pause: playbackpause.NewStore()}
 	for _, option := range options {
 		option(&cfg)
 	}
@@ -115,7 +116,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 			case e := <-node.Upstream:
 				to := transcription
 				switch e.(type) {
-				case types.EventResponseRequest, types.EventConversationInput, types.EventAudioSent:
+				case types.EventResponseRequest, types.EventConversationInput, types.EventAudioSent, types.EventGenerationChanged:
 					to = response
 				case types.EventRTCPeerOutputSink:
 					to = sessionNode
@@ -219,7 +220,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 	update := r.wait("session.update")
 	session := update["session"].(map[string]any)
 	vad := session["audio"].(map[string]any)["input"].(map[string]any)["turn_detection"].(map[string]any)
-	if vad["create_response"] != false || vad["interrupt_response"] != (cfg.WakeMode == nil || !cfg.WakeMode.Snapshot().Required) {
+	if vad["create_response"] != false || vad["interrupt_response"] != false {
 		t.Fatal(vad)
 	}
 	if cfg.TurnDetection == "server_vad" {
@@ -309,12 +310,14 @@ func (r *rig) event(want types.Event) types.Event {
 	}
 }
 
-// utterance はユーザーが1回話したことにし、会話の流れが「Realtime がそのまま返す」と判定したときと同じく、応答依頼を送る。
+// utterance はユーザーが1回話したことにし、会話の流れが「Realtime がそのまま返す」と判定したときと同じく、
+// 世代を進めて知らせてから、応答依頼を送る。
 func (r *rig) utterance(id string) {
 	before := r.gen.Current()
 	r.send(map[string]any{"type": "input_audio_buffer.speech_started", "item_id": id})
 	r.send(map[string]any{"type": "input_audio_buffer.speech_stopped", "item_id": id})
 	r.send(map[string]any{"type": "input_audio_buffer.committed", "item_id": id})
+	r.node.Upstream <- types.EventGenerationChanged{GenerationChanged: types.GenerationChanged{GenerationID: r.gen.Next()}}
 	r.respond(before, "")
 }
 
@@ -430,7 +433,7 @@ func TestQueuedOldConnectionEventsAreIgnoredImmediatelyAfterDisconnect(t *testin
 	defer cancel()
 	gen := generation.NewStore()
 	gen.Next()
-	s := &stage{cfg: Config{Generation: gen}, controller: generation.NewController(gen), queue: eventqueue.New[incoming](nil), epoch: 1, ready: true, peers: map[string]bool{}, responses: map[string]*response{"old": {generation: 1}}, items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}}
+	s := &stage{cfg: Config{Generation: gen, Pause: playbackpause.NewStore()}, controller: generation.NewController(gen), queue: eventqueue.New[incoming](nil), epoch: 1, ready: true, peers: map[string]bool{}, responses: map[string]*response{"old": {generation: 1}}, items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}}
 	s.session = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
 	s.transcription = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
 	s.response = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
@@ -614,7 +617,7 @@ func TestUserUtteranceRecordsAreShownOnScreen(t *testing.T) {
 	r.utterance("user1")
 	r.wait("response.create")
 	r.transcript("user1", "おはよう")
-	if input := userInput(r); input.Record.Text != "おはよう" || input.Record.GenerationID == 0 || input.UserAlreadyKnows {
+	if input := userInput(r); input.Record.Text != "おはよう" || input.UserAlreadyKnows {
 		t.Fatal("発話が画面に出ません", input)
 	}
 	r = newRig(t)

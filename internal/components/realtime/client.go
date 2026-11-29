@@ -93,7 +93,8 @@ func (t *transport) close() {
 }
 
 func sessionUpdate(cfg Config, instructions string) map[string]any {
-	turnDetection := map[string]any{"type": cfg.TurnDetection, "create_response": false, "interrupt_response": cfg.WakeMode == nil || !cfg.WakeMode.Snapshot().Required}
+	// 話し始めても応答を取り消させない。相槌なら読み上げを続けるので、割り込みかどうかは振り分けの結果で決める。
+	turnDetection := map[string]any{"type": cfg.TurnDetection, "create_response": false, "interrupt_response": false}
 	if cfg.TurnDetection == "server_vad" {
 		turnDetection["silence_duration_ms"] = 800
 	} else {

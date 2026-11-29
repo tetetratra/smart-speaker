@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
+	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -135,7 +137,7 @@ func TestCommentaryOnlyResponseIsSpokenAtDone(t *testing.T) {
 // セッションは、30分以上たって5分会話がないとき、または55分たったときに張り直す。
 func TestShouldRotate(t *testing.T) {
 	now := time.Now()
-	s := &stage{cfg: Config{RotateAfter: 55 * time.Minute}}
+	s := &stage{cfg: Config{RotateAfter: 55 * time.Minute, Pause: playbackpause.NewStore()}}
 	for _, c := range []struct {
 		age, quiet time.Duration
 		want       bool
@@ -174,7 +176,6 @@ func TestCommittedAudioIsTranscribedOutOfBand(t *testing.T) {
 	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_started", "item_id": "user1"})
 	gen := s.cfg.Generation.Current()
 	<-s.transcription.Downstream
-	<-s.transcription.Downstream
 	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.committed", "item_id": "user1"})
 	request := popCommand(t, s, "response.create")["response"].(map[string]any)
 	if _, ok := request["input"]; request["conversation"] != "none" || ok {
@@ -195,5 +196,73 @@ func TestCommittedAudioIsTranscribedOutOfBand(t *testing.T) {
 	record := (<-s.transcription.Downstream).(types.EventConversationInput).Record
 	if record.Role != types.RoleUser || record.Text != "明日の天気を教えて" || record.GenerationID != gen {
 		t.Fatal(record)
+	}
+}
+
+// 話し始めでは、相槌かもしれないので世代を進めず、読み上げを止めるだけにする。
+func TestSpeechStartPausesWithoutAdvancingGeneration(t *testing.T) {
+	s := newTestStage(t)
+	before := s.cfg.Generation.Current()
+	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_started", "item_id": "user1"})
+	if e := <-s.transcription.Downstream; !types.Is[types.EventSpeechStart](e) {
+		t.Fatal(e)
+	}
+	if s.cfg.Generation.Current() != before || s.userGenerations["user1"] != before {
+		t.Fatal("話し始めで世代を進めました", s.cfg.Generation.Current())
+	}
+	if !paused(s.cfg.Pause) {
+		t.Fatal("話し始めで読み上げを止めていません")
+	}
+	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_stopped", "item_id": "user1"})
+	if e := <-s.transcription.Downstream; !types.Is[types.EventSpeechEnd](e) {
+		t.Fatal(e)
+	}
+	if !paused(s.cfg.Pause) {
+		t.Fatal("判定を待たずに読み上げを再開しました")
+	}
+}
+
+// 会話の流れが割り込みと判定して世代を進めたら、読み上げきれなかった応答が遮られたことを記録する。
+func TestInterruptionIsRecordedWhenFlowAdvancesGeneration(t *testing.T) {
+	s := newTestStage(t)
+	gen := s.cfg.Generation.Current()
+	s.items["a1"] = &assistantItem{generation: gen, generated: "明日は晴れで、夕方から雨です。", sent: "明日は晴れで、"}
+	s.itemOrder = []string{"a1"}
+	s.pendingOutput["a1"] = true
+	s.handle(context.Background(), types.EventGenerationChanged{GenerationChanged: types.GenerationChanged{GenerationID: s.cfg.Generation.Next()}})
+	record := (<-s.response.Downstream).(types.EventConversationInput).Record
+	if record.Text != interruptedText || record.GenerationID != gen {
+		t.Fatal(record)
+	}
+}
+
+// paused は、一時停止の hook を付けたステージで、音声フレームを受け取れずに待たされるかを確かめる。
+func paused(pause *playbackpause.Store) bool {
+	st := &graph.Stage{Upstream: make(chan types.Event, 1)}
+	playbackpause.AttachHold(st, pause)
+	st.Upstream <- types.EventAudioFrame{}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	_, ok := st.Receive(ctx)
+	return !ok
+}
+
+// 読み上げきれていない応答があるときに話し始めたら、その発話の記録に、話している途中で止めた印を付ける。
+func TestSpeechStartDuringOutputMarksRecord(t *testing.T) {
+	for _, speaking := range []bool{true, false} {
+		s := newTestStage(t)
+		if speaking {
+			s.items["a1"] = &assistantItem{generation: s.cfg.Generation.Current(), generated: "来週の予定は3件あります。1件目は"}
+			s.pendingOutput["a1"] = true
+		}
+		serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_started", "item_id": "user1"})
+		<-s.transcription.Downstream
+		metadata := map[string]any{transcriptMetadataKey: "user1"}
+		serverEventForTest(s, map[string]any{"type": "response.done", "response": map[string]any{"id": "t1", "status": "completed", "metadata": metadata,
+			"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": "うん"}}}}}})
+		record := (<-s.transcription.Downstream).(types.EventConversationInput).Record
+		if paused, _ := record.Metadata[types.SpeechPausedMetadataKey].(bool); paused != speaking {
+			t.Fatal(speaking, record)
+		}
 	}
 }

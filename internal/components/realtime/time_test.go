@@ -8,6 +8,7 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
+	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -15,7 +16,7 @@ import (
 func TestResponseAddsTimeNoticeInsteadOfChangingInstructions(t *testing.T) {
 	commands := eventqueue.New[any](nil)
 	s := &stage{
-		cfg:       Config{Generation: generation.NewStore()},
+		cfg:       Config{Generation: generation.NewStore(), Pause: playbackpause.NewStore()},
 		ready:     true,
 		transport: &transport{commands: commands},
 	}

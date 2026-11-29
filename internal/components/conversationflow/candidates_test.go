@@ -27,8 +27,18 @@ func (s *stage) candidate(id string, kind types.CandidateKind, text string, ok b
 	s.handle(context.Background(), types.EventResponseCandidate{ResponseCandidateResult: types.ResponseCandidateResult{UtteranceID: id, Kind: kind, Text: text, OK: ok}})
 }
 
-func (s *stage) decide(req types.EventDecisionRequest, choice types.DecisionChoice) {
+// judge は判定を届ける。そのまま返す・頭脳AIに任せるなら、世代を進めた知らせが出るので、それを受け取って新しい世代を返す。
+func (s *stage) judge(t *testing.T, req types.EventDecisionRequest, choice types.DecisionChoice) types.GenerationID {
+	t.Helper()
 	s.handle(context.Background(), types.EventDecision{Decision: types.Decision{TurnID: req.TurnID, GenerationID: req.GenerationID, Choice: choice}})
+	if choice != types.DecisionRespond && choice != types.DecisionDelegate {
+		return 0
+	}
+	change := s.next(t).(types.EventGenerationChanged)
+	if change.GenerationID != s.cfg.Generation.Current() || change.GenerationID == req.GenerationID {
+		t.Fatal("判定のあとに世代を進めていません", change, req)
+	}
+	return change.GenerationID
 }
 
 // 発話が確定したら、判定を待たずに、そのまま返す応答と一次応答の候補を作らせる。それぞれに、その候補だけへの指示を渡す。
@@ -53,13 +63,13 @@ func TestRespondUsesCandidate(t *testing.T) {
 		}
 		s.candidate("1/u1", types.CandidateFirst, "見てみるね", true)
 		req := s.saidWithID(t, "1/u1", "おはよう")
-		s.decide(req, types.DecisionRespond)
+		gen := s.judge(t, req, types.DecisionRespond)
 		if !readyFirst {
 			s.none(t)
 			s.candidate("1/u1", types.CandidateRespond, "おはよう！", true)
 		}
 		res := s.next(t).(types.EventResponseRequest)
-		if res.Text != "おはよう！" || res.Notice != "" || res.GenerationID != req.GenerationID {
+		if res.Text != "おはよう！" || res.Notice != "" || res.GenerationID != gen {
 			t.Fatal(readyFirst, res)
 		}
 		if s.turn != nil || len(s.candidates) != 0 {
@@ -74,7 +84,7 @@ func TestDelegateSpeaksFirstCandidateThenAnswer(t *testing.T) {
 	s := testStage()
 	s.committedUtterance(t, "1/u1")
 	req := s.saidWithID(t, "1/u1", "明日の予定は？")
-	s.decide(req, types.DecisionDelegate)
+	s.judge(t, req, types.DecisionDelegate)
 	brain := s.next(t).(types.EventBrainRequest)
 	s.none(t)
 	s.brainAnswered(brain.RequestID, "明日は会議が1件", false)
@@ -98,7 +108,7 @@ func TestFailedCandidateFallsBackToResponse(t *testing.T) {
 	s := testStage()
 	s.committedUtterance(t, "1/u1")
 	req := s.saidWithID(t, "1/u1", "明日の予定は？")
-	s.decide(req, types.DecisionDelegate)
+	s.judge(t, req, types.DecisionDelegate)
 	s.next(t)
 	s.candidate("1/u1", types.CandidateFirst, "", false)
 	first := s.next(t).(types.EventResponseRequest)
@@ -112,7 +122,7 @@ func TestFailedRespondCandidateFallsBackWithNotice(t *testing.T) {
 	s := testStage()
 	s.committedUtterance(t, "1/u1")
 	req := s.saidWithID(t, "1/u1", "ありがとう")
-	s.decide(req, types.DecisionRespond)
+	s.judge(t, req, types.DecisionRespond)
 	s.candidate("1/u1", types.CandidateRespond, "", false)
 	got := s.next(t).(types.EventResponseRequest)
 	if got.Text != "" || got.Notice != respondNotice {
@@ -126,7 +136,7 @@ func TestIgnoreDropsCandidates(t *testing.T) {
 	s.committedUtterance(t, "1/u1")
 	s.candidate("1/u1", types.CandidateRespond, "おはよう！", true)
 	req := s.saidWithID(t, "1/u1", "えーと")
-	s.decide(req, types.DecisionIgnore)
+	s.judge(t, req, types.DecisionIgnore)
 	s.none(t)
 	if len(s.candidates) != 0 {
 		t.Fatal(s.candidates)

@@ -92,7 +92,7 @@ func (s *stage) run(ctx context.Context) {
 		s.tasks.Add(1)
 		go func() {
 			defer s.tasks.Done()
-			choice := s.decide(ctx, s.quiet(time.Now()))
+			choice := s.decide(ctx, s.quiet(time.Now()), req.SpeechPaused)
 			// 相手にする発話なら、会話の時計を進める。独り言などで時計を進めると、会話が続いているとみなしてしまうため。
 			if choice != types.DecisionIgnore {
 				s.mu.Lock()
@@ -137,9 +137,17 @@ func (s *stage) quiet(now time.Time) string {
 // decide は判定する。API が失敗したときや答えを拒否したときは、頭脳AIに任せる。
 // 頭脳AIなら自分宛てでない発話にも「何も話さない」と答えられるので、無言のまま止まるより安全なため。
 // quiet は、時間が空いたあとの発話なら、そのことを伝える1行（空いていなければ空文字）。
-func (s *stage) decide(ctx context.Context, quiet string) types.DecisionChoice {
+// paused は、この発話の話し始めで、アシスタントの発話を途中で一時停止したか。
+func (s *stage) decide(ctx context.Context, quiet string, paused bool) types.DecisionChoice {
 	started := time.Now()
-	answer, err := s.call(ctx, s.input(), quiet)
+	var notes []string
+	if quiet != "" {
+		notes = append(notes, quiet)
+	}
+	if paused {
+		notes = append(notes, pausedNote)
+	}
+	answer, err := s.call(ctx, s.input(), notes)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("decision: 判定に失敗したため頭脳AIに任せます: %v", err)
@@ -164,9 +172,13 @@ func (s *stage) decide(ctx context.Context, quiet string) types.DecisionChoice {
 		choice = types.DecisionDelegate
 	}
 	// 振り分けの精度と待ち時間を後から確かめられるよう、確率・所要時間・キャッシュの効き具合を残す。
-	log.Printf("decision: 判定=%s confidence=%.2f 確率=%s 時間の空き=%q 所要=%s 入力=%d（キャッシュ=%d、書き込み=%d）", choice, answer.confidence, answer.probabilities, quiet, time.Since(started).Round(time.Millisecond), answer.inputTokens, answer.cachedTokens, answer.cacheWriteTokens)
+	log.Printf("decision: 判定=%s confidence=%.2f 確率=%s 時間の空き=%q 一時停止=%t 所要=%s 入力=%d（キャッシュ=%d、書き込み=%d）", choice, answer.confidence, answer.probabilities, quiet, paused, time.Since(started).Round(time.Millisecond), answer.inputTokens, answer.cachedTokens, answer.cacheWriteTokens)
 	return choice
 }
+
+// pausedNote は、話している途中で一時停止したことを振り分けに伝える1行。
+// 会話には送り終えた部分しか agent の行として残らず、途中で止まったのか話し終えたのかを会話から見分けられないため、別に伝える。
+const pausedNote = "[音声で話すAIは、話している途中で一時停止しています]"
 
 // lowConfidence は、判定に迷っているとみなす confidence。これより低ければ頭脳AIに任せる。値は本番ログを見て決めた目安。
 const lowConfidence = 0.5
@@ -207,7 +219,13 @@ const questionInstructions = `あなたは家庭用の音声アシスタント�
 発話の言葉の形だけで選ばず、直前のやりとりを踏まえてユーザーが何を求めているかで選んでください。同じ言葉でも、直前のやりとりによって意味が変わります。
 会話には、頭脳AIが前に用意した内容（background(brain) の行。「要点」と「参考」）も含まれます。音声で話すAIはこれも知っています。
 音声は自動で文字起こししているため、聞き取りの誤りや、物音・テレビ・ほかの人の声が混ざることがあります。
-ユーザーが話し始めると、音声で話すAIの発話や、頭脳AIが用意中の答えは止まります。そのため、ユーザーの直前の依頼にまだ答えを伝えていないときに相槌（「うん」など）が来たら、応答しないのではなく、その依頼に答える選択肢を選んでください。
+相槌（「うん」「なるほど」など）の選び方は、ユーザーが聞きたい続きや答えを捨てないためのものです。
+ユーザーが話し始めると、音声で話すAIの発話（読み上げ）はその位置で一時停止します。頭脳AIは、任された依頼の答えをそのまま用意し続けます。
+あなたが ignore か wait を選ぶと、止めていた発話は止めた位置から続き、頭脳AIの答えもできあがりしだい伝わります。
+respond か delegate を選ぶと、止めていた発話の残りと、頭脳AIが用意中の答えは捨てられ、今回の発話への応答が新しく作られます。
+会話には、音声で話すAIが実際に話し終えた部分だけが agent の行として残ります。発話の途中で止まったときは、会話の最後に「[音声で話すAIは、話している途中で一時停止しています]」の行が付きます。この行があれば、agent の行が区切りのよいところで終わっていても、続きがまだあります。
+このため、話している途中や、頭脳AIの答えを待っている間の相槌に respond や delegate を選ぶと、続きや答えを捨てて、言い直しや考え直しになってしまいます。
+そこで、新しい依頼や話題を含まない相槌には ignore を選んでください。話している途中でも話し終えたあとでも、ignore を選べば続きはそのまま伝わり、話し終えていれば何も起きません。ただし、agent の最後の発話が質問や提案だったときの返事は、相槌ではなく答えなので、この限りではありません。
 会話の最後に「[前のやりとりから時間が空いています]」のような行があれば、前の会話から時間が空いたあとの発話です。このときは独り言であることが多いので、短くて、アシスタントへの呼びかけや依頼らしくない発話（「あー疲れた」「どこ置いたっけ」など）は ignore を選んでください。はっきりした依頼や呼びかけ（「明日の天気は？」など）は、今までどおり選んでください。直前にアシスタントが自分から話していた（予約ジョブの知らせなど）ときは、それへの返事なので独り言とみなさないでください。
 
 例（会話の終わりの部分と、選ぶもの）:
@@ -216,14 +234,14 @@ const questionInstructions = `あなたは家庭用の音声アシスタント�
 - agent「今日は寒かったですか？」→ user「うん」: respond（質問への答えで、操作や調べものは要らない）
 - agent「明日は雨の予報です。」→ user「うん」: ignore（答えを伝え終えたあとの相槌で、返事は要らない）
 - agent「明日は雨の予報です。」→ user「じゃあ傘いるね」: respond（伝えた内容の範囲で答えられる）
-- user「来週の予定は？」→ agent「確認しますね」→ user「うん」: delegate（任せた依頼の答えをまだ伝えていない）
-- agent が答えを伝えている途中で system「途中でユーザーに遮られました」→ user「うん」: respond（伝えきれなかった内容を伝え直す）`
+- user「来週の予定は？」→ agent「確認しますね」→ user「うん」: ignore（頭脳AIが用意中の答えが、そのまま伝わる）
+- agent「来週の予定は3件あります。」→ user「うん」→「[音声で話すAIは、話している途中で一時停止しています]」の行: ignore（止めていた続きが、そのまま流れる）`
 
 var choices = []map[string]any{
-	{"value": string(types.DecisionRespond), "description": "挨拶・お礼・雑談・呼びかけだけ、直前のやりとりの続きなど、新しい操作や調べものが要らず、渡した会話（頭脳AIが前に用意した内容も含む）の範囲で答えられる発話。アシスタントが提案したり実行してよいか尋ねたりした操作・調べものを進めてほしいという返事は含まない。答えを伝えている途中で遮られた（system の「途中でユーザーに遮られました」の記録がある）ときの相槌も含む（伝えきれなかった内容を伝え直す）。"},
-	{"value": string(types.DecisionDelegate), "description": "家電の操作、アプリの画面を開く・切り替える・戻る操作、予定・天気・予約ジョブ・メモリなどアプリが持つ情報の確認、調べもの、判断や提案が要る依頼。渡した会話にない、以前の話や覚えていることを尋ねる質問も含む。直前にアシスタントが提案したり実行してよいか尋ねたりした操作・調べものを、ユーザーが進めてほしいと答えた発話も、言い方によらず含む（それを行うには、操作や、渡した会話にない情報（資料の続きなど）が要るため）。頭脳AIに任せた直前の依頼にまだ答えを伝えていない（一次応答のあとに、答えを伝える agent の行がない）ときの相槌も含む。迷う場合もこれを選ぶ。"},
+	{"value": string(types.DecisionRespond), "description": "挨拶・お礼・雑談・呼びかけだけ、直前のやりとりの続きなど、新しい操作や調べものが要らず、渡した会話（頭脳AIが前に用意した内容も含む）の範囲で答えられる発話。アシスタントが提案したり実行してよいか尋ねたりした操作・調べものを進めてほしいという返事は含まない。"},
+	{"value": string(types.DecisionDelegate), "description": "家電の操作、アプリの画面を開く・切り替える・戻る操作、予定・天気・予約ジョブ・メモリなどアプリが持つ情報の確認、調べもの、判断や提案が要る依頼。渡した会話にない、以前の話や覚えていることを尋ねる質問も含む。直前にアシスタントが提案したり実行してよいか尋ねたりした操作・調べものを、ユーザーが進めてほしいと答えた発話も、言い方によらず含む（それを行うには、操作や、渡した会話にない情報（資料の続きなど）が要るため）。迷う場合もこれを選ぶ。"},
 	{"value": string(types.DecisionWait), "description": "「えっと」「うーん」のように話し始めただけで、自分への依頼の続きがありそうな発話。"},
-	{"value": string(types.DecisionIgnore), "description": "物音、テレビやほかの人の声、独り言、意味の通らない断片など、自分への依頼ではない入力。前のやりとりから時間が空いたあとの、短くて呼びかけや依頼らしくない発話も含む。アシスタントが答えを伝え終えたあとの相槌で、返事が要らない発話も含む。ただし、アシスタントの最後の発話が質問や提案だったときの返事は含まない。ユーザーが待つよう明示した場合も含む。"},
+	{"value": string(types.DecisionIgnore), "description": "物音、テレビやほかの人の声、独り言、意味の通らない断片など、自分への依頼ではない入力。前のやりとりから時間が空いたあとの、短くて呼びかけや依頼らしくない発話も含む。新しい依頼や話題を含まない相槌も含む（話している途中・話し終えたあと・頭脳AIの答えを待っている間のどれでも。止めていた続きや答えはそのまま伝わる）。ただし、アシスタントの最後の発話が質問や提案だったときの返事は含まない。ユーザーが待つよう明示した場合も含む。"},
 }
 
 type answer struct {
@@ -233,15 +251,15 @@ type answer struct {
 	inputTokens, cachedTokens, cacheWriteTokens int
 }
 
-// call は Decisions API を呼ぶ。quiet（時間が空いたことを伝える1行）は、会話の後ろに足す。
+// call は Decisions API を呼ぶ。notes（時間が空いたことや、一時停止したことを伝える行）は、会話の後ろに足す。
 // 毎回変わりうるので、キャッシュの境目は置かない（次の呼び出しの入力の先頭とそろわないため）。
-func (s *stage) call(ctx context.Context, parts []string, quiet string) (answer, error) {
-	content := make([]map[string]any, 0, len(parts)+1)
+func (s *stage) call(ctx context.Context, parts []string, notes []string) (answer, error) {
+	content := make([]map[string]any, 0, len(parts)+len(notes))
 	for _, part := range parts {
 		content = append(content, map[string]any{"type": "input_text", "text": part, "prompt_cache_breakpoint": map[string]any{"mode": "explicit"}})
 	}
-	if quiet != "" {
-		content = append(content, map[string]any{"type": "input_text", "text": quiet})
+	for _, note := range notes {
+		content = append(content, map[string]any{"type": "input_text", "text": note})
 	}
 	payload := map[string]any{
 		"model":                s.cfg.Model,

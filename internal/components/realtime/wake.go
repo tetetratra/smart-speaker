@@ -19,6 +19,8 @@ func (s *stage) refreshWakeMode(ctx context.Context) bool {
 	s.wakeModeRequired = required
 	s.wakeGated = required
 	s.speaking = false
+	// 話し終わりが届かなくなるので、止めていた読み上げも再開する。
+	s.cfg.Pause.Reset()
 	s.pendingRequests = nil
 	s.rotate(ctx)
 	return true
@@ -38,6 +40,8 @@ func (s *stage) refreshWakeConversation() bool {
 		}
 		s.pendingAudio = nil
 		s.speaking = false
+		// 話し終わりや書き起こしが届かなくなるので、止めていた読み上げも再開する。
+		s.cfg.Pause.Reset()
 		s.awaitingInputCommit = ""
 	}
 	return gated

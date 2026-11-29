@@ -18,9 +18,10 @@ type Stage struct {
 	CloseFn    func() error
 	// EnqueueHook は受信待ちのキューへ値を積む前に適用する。
 	EnqueueHook eventqueue.EnqueueHook[types.Event]
-	// ReceiveFilter は最後の受け渡し後、処理開始前に接続部分で適用する。
-	ReceiveFilter func(context.Context, types.Event) bool
-	closeOnce     sync.Once
+	// ReceiveFilters は最後の受け渡し後、処理開始前に接続部分で先頭から順に適用する。
+	// どれかが false を返したイベントは捨てる。通すまで待つ（ステージの受信を止める）ものもある。
+	ReceiveFilters []func(context.Context, types.Event) bool
+	closeOnce      sync.Once
 }
 
 // Close invokes the stage's close handler once.
@@ -49,9 +50,19 @@ func (s *Stage) Receive(ctx context.Context) (types.Event, bool) {
 			if !ok {
 				return nil, false
 			}
-			if s.ReceiveFilter == nil || s.ReceiveFilter(ctx, e) {
+			if s.accept(ctx, e) {
 				return e, true
 			}
 		}
 	}
+}
+
+// accept は ReceiveFilters を順に適用し、すべて通したかを返す。
+func (s *Stage) accept(ctx context.Context, e types.Event) bool {
+	for _, filter := range s.ReceiveFilters {
+		if !filter(ctx, e) {
+			return false
+		}
+	}
+	return true
 }
