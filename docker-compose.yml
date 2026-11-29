@@ -27,8 +27,3 @@ services:
   voicevox:
     image: voicevox/voicevox_engine:cpu-0.26.0
     restart: unless-stopped
-    # 読み上げのたびにアクセスログ（INFO）が1行出て、サーバーのログが読みにくくなるので、ログを残さない。
-    # VOICEVOX ENGINE にはログの量を変える起動オプションがない。合成の失敗はサーバー側のログ（synthesize error）に出る。
-    # 調べたいときは、この logging の設定を外して起動し直す。
-    logging:
-      driver: none
