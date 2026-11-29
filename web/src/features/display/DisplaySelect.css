@@ -1,0 +1,26 @@
+.display-select {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 0;
+}
+.display-select select,
+.display-select input {
+  min-width: 0;
+  min-height: 30px;
+  background: var(--live-panel-soft);
+  color: var(--live-text);
+  border: 1px solid var(--live-line);
+  border-radius: 8px;
+  padding: 4px;
+  font-size: 12px;
+}
+.display-select-name {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.display-select-name input {
+  flex: 1;
+}

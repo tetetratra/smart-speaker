@@ -36,6 +36,9 @@ export function App() {
           mic={voice.state.mic}
           recognition={voice.state.recognition}
           wakeMode={wakeMode}
+          displays={voice.state.displays}
+          onSelectDisplay={voice.selectDisplay}
+          onRenameDisplay={voice.setDisplayName}
           playbackVolumeLevel={playbackVolumeLevel}
           onPlaybackVolumeChange={setPlaybackVolumeLevel}
           navigate={navigate}
