@@ -90,6 +90,8 @@ type stage struct {
 	// commentary は、前置き（phase が commentary）の item。読み上げに流さない。
 	commentary      map[string]bool
 	userGenerations map[string]types.GenerationID
+	// pausedSpeech は、話し始めでアシスタントの発話を途中で一時停止したユーザーの発話の item。
+	pausedSpeech map[string]bool
 	// candidatesInFlight は、頼んだがまだできあがっていない候補。接続を閉じたら、作れなかったものとして返す。
 	candidatesInFlight map[string]types.ResponseCandidateResult
 }
@@ -263,6 +265,7 @@ func (s *stage) run(ctx context.Context) {
 			s.repairs = map[string]bool{}
 			s.commentary = map[string]bool{}
 			s.userGenerations = map[string]types.GenerationID{}
+			s.pausedSpeech = map[string]bool{}
 			instructions := s.cfg.Instructions
 			s.wakeModeRequired = s.wakeRequired()
 			s.wakeGated = s.cfg.WakeMode != nil && s.cfg.WakeMode.Snapshot().Gated()
@@ -318,6 +321,7 @@ func (s *stage) disconnect(ctx context.Context, err error) {
 	s.responses = nil
 	s.previous = nil
 	s.userGenerations = nil
+	s.pausedSpeech = nil
 	s.itemOrder = nil
 	s.failCandidates(ctx)
 	// 話し終わりや書き起こしが届かなくなるので、止めていた読み上げを再開する。旧応答の音声は、すぐ後で世代を進めて捨てる。
@@ -431,11 +435,6 @@ func (s *stage) rotate(ctx context.Context) {
 	if len(s.peers) > 0 {
 		s.connect(ctx)
 	}
-}
-
-// record は発話を記録する。文字起こしが空でなければ、記録係から画面にも送られる（チャット欄に出る）。
-func (s *stage) record(ctx context.Context, id, role, text string, gen types.GenerationID) {
-	s.saveRecord(ctx, types.ConversationRecord{ID: s.recordID(id), Role: role, Text: text, GenerationID: gen, Source: types.RealtimeSource, CreatedAt: time.Now()}, text == "")
 }
 
 // recordID は、Realtime の item の ID から、接続をまたいでも重ならない記録の ID を作る。

@@ -162,7 +162,8 @@ func (s *stage) startTurn(ctx context.Context, record types.ConversationRecord) 
 		delete(s.candidates, s.judging.utterance)
 	}
 	s.judging = &turn{id: uuid.NewString(), generation: record.GenerationID, utterance: record.ID}
-	s.emit(ctx, types.EventDecisionRequest{DecisionRequest: types.DecisionRequest{TurnID: s.judging.id, GenerationID: record.GenerationID}})
+	paused, _ := record.Metadata[types.SpeechPausedMetadataKey].(bool)
+	s.emit(ctx, types.EventDecisionRequest{DecisionRequest: types.DecisionRequest{TurnID: s.judging.id, GenerationID: record.GenerationID, SpeechPaused: paused}})
 }
 
 // current は、判定や話す内容が今のターンのもので、まだ世代が進んでいないかを返す。

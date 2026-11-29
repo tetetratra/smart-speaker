@@ -89,6 +89,10 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		if _, ok := s.userGenerations[e.ItemID]; !ok {
 			s.userGenerations[e.ItemID] = s.cfg.Generation.Current()
 		}
+		// 読み上げきれていない応答があれば、話している途中で止めたことを発話の記録に残し、振り分けに伝える。
+		if s.hasPendingOutput() {
+			s.pausedSpeech[e.ItemID] = true
+		}
 		s.emit(ctx, types.EventSpeechStart{})
 	case "input_audio_buffer.speech_stopped":
 		s.speaking = false
@@ -240,7 +244,12 @@ func (s *stage) transcribed(ctx context.Context, itemID, status string, e server
 			text.WriteString(part.Text)
 		}
 	}
-	s.record(ctx, itemID, types.RoleUser, strings.TrimSpace(text.String()), gen)
+	record := types.ConversationRecord{ID: s.recordID(itemID), Role: types.RoleUser, Text: strings.TrimSpace(text.String()), GenerationID: gen, Source: types.RealtimeSource, CreatedAt: time.Now()}
+	if s.pausedSpeech[itemID] {
+		record.Metadata = map[string]any{types.SpeechPausedMetadataKey: true}
+	}
+	// 書き起こしが空でなければ、記録係から画面にも送られる（チャット欄に出る）。
+	s.saveRecord(ctx, record, record.Text == "")
 }
 
 // candidateKindKey・candidateUtteranceKey は、候補の応答の metadata で、候補の種類と、どの発話への候補かを入れるキー。

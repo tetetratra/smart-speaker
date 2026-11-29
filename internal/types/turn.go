@@ -20,6 +20,8 @@ const (
 type DecisionRequest struct {
 	TurnID       string
 	GenerationID GenerationID
+	// SpeechPaused は、この発話の話し始めで、アシスタントの発話を途中で一時停止したか。
+	SpeechPaused bool
 }
 
 // Decision は判定結果。
@@ -115,6 +117,10 @@ const BrainSource = "brain"
 
 // BrainRequestMetadataKey は、頭脳AIの話す内容の記録に、どの依頼への答えかを入れる Metadata のキー。
 const BrainRequestMetadataKey = "brain_request"
+
+// SpeechPausedMetadataKey は、ユーザーの発話の記録に、話し始めでアシスタントの発話を途中で一時停止したことを入れる Metadata のキー。値は true。
+// 振り分けが、相槌で止めていた続きを捨てないようにするのに使う。
+const SpeechPausedMetadataKey = "speech_paused"
 
 // BrainSilentMetadataKey は、頭脳AIが何も話さないと判断したことを表す Metadata のキー。値は true。
 const BrainSilentMetadataKey = "brain_silent"
