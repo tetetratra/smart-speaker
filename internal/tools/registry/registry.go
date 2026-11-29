@@ -12,8 +12,10 @@ import (
 )
 
 // Registry はツール定義とハンドラをまとめて管理します。
+// プラグインのツールは呼ぶたびに取り直すので、MCP の認可の直後に増えたツールもすぐ頭脳AIと実行器に渡ります。
 type Registry struct {
-	entries []entry
+	entries     []entry
+	pluginTools func() []tools.Handler
 }
 
 type entry struct {
@@ -27,8 +29,9 @@ type Config struct {
 	WakeMode    *wakemode.Store
 	Automations *automations.Service
 	Memory      *memory.Store
-	// PluginTools はプラグインのツール。tools.DefinitionProvider を実装しないものは登録しない。
-	PluginTools []tools.Handler
+	// PluginTools は、いま使えるプラグインのツールを返す。Definitions と Handlers のたびに呼ぶ。
+	// tools.DefinitionProvider を実装しないものは登録しない。
+	PluginTools func() []tools.Handler
 }
 
 // New は利用可能なツールをまとめて登録します。
@@ -60,16 +63,25 @@ func New(cfg Config) *Registry {
 		}
 	}
 
-	for _, t := range cfg.PluginTools {
-		if dp, ok := t.(tools.DefinitionProvider); ok {
-			toolEntries = append(toolEntries, entry{def: dp.Definition(), handler: t})
-		}
-	}
 	for _, e := range toolEntries {
 		entries = append(entries, e)
 	}
 
-	return &Registry{entries: entries}
+	return &Registry{entries: entries, pluginTools: cfg.PluginTools}
+}
+
+// all は、組み込みのツールのあとに、いま使えるプラグインのツールを並べて返す。
+func (r *Registry) all() []entry {
+	if r.pluginTools == nil {
+		return r.entries
+	}
+	entries := append([]entry{}, r.entries...)
+	for _, t := range r.pluginTools() {
+		if dp, ok := t.(tools.DefinitionProvider); ok {
+			entries = append(entries, entry{def: dp.Definition(), handler: t})
+		}
+	}
+	return entries
 }
 
 // Handlers はツールの実行器（execution.Executor）向けのname->handlerマップを返します。
@@ -78,7 +90,7 @@ func (r *Registry) Handlers() map[string]tools.Handler {
 	if r == nil {
 		return handlers
 	}
-	for _, e := range r.entries {
+	for _, e := range r.all() {
 		if e.handler == nil {
 			continue
 		}
@@ -89,8 +101,9 @@ func (r *Registry) Handlers() map[string]tools.Handler {
 
 // Definitions は全ツールをfunction calling用に返す（頭脳AIに渡す）。
 func (r *Registry) Definitions() []any {
-	defs := make([]any, 0, len(r.entries))
-	for _, e := range r.entries {
+	entries := r.all()
+	defs := make([]any, 0, len(entries))
+	for _, e := range entries {
 		if e.def == nil {
 			continue
 		}

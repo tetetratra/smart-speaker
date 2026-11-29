@@ -26,7 +26,8 @@ func TestPluginsAreWiredIntoApp(t *testing.T) {
 	services := runtimeServices{Plugins: plugins}
 	cfg := app.Config{WebDistDir: t.TempDir()}
 
-	definitions, handlers := buildToolRegistry(cfg, nil, services)
+	reg := buildToolRegistry(nil, services)
+	definitions, handlers := reg.Definitions(), reg.Handlers()
 	found := false
 	for _, definition := range definitions {
 		if definition.(map[string]any)["name"] == "get_current_location" {
