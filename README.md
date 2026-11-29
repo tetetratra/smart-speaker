@@ -319,6 +319,7 @@ flowchart LR
 「明日の予定を教えて」とユーザーが聞いてから、答えを読み上げるまでの流れです。
 振り分けで頭脳AIに任せると判定された場合で、Realtime がまず一次応答を話し、頭脳AIがカレンダーを見て用意した内容を、あとから Realtime が話し言葉にして伝えます。
 realtime-transcription（音声入力と書き起こし）と realtime-response（応答の生成）は、Realtime API との1本の接続を共有しています。
+矢印には、上の行に送るもの（イベント名など）を、下の行にその意味を書いています。囲みの「同時に進む」は、①と②が並行して進むことを表します。
 
 ```mermaid
 sequenceDiagram
@@ -336,43 +337,43 @@ sequenceDiagram
     participant cal as google_calendar_list
     participant speak as 読み上げ<br/>（segment・tts・output）
 
-    user->>rtin: マイク音声（WebRTC）
-    rtin->>rtapi: input_audio_buffer.append
-    rtapi-->>rtin: speech_started（世代を進め、読み上げ中の応答を止める）
-    rtapi-->>rtin: input_audio_buffer.committed（発話の区切り）
-    rtin->>rtapi: response.create（conversation: none、今のセッションの会話を読ませて最後の発話を書き起こす）
-    rtapi-->>rtin: response.done「明日の予定を教えて」
-    rtin->>recorder: ユーザーの発話の記録
-    recorder->>flow: 保存した記録（ターンを始める）
-    flow->>decision: EventDecisionRequest
-    decision->>dapi: 今のセッションの会話で、返す・任せる・待つ・応答しないを選ばせる
-    dapi-->>decision: delegate（頭脳AIに任せる）
-    decision-->>flow: EventDecision
+    user->>rtin: マイク音声（WebRTC）<br/>ユーザーの声を届ける
+    rtin->>rtapi: input_audio_buffer.append<br/>声を Realtime に聞かせる
+    rtapi-->>rtin: speech_started<br/>話し始めたので、世代を進めて読み上げ中の応答を止める
+    rtapi-->>rtin: input_audio_buffer.committed<br/>話し終えたので、発話を会話に確定した
+    rtin->>rtapi: response.create（conversation: none）<br/>会話に残さない応答で、最後の発話を書き起こさせる
+    rtapi-->>rtin: response.done<br/>書き起こした文「明日の予定を教えて」
+    rtin->>recorder: EventConversationInput<br/>ユーザーの発話を履歴に保存させる
+    recorder->>flow: EventConversationInput<br/>保存した発話を渡し、応答のターンを始めさせる
+    flow->>decision: EventDecisionRequest<br/>Realtime だけで答えられるかを判定させる
+    decision->>dapi: 今のセッションの会話<br/>返す・任せる・待つ・応答しないから選ばせる
+    dapi-->>decision: delegate<br/>調べものが要るので頭脳AIに任せる
+    decision-->>flow: EventDecision<br/>判定の結果を返す
 
-    par 一次応答
-        flow->>rtout: EventResponseRequest（答えを用意中。）
-        rtout->>rtapi: system の item ＋ response.create
-        rtapi-->>rtout: 「ちょっと見てみるね」
-        rtout->>speak: EventResponseText
-        speak->>user: 一次応答の音声
-    and 頭脳AI
-        flow->>brain: EventBrainRequest
-        brain->>rapi: 全履歴・長期メモリ・ツール定義
-        rapi-->>brain: function_call google_calendar_list
-        brain->>cal: 明日の予定を取得
-        cal-->>brain: 予定の一覧
-        brain->>recorder: ツールの記録（画面のホワイトボードにも出る）
-        brain->>rapi: 関数の結果を足して、もう一度呼ぶ
-        rapi-->>brain: 要点と参考（要点の1〜5倍）
+    par 同時に進む①：一次応答（頭脳AIの答えを待つ間に話す）
+        flow->>rtout: EventResponseRequest（答えを用意中。）<br/>待たせないよう、先に一次応答を話させる
+        rtout->>rtapi: system の item ＋ response.create<br/>指示を会話に足して応答させる
+        rtapi-->>rtout: 応答の文章<br/>「ちょっと見てみるね」
+        rtout->>speak: EventResponseText<br/>応答の文章を読み上げさせる
+        speak->>user: 音声（WebRTC）<br/>一次応答を聞かせる
+    and 同時に進む②：頭脳AI（答えを用意する）
+        flow->>brain: EventBrainRequest<br/>答えを用意させる
+        brain->>rapi: 全履歴・長期メモリ・ツール定義<br/>何をすべきか考えさせる
+        rapi-->>brain: function_call google_calendar_list<br/>予定を見る必要があると判断した
+        brain->>cal: ツールの実行<br/>明日の予定を取得する
+        cal-->>brain: 実行の結果<br/>予定の一覧
+        brain->>recorder: EventConversationInput<br/>ツールを使ったことを保存させ、画面のホワイトボードにも出す
+        brain->>rapi: function_call_output（previous_response_id で続ける）<br/>予定の一覧をもとに答えを考えさせる
+        rapi-->>brain: 出力の文章<br/>話す内容の要点と、聞き返されたときの参考
     end
 
-    brain->>recorder: 頭脳AIの話す内容の記録
-    recorder->>flow: 保存した記録（今のターンへの答え）
-    flow->>rtout: EventResponseRequest（用意した内容）
+    brain->>recorder: EventConversationInput<br/>用意した答えを履歴に保存させる
+    recorder->>flow: EventConversationInput<br/>保存した答えを渡し、今のターンへの答えとして使わせる
+    flow->>rtout: EventResponseRequest<br/>用意した答えを話させる
     Note over flow: ターンを終える
-    rtout->>rtapi: system の item ＋ response.create（一次応答の生成が終わってから）
-    rtapi-->>rtout: 要点を会話の流れに合わせて話し言葉に言い直した文
-    rtout->>speak: EventResponseText
-    speak->>user: 答えの音声
-    rtout->>recorder: 読み上げ終えた区切りごとに、モデルの発話の記録
+    rtout->>rtapi: system の item ＋ response.create<br/>一次応答の生成が終わってから、答えを話す応答を始めさせる
+    rtapi-->>rtout: 応答の文章<br/>要点を、会話の流れに合わせて話し言葉に言い直した文
+    rtout->>speak: EventResponseText<br/>応答の文章を読み上げさせる
+    speak->>user: 音声（WebRTC）<br/>答えを聞かせる
+    rtout->>recorder: EventConversationInput<br/>読み上げ終えた区切りごとに、話した内容を保存させる
 ```
