@@ -45,7 +45,7 @@ func registerAgentEventsAPI(mux *http.ServeMux, service *agentbridge.Service, to
 		}
 		selected := service
 		switch event.Agent {
-		case "", agentbridge.Claude:
+		case agentbridge.Claude:
 		case agentbridge.Codex:
 			selected = codex
 		default:

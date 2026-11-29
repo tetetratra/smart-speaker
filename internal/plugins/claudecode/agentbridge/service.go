@@ -155,7 +155,7 @@ func (s *Service) rememberEvent(id string) {
 }
 
 func validate(event Event) error {
-	if event.Agent != "" && event.Agent != Claude && event.Agent != Codex {
+	if event.Agent != Claude && event.Agent != Codex {
 		return fmt.Errorf("未対応のエージェントです: %s", event.Agent)
 	}
 	if err := types.ValidateDeliveryContext(event.Context); err != nil {

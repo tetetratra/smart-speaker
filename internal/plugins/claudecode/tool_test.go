@@ -112,7 +112,7 @@ func TestListAndReadFormatForVoice(t *testing.T) {
 
 func TestAnswerAndCancel(t *testing.T) {
 	tools, service, requests := newTools(t)
-	event := agentbridge.Event{Type: agentbridge.EventPermissionRequest, EventID: "e1", TaskID: "t1", SessionID: "s1", RequestID: "r1", Tool: "Bash", Input: json.RawMessage(`{}`), ExpiresAt: time.Now().Add(time.Minute)}
+	event := agentbridge.Event{Agent: agentbridge.Claude, Type: agentbridge.EventPermissionRequest, EventID: "e1", TaskID: "t1", SessionID: "s1", RequestID: "r1", Tool: "Bash", Input: json.RawMessage(`{}`), ExpiresAt: time.Now().Add(time.Minute)}
 	if err := service.HandleEvent(context.Background(), event); err != nil {
 		t.Fatal(err)
 	}

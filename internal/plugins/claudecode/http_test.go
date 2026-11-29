@@ -30,7 +30,7 @@ func TestAgentEventsAPI(t *testing.T) {
 		mux.ServeHTTP(rec, req)
 		return rec.Code
 	}
-	body := `{"type":"completed","event_id":"e1","task_id":"t1","session_id":"s1","request":"読んで","summary":"読みました","details":[]}`
+	body := `{"agent":"claude","type":"completed","event_id":"e1","task_id":"t1","session_id":"s1","request":"読んで","summary":"読みました","details":[]}`
 	if code := post("", body); code != http.StatusUnauthorized {
 		t.Fatal(code)
 	}
@@ -40,7 +40,7 @@ func TestAgentEventsAPI(t *testing.T) {
 	if code := post("secret-token", "{"); code != http.StatusBadRequest {
 		t.Fatal(code)
 	}
-	if code := post("secret-token", `{"type":"other","event_id":"e","task_id":"t","session_id":"s"}`); code != http.StatusBadRequest {
+	if code := post("secret-token", `{"agent":"claude","type":"other","event_id":"e","task_id":"t","session_id":"s"}`); code != http.StatusBadRequest {
 		t.Fatal(code)
 	}
 	for range 2 {
@@ -50,6 +50,15 @@ func TestAgentEventsAPI(t *testing.T) {
 	}
 	if len(delivered) != 1 {
 		t.Fatal(delivered)
+	}
+	for _, invalid := range []string{
+		strings.Replace(body, `"agent":"claude",`, "", 1),
+		strings.Replace(body, `"agent":"claude"`, `"agent":null`, 1),
+		strings.Replace(body, `"agent":"claude"`, `"agent":""`, 1),
+	} {
+		if code := post("secret-token", invalid); code != http.StatusBadRequest {
+			t.Fatalf("agentの指定がない通知を受け付けました: %d", code)
+		}
 	}
 
 	disabled := http.NewServeMux()
@@ -73,7 +82,7 @@ func TestAgentEventsIngressFailureIsRetryable(t *testing.T) {
 	mux := http.NewServeMux()
 	registerAgentEventsAPI(mux, service, "token")
 	for _, want := range []int{http.StatusServiceUnavailable, http.StatusAccepted} {
-		req := httptest.NewRequest(http.MethodPost, "/api/agent-events", strings.NewReader(`{"type":"completed","event_id":"e","task_id":"t","session_id":"s"}`))
+		req := httptest.NewRequest(http.MethodPost, "/api/agent-events", strings.NewReader(`{"agent":"claude","type":"completed","event_id":"e","task_id":"t","session_id":"s"}`))
 		req.Header.Set("Authorization", "Bearer token")
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
@@ -97,7 +106,7 @@ func TestAgentEventsRouteToSelectedAgent(t *testing.T) {
 		want          int
 		source        string
 	}{
-		{"省略はClaude", "", claude, codex, 202, "claude_code"},
+		{"空文字は拒否", "", claude, codex, 400, ""},
 		{"明示Claude", "claude", claude, codex, 202, "claude_code"},
 		{"Codex", "codex", claude, codex, 202, "codex"},
 		{"Codexのみ", "codex", nil, codex, 202, "codex"},

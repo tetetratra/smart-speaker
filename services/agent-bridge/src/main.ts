@@ -9,13 +9,13 @@ import { connectCodex } from "./codex-rpc.ts";
 import { CodexTasks } from "./codex-tasks.ts";
 import { CodexSessions } from "./codex-sessions.ts";
 import { TaskSlots } from "./task-slots.ts";
-import type { Notify } from "./notifier.ts";
 
 const config = loadConfig();
 const notifier = new Notifier({ url: config.eventsURL, token: config.token });
-const broker = new PermissionBroker(notifier.send, config.permissionTimeoutMs);
+const claudeNotify = notifier.forAgent("claude");
+const codexNotify = notifier.forAgent("codex");
+const broker = new PermissionBroker(claudeNotify, config.permissionTimeoutMs);
 const slots = new TaskSlots(config.maxTasks);
-const codexNotify: Notify = (event, deadline, signal) => notifier.send({ ...event, agent: "codex" }, deadline, signal);
 const codexBroker = new PermissionBroker(codexNotify, config.permissionTimeoutMs);
 const codexShutdown = new AbortController();
 const codexConnections = new Set<Promise<void>>();
@@ -44,7 +44,7 @@ const tasks = new TaskManager({
   tagSession,
   findSession: (id) => sessions.find(id),
   broker,
-  notify: notifier.send,
+  notify: claudeNotify,
   workdirs: config.workdirs,
   claudePath: config.claudePath,
   maxTasks: config.maxTasks,

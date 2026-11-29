@@ -140,7 +140,7 @@ Tailscaleのアクセス制御で、サーバーからMacの待ち受けポー�
 
 以下はClaude Codeの経路です。Codexは各パスの先頭に `/codex` を付けます（例: `/codex/tasks`）。
 返却する `session_id` はCodexのスレッドIDです。Codexの追加依頼は `turn/steer` の成功後に `appended` を返し、終わり際など受け付けられない場合は409にします。
-Codexの承認・完了・失敗の通知には `agent: "codex"` を付け、既存の `/api/agent-events` へ送ります。`agent` が省略された既存通知はClaude Codeとして扱います。
+承認・完了・失敗の通知には、両エージェントとも `agent: "claude" | "codex"` を必ず付け、`/api/agent-events` へ送ります。省略・空文字・未知の値は400で拒否します。
 すべて `Authorization: Bearer <トークン>` が必要です（`/healthz` を除く）。
 
 | メソッドとパス | 用途 |

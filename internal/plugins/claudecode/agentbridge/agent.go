@@ -2,7 +2,7 @@ package agentbridge
 
 import "strings"
 
-// Agent はブリッジで実行するエージェント。空文字は既存の Claude Code 連携として扱う。
+// Agent はブリッジで実行するエージェント。通知では必ず明示する。
 type Agent string
 
 const (
