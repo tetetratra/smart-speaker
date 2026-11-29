@@ -17,9 +17,11 @@ import (
 func newToolResponseStage(t *testing.T) *stage {
 	gen := generation.NewStore()
 	gen.Next()
+	// 文字起こし側と応答生成側の出口を1つにまとめ、どちらから出たイベントも同じ channel で確かめる。
+	node := &graph.Stage{Downstream: make(chan types.Event, 100)}
 	return &stage{
-		cfg:        Config{Generation: gen, History: newTestHistory(t)},
-		node:       &graph.Stage{Downstream: make(chan types.Event, 100)},
+		cfg:           Config{Generation: gen, History: newTestHistory(t)},
+		transcription: node, response: node,
 		transport:  &transport{commands: eventqueue.New[any](nil)},
 		controller: generationcontroller.New(gen), epoch: 1, ready: true,
 		started:   time.Now(),

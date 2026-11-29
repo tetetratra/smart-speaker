@@ -49,21 +49,22 @@ type call struct {
 	name, arguments, title string
 }
 type stage struct {
-	wakeModeRequired, wakeGated               bool
-	wakeOnlyReply                             bool
-	pendingWake                               []types.LocalWakeUtterance
-	inbound                                   []types.ConversationInput
-	pendingToolResponses                      []toolCompletion
-	awaitingInputCommit                       string
-	itemOrder                                 []string
-	externalPending                           map[string]bool
-	externalApplied                           map[string]bool
-	externalRequested                         map[string]bool
-	externalRecords                           map[string]types.ConversationRecord
-	externalOrder                             []string
-	contextResults                            []types.ToolResultRecord
-	pendingOutput                             map[string]bool
-	node                                      *graph.Stage
+	wakeModeRequired, wakeGated bool
+	wakeOnlyReply               bool
+	pendingWake                 []types.LocalWakeUtterance
+	inbound                     []types.ConversationInput
+	pendingToolResponses        []toolCompletion
+	awaitingInputCommit         string
+	itemOrder                   []string
+	externalPending             map[string]bool
+	externalApplied             map[string]bool
+	externalRequested           map[string]bool
+	externalRecords             map[string]types.ConversationRecord
+	externalOrder               []string
+	contextResults              []types.ToolResultRecord
+	pendingOutput               map[string]bool
+	// transcription・response は、グラフ上の2つのコンポーネント（realtime-transcription と realtime-response）。
+	transcription, response                   *graph.Stage
 	cfg                                       Config
 	queue                                     *eventqueue.Queue[incoming]
 	controller                                *generationcontroller.Controller
@@ -83,9 +84,12 @@ type stage struct {
 	userGenerations                           map[string]types.GenerationID
 }
 
-func NewStage(cfg Config) (*graph.Stage, error) {
+// NewStages は、Realtime API の1本の会話セッションを共有する、文字起こし（transcription）と応答生成（response）の
+// 2つのコンポーネントを作る。接続とイベントループは transcription 側が動かし、response 側は受けたイベントをそのループへ渡す。
+// 状態を書き換えるのは1本のイベントループだけなので、ロックは要らない。
+func NewStages(cfg Config) (transcription, response *graph.Stage, err error) {
 	if cfg.APIKey == "" {
-		return nil, fmt.Errorf("realtime: API key is required")
+		return nil, nil, fmt.Errorf("realtime: API key is required")
 	}
 	if cfg.Model == "" {
 		cfg.Model = "gpt-realtime-2.1"
@@ -97,36 +101,61 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 		cfg.TurnDetection = "semantic_vad"
 	}
 	if cfg.TurnDetection != "semantic_vad" && cfg.TurnDetection != "server_vad" {
-		return nil, fmt.Errorf("realtime: 発話区切りはsemantic_vadまたはserver_vadを指定してください: %s", cfg.TurnDetection)
+		return nil, nil, fmt.Errorf("realtime: 発話区切りはsemantic_vadまたはserver_vadを指定してください: %s", cfg.TurnDetection)
 	}
 	if cfg.NoiseReduction == "" {
 		cfg.NoiseReduction = "far_field"
 	}
 	if cfg.NoiseReduction != "far_field" && cfg.NoiseReduction != "near_field" {
-		return nil, fmt.Errorf("realtime: ノイズ除去はfar_fieldまたはnear_fieldを指定してください: %s", cfg.NoiseReduction)
+		return nil, nil, fmt.Errorf("realtime: ノイズ除去はfar_fieldまたはnear_fieldを指定してください: %s", cfg.NoiseReduction)
 	}
 	cfg.Tools = withWaitTool(cfg.Tools)
 	if cfg.Generation == nil || cfg.History == nil {
-		return nil, fmt.Errorf("realtime: 世代・履歴のStoreが必要")
+		return nil, nil, fmt.Errorf("realtime: 世代・履歴のStoreが必要")
 	}
 	if cfg.RotateAfter <= 0 {
 		cfg.RotateAfter = 55 * time.Minute
 	}
 	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](nil), controller: generationcontroller.New(cfg.Generation), peers: map[string]bool{}, calls: map[string]*call{}}
-	s.node = &graph.Stage{Name: "realtime", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
-	return s.node, nil
+	s.transcription = &graph.Stage{Name: "realtime-transcription", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.response = &graph.Stage{Name: "realtime-response", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.forward, CloseFn: func() error { return nil }}
+	return s.transcription, s.response, nil
 }
+
+// emit は、イベントの種類に応じて、文字起こし側か応答生成側のどちらかから出す。
+// 音声入力の状態（世代・発話の始まりと終わり・接続状態）とユーザーの発話の記録は文字起こし側、それ以外は応答生成側から出す。
 func (s *stage) emit(ctx context.Context, e types.Event) {
+	node := s.response
+	switch e := e.(type) {
+	case types.EventGenerationChanged, types.EventSpeechStart, types.EventSpeechEnd, types.EventRealtimeStatus:
+		node = s.transcription
+	case types.EventConversationInput:
+		if e.Record.Role == types.RoleUser {
+			node = s.transcription
+		}
+	}
 	select {
 	case <-ctx.Done():
-	case s.node.Downstream <- e:
+	case node.Downstream <- e:
+	}
+}
+
+// forward は応答生成側が受けたイベントを、共有のイベントループへ渡す。下流の channel はイベントループが閉じる。
+func (s *stage) forward(ctx context.Context) {
+	for {
+		e, ok := s.response.Receive(ctx)
+		if !ok {
+			return
+		}
+		s.queue.Push(incoming{event: e})
 	}
 }
 func (s *stage) status(ctx context.Context, status, message string) {
 	s.emit(ctx, types.EventRealtimeStatus{RealtimeStatus: types.RealtimeStatus{Status: status, Message: message}})
 }
 func (s *stage) run(ctx context.Context) {
-	defer close(s.node.Downstream)
+	defer close(s.response.Downstream)
+	defer close(s.transcription.Downstream)
 	defer func() {
 		if s.transport != nil {
 			s.transport.close()
@@ -134,7 +163,7 @@ func (s *stage) run(ctx context.Context) {
 	}()
 	go func() {
 		for {
-			e, ok := s.node.Receive(ctx)
+			e, ok := s.transcription.Receive(ctx)
 			if !ok {
 				return
 			}
@@ -209,7 +238,7 @@ func (s *stage) connect(ctx context.Context) {
 	s.externalRequested = nil
 	s.epoch++
 	s.status(ctx, "connecting", "")
-	// 先に発行した記録が会話管理で保存されてから、共有ストアを直接読む。
+	// 先に発行した記録が記録係で保存されてから、共有ストアを直接読む。
 	done := make(chan struct{})
 	s.emit(ctx, types.EventConversationHistorySync{Epoch: s.epoch, Done: done})
 }
@@ -294,7 +323,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		s.restore(ctx, e)
 	case types.EventConversationInput:
 		input := e.ConversationInput
-		// 会話管理は、モデルがもう知っている記録を送ってこない。
+		// 記録係は、モデルがもう知っている記録を送ってこない。
 		if input.ModelShouldRespond {
 			s.queueInbound(input)
 			s.startInbound(ctx)
@@ -342,7 +371,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 	case types.EventLLMRequest:
 		p := e.LLMRequest
 		id := "text/" + uuid.NewString()
-		// ユーザーの割り込みは会話管理から戻るのを待たず、旧音声を失効させる。
+		// ユーザーの割り込みは記録係から戻るのを待たず、旧音声を失効させる。
 		previous := s.cfg.Generation.Current()
 		change, ok := s.controller.Start(id)
 		if ok {
@@ -350,7 +379,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		}
 		s.emit(ctx, types.EventGenerationChanged{GenerationChanged: change})
 		record := types.ConversationRecord{ID: id, Role: types.RoleUser, Text: p.Text, Source: realtimeSource, Metadata: p.Metadata, CreatedAt: time.Now(), GenerationID: change.GenerationID}
-		// ローカルの呼びかけ判定を通った発話も、Realtime の発話と同じく会話管理から画面に送られる（チャット欄に出る）。
+		// ローカルの呼びかけ判定を通った発話も、Realtime の発話と同じく記録係から画面に送られる（チャット欄に出る）。
 		s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, ModelShouldRespond: true}})
 
 	}
@@ -368,7 +397,7 @@ func (s *stage) tick(ctx context.Context, now time.Time) {
 		return
 	}
 
-	// 無操作が続いても会話の文脈は保ったまま、古い履歴のメモリ化だけを会話管理へ頼む。
+	// 無操作が続いても会話の文脈は保ったまま、古い履歴のメモリ化だけを記録係へ頼む。
 	if s.cfg.IdleTimeout > 0 && !s.lastActivity.IsZero() && now.Sub(s.lastActivity) >= s.cfg.IdleTimeout {
 		s.emit(ctx, types.EventConversationIdle{})
 		s.lastActivity = time.Time{}
@@ -413,7 +442,7 @@ func (s *stage) pendingTools() bool {
 	return false
 }
 
-// record は発話を記録する。文字起こしが空でなければ、会話管理から画面にも送られる（チャット欄に出る）。
+// record は発話を記録する。文字起こしが空でなければ、記録係から画面にも送られる（チャット欄に出る）。
 func (s *stage) record(ctx context.Context, id, role, text string, gen types.GenerationID) {
 	s.saveRecord(ctx, types.ConversationRecord{ID: fmt.Sprintf("%d/%s", s.epoch, id), Role: role, Text: text, GenerationID: gen, Source: realtimeSource, CreatedAt: time.Now()}, text == "")
 }
@@ -444,7 +473,7 @@ func (s *stage) toolTitle(name string, arguments json.RawMessage) string {
 	return s.cfg.ToolTitle(name, arguments)
 }
 
-// saveRecord は、モデルがもう知っている記録を会話管理へ保存させる。userAlreadyKnows が false なら画面にも出る。
+// saveRecord は、モデルがもう知っている記録を記録係へ保存させる。userAlreadyKnows が false なら画面にも出る。
 func (s *stage) saveRecord(ctx context.Context, record types.ConversationRecord, userAlreadyKnows bool) {
 	s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, ModelAlreadyKnows: true, UserAlreadyKnows: userAlreadyKnows}})
 }

@@ -1,4 +1,4 @@
-package conversationmanager
+package conversationrecorder
 
 import (
 	"context"
@@ -161,6 +161,6 @@ func TestOnlyRecordsUserDoesNotKnowAreSentToScreen(t *testing.T) {
 		t.Fatal(sent)
 	}
 	if len(s.history.Snapshot()) != 4 {
-		t.Fatal("会話の記録も保存する必要があります", s.history.Snapshot())
+		t.Fatal("記録係も保存する必要があります", s.history.Snapshot())
 	}
 }

@@ -179,8 +179,8 @@ func TestLocalWakeInvalidatesOldAudioBeforeCancellationCompletes(t *testing.T) {
 		t.Fatal("キャンセル完了前に旧音声が失効しませんでした")
 	}
 	var request types.Event
-	for len(s.node.Downstream) > 0 {
-		e := <-s.node.Downstream
+	for len(s.response.Downstream) > 0 {
+		e := <-s.response.Downstream
 		if types.Is[types.EventConversationInput](e) && e.(types.EventConversationInput).ConversationInput.ModelShouldRespond {
 			request = e
 		}
@@ -196,6 +196,6 @@ func TestLocalWakeInvalidatesOldAudioBeforeCancellationCompletes(t *testing.T) {
 	s.active = ""
 	s.handle(context.Background(), request)
 	if s.cfg.Generation.Current() != generation {
-		t.Fatal("会話管理から戻った入力が世代を二重更新しました")
+		t.Fatal("記録係から戻った入力が世代を二重更新しました")
 	}
 }

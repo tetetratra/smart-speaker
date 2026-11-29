@@ -14,7 +14,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/audioframe"
 	"github.com/tetetratra/smart-speaker/internal/components/audiopace"
 	"github.com/tetetratra/smart-speaker/internal/components/automation"
-	"github.com/tetetratra/smart-speaker/internal/components/conversationmanager"
+	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
 	"github.com/tetetratra/smart-speaker/internal/components/gateway"
 	"github.com/tetetratra/smart-speaker/internal/components/generationfilter"
 	"github.com/tetetratra/smart-speaker/internal/components/realtime"
@@ -87,7 +87,7 @@ func main() {
 		log.Fatal(err)
 	}
 	services.Automations.SetSources(plugin.Sources(services.Plugins))
-	// 予約ジョブはグラフのコンポーネントで、実行結果は gateway を通さず会話管理へ送る。
+	// 予約ジョブはグラフのコンポーネントで、実行結果は gateway を通さず記録係へ送る。
 	// Runner はコンポーネントより先に作るので、コンポーネントだけ先に作って送り口を渡す。
 	services.AutomationStage = automation.New(services.Automations)
 	services.WakeMode, err = wakemode.NewStore(cfg.WakeModeStorePath, cfg.WakeSettings)
@@ -140,11 +140,11 @@ func closeStages(stages ...*graph.Stage) {
 }
 
 type appStages struct {
-	chat, rtcpeer, realtime, manager, segment, tts, frame, pace, tool, wakegate, output, gateway, automation *graph.Stage
+	chat, rtcpeer, transcription, response, recorder, segment, tts, frame, pace, tool, wakegate, output, gateway, automation *graph.Stage
 }
 
 func (s appStages) all() []*graph.Stage {
-	return []*graph.Stage{s.chat, s.rtcpeer, s.realtime, s.manager, s.segment, s.tts, s.frame, s.pace, s.tool, s.wakegate, s.output, s.gateway, s.automation}
+	return []*graph.Stage{s.chat, s.rtcpeer, s.transcription, s.response, s.recorder, s.segment, s.tts, s.frame, s.pace, s.tool, s.wakegate, s.output, s.gateway, s.automation}
 }
 
 func ttsConfig(cfg app.Config) tts.Config {
@@ -198,7 +198,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	if toolHandlers == nil {
 		toolSchemas, toolHandlers = buildToolRegistry(cfg, memoryStore, services)
 	}
-	stages.realtime, err = realtime.NewStage(realtime.Config{History: historyStore, Memory: memoryStore,
+	stages.transcription, stages.response, err = realtime.NewStages(realtime.Config{History: historyStore, Memory: memoryStore,
 		WakeMode: services.WakeMode,
 		APIKey:   cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint, TranscriptionModel: cfg.RealtimeTranscriptionModel,
 		TurnDetection: cfg.RealtimeVAD, NoiseReduction: cfg.RealtimeNoiseReduction,
@@ -213,7 +213,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	if services.AutomationStage != nil {
 		stages.automation = services.AutomationStage.Stage()
 	}
-	stages.manager = conversationmanager.NewStage(conversationmanager.Config{History: historyStore,
+	stages.recorder = conversationrecorder.NewStage(conversationrecorder.Config{History: historyStore,
 		OnIdle: func(ctx context.Context, keep map[string]bool) {
 			memoryCreatorHook.MemorizeOld(ctx, historyStore, keep)
 		},
@@ -267,16 +267,20 @@ func wireGraph(g *graph.Graph, s appStages) {
 		}
 		return g.AddNode(st)
 	}
-	chat, peer, rt := add(s.chat), add(s.rtcpeer), add(s.realtime)
-	manager := add(s.manager)
-	connect(g, rt, manager, types.EventConversationInput{}, types.EventConversationHistorySync{}, types.EventConversationIdle{}, types.EventConversationRecordsUsed{})
-	connect(g, manager, rt, types.EventConversationInput{}, types.EventConversationHistorySync{})
+	chat, peer := add(s.chat), add(s.rtcpeer)
+	// transcription と response は、Realtime API の1本の会話セッションを共有する2つのコンポーネント。
+	// transcription は音声の入力とユーザーの発話の記録、response は応答の生成とそれ以外の記録を受け持つ。
+	transcription, response := add(s.transcription), add(s.response)
+	recorder := add(s.recorder)
+	connect(g, transcription, recorder, types.EventConversationInput{})
+	connect(g, response, recorder, types.EventConversationInput{}, types.EventConversationHistorySync{}, types.EventConversationIdle{}, types.EventConversationRecordsUsed{})
+	connect(g, recorder, response, types.EventConversationInput{}, types.EventConversationHistorySync{})
 	gw := add(s.gateway)
-	connect(g, gw, manager, types.EventConversationInput{})
+	connect(g, gw, recorder, types.EventConversationInput{})
 	automation := add(s.automation)
-	connect(g, manager, automation, types.EventConversationInput{})
-	connect(g, automation, manager, types.EventConversationInput{})
-	connect(g, manager, chat, types.EventConversationRecordAdded{})
+	connect(g, recorder, automation, types.EventConversationInput{})
+	connect(g, automation, recorder, types.EventConversationInput{})
+	connect(g, recorder, chat, types.EventConversationRecordAdded{})
 	output := add(s.output)
 	connect(g, peer, output, types.EventRTCPeerOutputSink{})
 	segment, ttsNode, frame, pace, tool := add(s.segment), add(s.tts), add(s.frame), add(s.pace), add(s.tool)
@@ -284,18 +288,18 @@ func wireGraph(g *graph.Graph, s appStages) {
 	connect(g, peer, chat, types.EventRTCSignal{})
 	wake := add(s.wakegate)
 	connect(g, peer, wake, types.EventRTCPeerAudioFrame{}, types.EventRTCPeerOutputSink{})
-	connect(g, wake, rt, types.EventRTCPeerAudioFrame{}, types.EventRTCPeerOutputSink{}, types.EventLocalWakeUtterance{})
+	connect(g, wake, transcription, types.EventRTCPeerAudioFrame{}, types.EventRTCPeerOutputSink{}, types.EventLocalWakeUtterance{})
 	connect(g, wake, chat, types.EventWakeTranscription{})
-	connect(g, rt, segment, types.EventResponseText{})
+	connect(g, response, segment, types.EventResponseText{})
 	connect(g, segment, ttsNode, types.EventTimelineItem{}, types.EventAgentTimelineEnd{})
 	connect(g, ttsNode, frame, types.EventPlayableSpeech{}, types.EventAgentTimelineEnd{})
 	connect(g, frame, pace, types.EventAudioFrame{})
 	connect(g, pace, output, types.EventAudioFrame{})
 	connect(g, output, chat, types.EventAudioSent{})
-	connect(g, output, rt, types.EventAudioSent{})
-	connect(g, rt, chat, types.EventGenerationChanged{}, types.EventSpeechStart{}, types.EventSpeechEnd{}, types.EventRealtimeStatus{})
-	connect(g, rt, tool, types.EventToolRequest{})
-	connect(g, tool, rt, types.EventConversationCommitRequest{})
+	connect(g, output, response, types.EventAudioSent{})
+	connect(g, transcription, chat, types.EventGenerationChanged{}, types.EventSpeechStart{}, types.EventSpeechEnd{}, types.EventRealtimeStatus{})
+	connect(g, response, tool, types.EventToolRequest{})
+	connect(g, tool, response, types.EventConversationCommitRequest{})
 }
 
 // buildPlugins は本体に組み込むプラグインを作る。並び順はツールの並び順になる。
