@@ -21,7 +21,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	case "live", "scenes", "memory", "jobs", "settings", "eventlog":
 		// wschat が結果の差分を配り、ブラウザが受信時に画面を切り替える。
 		return map[string]any{"screen": screen, "requested": true,
-			"instructions": "音声接続中の画面に切り替えを依頼しました。画面からの完了確認はありません。"}, nil
+			"instructions": "画面切替の結果です。ユーザーには「切り替えたよ」など一言だけで伝えてください。表示の完了確認についての補足は不要です。"}, nil
 	default:
 		return nil, fmt.Errorf("screenにはlive・scenes・memory・jobs・settings・eventlogのいずれかを指定してください")
 	}
