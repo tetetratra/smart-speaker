@@ -259,9 +259,9 @@ func TestBuildConfigAppendsAdditionalSystemPrompt(t *testing.T) {
 }
 
 func TestLegacyEnvWarnings(t *testing.T) {
-	env := map[string]string{"TTS_PROVIDER": "voicevox", "GOOGLE_REDIRECT_URL": "http://localhost/callback", "WS_ADDR": " ", "OPENAI_API_KEY": "secret"}
+	env := map[string]string{"TTS_PROVIDER": "voicevox", "ELEVENLABS_MODEL_ID": "eleven_v3", "WS_ADDR": " ", "OPENAI_API_KEY": "secret"}
 	got := legacyEnvWarnings(func(name string) string { return env[name] })
-	if len(got) != 2 || !strings.Contains(got[0], "GOOGLE_REDIRECT_URL") || !strings.Contains(got[0], "plugins.googlecalendar.redirect_url") || !strings.Contains(got[1], "TTS_PROVIDER") {
+	if len(got) != 2 || !strings.Contains(got[0], "ELEVENLABS_MODEL_ID") || !strings.Contains(got[0], "tts.elevenlabs.model") || !strings.Contains(got[1], "TTS_PROVIDER") {
 		t.Fatalf("warnings = %#v", got)
 	}
 }
