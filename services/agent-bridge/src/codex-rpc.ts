@@ -8,7 +8,7 @@ export interface CodexRPC {
   onNotification(listener: (method: string, params: any) => void): () => void;
   onRequest(listener: (method: string, params: any) => Promise<unknown>): () => void;
   onClose(listener: (error: Error) => void): () => void;
-  close(): void;
+  close(): Promise<void>;
 }
 
 export class CodexRPCError extends Error {
@@ -24,6 +24,7 @@ export type CodexConnectOptions = {
   path?: string;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
+  signal?: AbortSignal;
   requestTimeoutMs?: number;
 };
 
@@ -46,6 +47,9 @@ export async function connectCodex(options: CodexConnectOptions = {}): Promise<C
   const pending = new Map<number, Pending>();
   const notifications = new Set<(method: string, params: any) => void>();
   const closeListeners = new Set<(error: Error) => void>();
+  // onCloseの購読側がcloseを呼んでも、停止開始時点から同じ完了待ちを返す。
+  let resolveStopped: () => void;
+  const stopped = new Promise<void>((resolve) => { resolveStopped = resolve; });
   let requestListener: ((method: string, params: any) => Promise<unknown>) | undefined;
   let nextId = 0;
   let closed: Error | undefined;
@@ -58,12 +62,16 @@ export async function connectCodex(options: CodexConnectOptions = {}): Promise<C
     try {
       process.kill(-child.pid, signal);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") child.kill(signal);
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+        try { child.kill(signal); } catch { /* 終了済みのプロセスは再度止めなくてよい。 */ }
+      }
     }
   };
+  const onAbort = () => finish(new Error("Codex app-server の接続を中止しました", { cause: options.signal?.reason }));
   const finish = (error: Error) => {
     if (closed) return;
     closed = error;
+    options.signal?.removeEventListener("abort", onAbort);
     for (const request of pending.values()) {
       clearTimeout(request.timer);
       request.reject(error);
@@ -73,7 +81,11 @@ export async function connectCodex(options: CodexConnectOptions = {}): Promise<C
     child.stdin.destroy();
     signalGroup("SIGTERM");
     // 親が先に終了しても子プロセスが残ることがあるため、exitでこの猶予タイマーを解除しない。
-    setTimeout(() => signalGroup("SIGKILL"), 1000).unref();
+    // bridge本体が停止を待てるよう、SIGKILLの送信までPromiseを解決せず、タイマーもunrefしない。
+    setTimeout(() => {
+      signalGroup("SIGKILL");
+      resolveStopped();
+    }, 1000);
     for (const listener of closeListeners) {
       try { listener(error); } catch { /* 片付け中の購読側の例外は、ほかの購読者を止めない。 */ }
     }
@@ -176,14 +188,19 @@ export async function connectCodex(options: CodexConnectOptions = {}): Promise<C
       else closeListeners.add(listener);
       return () => { closeListeners.delete(listener); };
     },
-    close() { finish(new Error("Codex app-server との接続を閉じました")); },
+    close() {
+      finish(new Error("Codex app-server との接続を閉じました"));
+      return stopped;
+    },
   };
+  if (options.signal?.aborted) onAbort();
+  else options.signal?.addEventListener("abort", onAbort, { once: true });
   try {
     await rpc.request("initialize", { clientInfo: { name: "smart-speaker-agent-bridge", version: "0.1.0" }, capabilities: { experimentalApi: false } });
     write({ method: "initialized" });
     return rpc;
   } catch (error) {
-    rpc.close();
+    await rpc.close();
     throw error;
   }
 }

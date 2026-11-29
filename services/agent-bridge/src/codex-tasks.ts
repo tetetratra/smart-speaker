@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Workdir } from "./config.ts";
 import type { CodexRPC } from "./codex-rpc.ts";
-import { CODEX_ORIGINATOR, codexWorkdir, type CodexItem, type CodexThread, type CodexTurn, type ConnectCodex } from "./codex-sessions.ts";
+import { CODEX_THREAD_SOURCE, codexWorkdir, type CodexItem, type CodexThread, type CodexTurn, type ConnectCodex } from "./codex-sessions.ts";
 import type { Notify } from "./notifier.ts";
 import type { PermissionBroker } from "./permissions.ts";
 import { HttpError, type TaskAccepted } from "./protocol.ts";
@@ -58,7 +58,7 @@ export class CodexTasks {
       task.rpc?.close();
     }, this.#deps.startTimeoutMs ?? 8000);
     try {
-      const rpc = await this.#deps.connect();
+      const rpc = await this.#deps.connect(task.abort.signal);
       task.rpc = rpc;
       if (task.abort.signal.aborted) throw new Error("開始前に作業が中止されました");
       if (resume) {
@@ -72,7 +72,7 @@ export class CodexTasks {
         developerInstructions: APPEND_SYSTEM_PROMPT + "\n声で回答できない選択式の質問や計画承認は使わず、必要な確認は結果に書いてください。",
       };
       const { thread } = await rpc.request<{ thread: CodexThread }>(resume ? "thread/resume" : "thread/start", {
-        ...params, ...(resume ? { threadId: resume, excludeTurns: true } : { threadSource: CODEX_ORIGINATOR }),
+        ...params, ...(resume ? { threadId: resume, excludeTurns: true } : { threadSource: CODEX_THREAD_SOURCE }),
       });
       task.sessionId = thread.id;
       if (task.abort.signal.aborted) throw new Error("開始前に作業が中止されました");

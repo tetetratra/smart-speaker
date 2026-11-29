@@ -31,7 +31,7 @@ class RPC implements CodexRPC {
   onNotification(listener: (method: string, params: any) => void) { this.notifications.add(listener); return () => { this.notifications.delete(listener); }; }
   onRequest(listener: (method: string, params: any) => Promise<unknown>) { this.requests = listener; return () => { this.requests = undefined; }; }
   onClose(listener: (error: Error) => void) { this.closures.add(listener); return () => { this.closures.delete(listener); }; }
-  close() { this.closed = true; }
+  async close() { this.closed = true; }
   emit(method: string, params: any) { for (const listener of this.notifications) listener(method, { threadId: SESSION, ...params }); }
   output(text = JSON.stringify({ summary: "終わりました", details: ["確認済み"] }), phase = "final_answer") {
     this.emit("item/completed", { turnId: TURN.id, item: { id: "output", type: "agentMessage", text, phase } });
@@ -170,7 +170,7 @@ test("permissions承認は要求されたnon-null権限だけをturn範囲で許
   s.rpc.output(); s.rpc.done(); await s.finished;
 });
 
-test("承認が期限切れ・未配信なら拒否になり、保留を残さない", async () => {
+test("承認が期限切れなら拒否になり、保留を残さない", async () => {
   const s = setup({ permissionTimeout: 5 }); await s.tasks.start("権限");
   const answer = await s.rpc.ask("item/permissions/requestApproval", { permissions: { network: { enabled: true }, fileSystem: null } });
   assert.deepEqual(answer, { permissions: {}, scope: "turn" });

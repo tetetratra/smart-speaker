@@ -22,8 +22,8 @@ export type CodexThread = {
   threadSource?: string | null;
   gitInfo?: { branch?: string | null } | null;
 };
-export const CODEX_ORIGINATOR = "smart-speaker-agent-bridge";
-export type ConnectCodex = () => Promise<CodexRPC>;
+export const CODEX_THREAD_SOURCE = "smart-speaker-agent-bridge";
+export type ConnectCodex = (initializing?: AbortSignal) => Promise<CodexRPC>;
 
 export function codexWorkdir(thread: Pick<CodexThread, "cwd">, workdirs: Workdir[]): Workdir | undefined {
   return workdirs.find((w) => samePath(w.path, thread.cwd));
@@ -69,7 +69,7 @@ export class CodexSessions {
             created_at: new Date(thread.createdAt * 1000).toISOString(),
             last_modified: new Date(thread.updatedAt * 1000).toISOString(),
             git_branch: thread.gitInfo?.branch ?? undefined,
-            from_smart_speaker: sources[index] === CODEX_ORIGINATOR,
+            from_smart_speaker: sources[index] === CODEX_THREAD_SOURCE,
             // 別 app-server の idle/notLoaded は、この bridge の実行状態を表さない。
             running: !!task, task_id: task?.id, pending_permissions: this.#tasks.pendingCount(thread.id),
           };
@@ -84,16 +84,23 @@ export class CodexSessions {
       const { thread } = await rpc.request<{ thread: CodexThread }>("thread/read", { threadId: sessionId });
       const workdir = codexWorkdir(thread, this.#workdirs);
       if (!workdir) throw new HttpError(404, "セッションが見つかりません");
-      const turns: CodexTurn[] = [];
+      const all: SessionTurn[] = [];
+      let total = 0;
       let cursor: string | null = null;
       do {
         const page: { data: CodexTurn[]; nextCursor: string | null } = await rpc.request("thread/turns/list", {
-          threadId: sessionId, limit: 100, cursor, sortDirection: "asc", itemsView: "full",
+          // full はツール結果も含むので、複数ターンを1応答に積まずに読む。
+          // summary では途中の追加依頼が消えるため使わない。
+          threadId: sessionId, limit: 1, cursor, sortDirection: "asc", itemsView: "full",
         });
-        turns.push(...page.data);
+        const messages = codexMessages(page.data);
+        total += messages.length;
+        all.push(...messages);
+        // 件数だけ数え、表示候補より古い発言やツール結果の全文は保持しない。
+        const extra = all.length - limit - offset;
+        if (extra > 0) all.splice(0, extra);
         cursor = page.nextCursor;
       } while (cursor);
-      const all = codexMessages(turns);
       const end = Math.max(all.length - offset, 0);
       const picked = all.slice(Math.max(0, end - limit), end);
       let length = 0;
@@ -103,7 +110,7 @@ export class CodexSessions {
         length += turn.text.length;
         messages.unshift(turn);
       }
-      return { session_id: sessionId, workdir: workdir.name, total: all.length, offset, messages };
+      return { session_id: sessionId, workdir: workdir.name, total, offset, messages };
     } finally { rpc.close(); }
   }
 }

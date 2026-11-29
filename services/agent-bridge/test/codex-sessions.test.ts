@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Workdir } from "../src/config.ts";
 import type { CodexRPC } from "../src/codex-rpc.ts";
-import { CODEX_ORIGINATOR, CodexSessions, codexMessages, type CodexThread, type CodexTurn } from "../src/codex-sessions.ts";
+import { CODEX_THREAD_SOURCE, CodexSessions, codexMessages, type CodexThread, type CodexTurn } from "../src/codex-sessions.ts";
 import { HttpError } from "../src/protocol.ts";
 import type { TaskState } from "../src/sessions.ts";
 
@@ -24,7 +24,7 @@ class FakeRPC implements CodexRPC {
   onNotification() { return () => {}; }
   onRequest() { return () => {}; }
   onClose() { return () => {}; }
-  close() { this.closed++; }
+  async close() { this.closed++; }
 }
 
 let directory: string;
@@ -84,8 +84,8 @@ test("一覧はページをたどり、登録外の場所を除いて件数を�
 test("一覧の起動元、タイトル、日時と作業状態を正しく返す", async () => {
   const preview = "初めの依頼".repeat(60);
   const metadata = [
-    { ...thread("running", { originator: "Codex Desktop", threadSource: CODEX_ORIGINATOR, name: "音声で依頼した作業", preview, gitInfo: { branch: "codex/example" } }), status: { type: "notLoaded" } },
-    { ...thread("other-origin", { originator: CODEX_ORIGINATOR, threadSource: null, name: null }), status: { type: "active", activeFlags: ["waitingOnApproval"] } },
+    { ...thread("running", { originator: "Codex Desktop", threadSource: CODEX_THREAD_SOURCE, name: "音声で依頼した作業", preview, gitInfo: { branch: "codex/example" } }), status: { type: "notLoaded" } },
+    { ...thread("other-origin", { originator: CODEX_THREAD_SOURCE, threadSource: null, name: null }), status: { type: "active", activeFlags: ["waitingOnApproval"] } },
   ];
   const rpc = new FakeRPC(({ method, params }) => {
     if (method === "thread/read") {
@@ -131,18 +131,20 @@ test("履歴は全ページを古い順に読み、新しい側からoffsetとli
     assert.equal(params?.threadId, "session-1");
     if (method === "thread/read") return { thread: thread("session-1", { cwd: `${path}/` }) };
     assert.equal(method, "thread/turns/list");
+    assert.equal(params?.limit, 1);
     assert.equal(params?.sortDirection, "asc");
     assert.equal(params?.itemsView, "full");
     if (!params?.cursor) return { data: [turn("t1", "依頼1", "結果1")], nextCursor: "older-end" };
-    assert.equal(params.cursor, "older-end");
-    return { data: [turn("t2", "依頼2", "結果2"), turn("t3", "依頼3", "結果3")], nextCursor: null };
+    if (params.cursor === "older-end") return { data: [turn("t2", "依頼2", "結果2")], nextCursor: "last" };
+    assert.equal(params.cursor, "last");
+    return { data: [turn("t3", "依頼3", "結果3")], nextCursor: null };
   });
   const result = await new CodexSessions(async () => rpc, workdirs, noTasks).messages("session-1", 3, 1);
   assert.deepEqual(result, {
     session_id: "session-1", workdir: "work", total: 6, offset: 1,
     messages: [{ role: "user", text: "依頼2" }, { role: "assistant", text: "結果2" }, { role: "user", text: "依頼3" }],
   });
-  assert.equal(rpc.calls.length, 3);
+  assert.equal(rpc.calls.length, 4);
   assert.equal(rpc.closed, 1);
 });
 
@@ -154,6 +156,17 @@ test("登録外セッションは履歴のページを読む前に404にする",
   await assert.rejects(new CodexSessions(async () => rpc, workdirs, noTasks).messages("unrelated", 6, 0), (error: unknown) => error instanceof HttpError && error.status === 404);
   assert.equal(rpc.calls.length, 1);
   assert.equal(rpc.closed, 1);
+});
+
+test("同じターンの途中で追加された依頼も、会話として残す", () => {
+  const result = codexMessages([{ id: "t1", status: "completed", items: [
+    { id: "first", type: "userMessage", content: [{ type: "text", text: "最初の依頼" }] },
+    { id: "draft", type: "agentMessage", phase: "commentary", text: "調べています" },
+    { id: "steering", type: "userMessage", content: [{ type: "text", text: "ついでに追加の依頼" }] },
+    { id: "output", type: "functionCallOutput", text: "大量のツール結果" },
+    { id: "final", type: "agentMessage", phase: "final_answer", text: "両方終わりました" },
+  ] }]);
+  assert.deepEqual(result.map((m) => m.text), ["最初の依頼", "調べています", "ついでに追加の依頼", "両方終わりました"]);
 });
 
 test("会話だけを取り出し、思考・ツールの実行結果・画像だけの入力を除く", () => {
