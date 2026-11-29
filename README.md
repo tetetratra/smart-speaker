@@ -64,6 +64,7 @@ flowchart LR
     rtIn["realtime-transcription<br/>Realtime連携（音声入力・文字起こし）"]
     rtOut["realtime-response<br/>Realtime連携（応答生成）"]
     clock["conversationclock<br/>会話の時計（下の「会話」の図）"]
+    flow["conversationflow<br/>会話の流れ（下の「会話」の図）"]
     openaiRealtime{{"OpenAI Realtime API<br/>wss://api.openai.com/v1/realtime"}}
     elevenLabs{{"ElevenLabs API<br/>https://api.elevenlabs.io"}}
     voicevox{{"VOICEVOX<br/>http://voicevox:50021"}}
@@ -82,11 +83,13 @@ flowchart LR
 
     subgraph g2["ストア"]
         generationStore[("generation<br/>応答世代")]
+        pauseStore[("playbackpause<br/>読み上げの一時停止")]
         wakeModeStore[("wakemode<br/>まどろみモード")]
         ttsSelectionStore[("tts.Selector<br/>使う音声合成")]
     end
 
     generationFilter("generation.AttachFilter<br/>古い世代の応答を捨てるフック")
+    holdFilter("playbackpause.AttachHold<br/>止めている間は受け取りを待たせるフック<br/>（世代のフックより先に効く）")
 
     browser ==>|"WebRTC<br/>マイク音声"| peer
     browser <==>|"WebSocket<br/>画面・WebRTC制御"| chat
@@ -107,12 +110,18 @@ flowchart LR
     output -->|"EventAudioSent<br/>音声送信済み"| rtOut
     output -->|"EventAudioSent<br/>音声送信済み"| chat
     rtIn -->|"EventGenerationChanged<br/>応答世代の変更<br/>EventSpeechStart<br/>発話開始<br/>EventSpeechEnd<br/>発話終了"| chat
+    flow -->|"EventGenerationChanged<br/>割り込みと判定して世代を進めた"| chat
     rtSession -->|"EventRealtimeStatus<br/>Realtime接続状態"| chat
     ttsNode <==>|"HTTPS<br/>音声合成"| elevenLabs
     ttsNode <==>|"HTTP<br/>音声合成"| voicevox
     generationStore -.->|"現在の世代"| generationFilter
     rtIn <-.->|"世代の更新・判定"| generationStore
     rtOut <-.->|"世代の更新・判定"| generationStore
+    flow <-.->|"割り込みと判定したら世代を進める"| generationStore
+    rtIn -.->|"話し始めで止める<br/>話し終わりから5秒で自動再開を予約"| pauseStore
+    flow -.->|"判定・空の書き起こしで再開"| pauseStore
+    pauseStore -.->|"止めているか"| holdFilter
+    holdFilter -.->|"止めている間は待たせる<br/>（音声は前のキューにたまる）"| pace
     generationFilter -.->|"古い世代の破棄"| segment
     generationFilter -.->|"古い世代の破棄"| ttsNode
     generationFilter -.->|"古い世代の破棄"| frame
@@ -129,6 +138,7 @@ flowchart LR
 ### 会話
 
 ユーザーの発話ごとに、会話の流れ（conversationflow）が振り分け（decision）を頼み、その判定で、Realtime がそのまま返すか、頭脳AI（brain）に任せるかを決めます。
+ユーザーが話し始めると、読み上げは捨てずに一時停止します。判定が「もう少し聞く」「応答しない」（相槌など）なら止めた位置から再開し、頭脳AIもそのまま考え続けます。「そのまま返す」「頭脳AIに任せる」なら、会話の流れが世代を進めて、止めていた読み上げと前のターンを捨てます。
 判定を待ってから応答を作ると遅れるので、会話の流れは発話が確定した時点で、そのまま返す場合の応答と一次応答の候補を realtime-response に作らせておき、判定が出たら使うほうを話させます。何を・いつ・どの順で話すかは会話の流れが決め、realtime（session・transcription・response）は Realtime API とのやりとりだけを受け持ちます。
 記録はすべて記録係（conversationrecorder）が保存してから会話の流れへ渡すので、振り分けと頭脳AIが読む履歴には、今回の発話や頭脳AIの話す内容が入っています。
 会話が続いているかは、会話の時計（conversationclock）の1か所で測ります。時計が進むのは、振り分けが相手にすると判定した発話（独り言・物音などの ignore 以外）と、タップで半覚醒になったときだけです。最後に進んでから一定時間たったら、時計がセッションの張り直し・まどろみに戻す・メモリ化を呼びます。
@@ -166,10 +176,10 @@ flowchart LR
     decision <==>|"HTTPS<br/>発話の振り分け"| openaiDecisions
     brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの Web 検索"| openaiResponses
     rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話（Realtime が会話の外の応答で書き起こしたもの）"| recorder
-    rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録"| recorder
+    rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録（割り込みと判定されたあとに足す）"| recorder
     brain -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録・話す内容"| recorder
     recorder -->|"EventConversationInput<br/>保存した記録（すべて）"| flow
-    flow -->|"EventDecisionRequest<br/>ユーザーの発話の判定依頼"| decision
+    flow -->|"EventDecisionRequest<br/>ユーザーの発話の判定依頼<br/>（話している途中で止めたかの印つき）"| decision
     decision -->|"EventDecision<br/>そのまま返す・頭脳AIに任せる・もう少し聞く・応答しない"| flow
     decision -->|"EventConversationActive<br/>相手にする発話があった"| clock
     rtIn -->|"EventConversationActive<br/>タップで半覚醒になった"| clock
@@ -181,6 +191,7 @@ flowchart LR
     rtIn -->|"EventUtteranceCommitted<br/>発話が確定した（書き起こしはまだ）"| flow
     flow -->|"EventResponseCandidates<br/>判定を待たずに、そのまま返す応答と一次応答の候補を作らせる"| rtOut
     rtOut -->|"EventResponseCandidate<br/>できあがった候補の文章"| flow
+    flow -->|"EventGenerationChanged<br/>割り込みと判定して世代を進めた（遮られた記録を足させる）"| rtOut
     flow -->|"EventResponseRequest<br/>応答依頼（使う候補の文章・頭脳AIの話す内容）<br/>※候補を作れなかったら、判定のあとに応答を作らせる<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
     recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（schedule.source が一致するジョブを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
     scheduler -->|"ジョブのスクリプトを実行"| runner
@@ -354,7 +365,7 @@ sequenceDiagram
 
     user->>rtin: マイク音声（WebRTC）<br/>ユーザーの声を届ける
     rtin->>rtapi: input_audio_buffer.append<br/>声を Realtime に聞かせる
-    rtapi-->>rtin: speech_started<br/>話し始めたので、世代を進めて読み上げ中の応答を止める
+    rtapi-->>rtin: speech_started<br/>話し始めたので、読み上げを一時停止する（相槌かもしれないので、世代は進めない）
     rtapi-->>rtin: input_audio_buffer.committed<br/>話し終えたので、発話を会話に確定した
     rtin->>rtapi: response.create（conversation: none）<br/>会話に残さない応答で、最後の発話を書き起こさせる
     rtin->>flow: EventUtteranceCommitted<br/>発話が確定したことを知らせる
@@ -374,6 +385,8 @@ sequenceDiagram
         decision->>clock: EventConversationActive<br/>相手にする発話なので、会話の時計を進める
         decision-->>flow: EventDecision<br/>判定の結果を返す
     end
+
+    Note over flow: delegate なので世代を進め、止めていた読み上げと前のターンを捨てて、一時停止を解く<br/>（相槌で ignore・wait なら世代を進めず、止めた位置から再開する）
 
     par 同時に進む①：一次応答（頭脳AIの答えを待つ間に話す）
         flow->>rtout: EventResponseRequest（Text: 一次応答の候補）<br/>待たせないよう、先に作っておいた一次応答を話させる
