@@ -22,20 +22,20 @@ test('遅れて届く旧世代の文字起こしで現在の吹き出しを上�
   assert.equal(bubbleOf(initialSessionState()).visible, false)
 })
 
-test('再生する区間ごとに置き換え、遅れた文字起こしも組にする', () => {
+test('発話と読み上げは、それぞれ新しい文章が届いたときに置き換える', () => {
   let state = run(progress(2, '最初の読み上げ区間。'))
   assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant], ['', '最初の読み上げ区間。'])
   state = [progress(2, '次の読み上げ区間。'), userRecords(['質問', 2])].reduce(sessionReducer, state)
   assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant], ['質問', '次の読み上げ区間。'])
   state = sessionReducer(state, userRecords(['次の質問', 3]))
-  assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant], ['次の質問', ''])
+  assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant], ['次の質問', '次の読み上げ区間。'])
 })
 
 test('世代のない発話は、ほかに世代がなければそのまま出す', () => {
   assert.equal(bubbleOf(run(userRecords(['一つ目', 0]), userRecords(['二つ目', 0]))).user, '二つ目')
 })
 
-test('古い世代の読み上げは捨て、止めた世代より古い区間を消す', () => {
+test('古い世代の読み上げは捨て、表示済みの文章は次の読み上げまで残す', () => {
   const shown: string[] = []
   const speaking: boolean[] = []
   let state = initialSessionState()
@@ -47,7 +47,7 @@ test('古い世代の読み上げは捨て、止めた世代より古い区間�
   }
   step(progress(1, '旧応答'))
   step(message({ type: 'playback_stop', generation_id: 2 }))
-  assert.equal(state.speech, undefined)
+  assert.equal(state.speech?.text, '旧応答')
   step(progress(1, '遅れた旧応答'))
   step(progress(2, '新応答'))
   step(message({ type: 'playback_stop', generation_id: 1 }))
@@ -63,7 +63,7 @@ test('同じ世代の playback_stop でも読み上げ中の印を消す', () =>
   // サーバーは新しい世代を始めるとき、その世代の playback_stop を送る。ほかのメッセージで先に世代が進んでいても止める。
   const state = run(progress(1, '応答'), message({ type: 'speech_start', generation_id: 2 }), progress(1, undefined), message({ type: 'playback_stop', generation_id: 2 }))
   assert.equal(state.speaking, false)
-  assert.equal(state.speech, undefined)
+  assert.equal(state.speech?.text, '応答')
 })
 
 test('今の世代の発話が届いたら認識を完了にする', () => {
@@ -112,12 +112,50 @@ test('届いた記録を、吹き出しに出すユーザーの発話と、ホ�
   assert.deepEqual(others.map(r => r.id), ['2', '4'])
 })
 
-test('割り込みで新しい世代の playback_stop が届いたら、その世代の発話が届くまで吹き出しを隠す', () => {
-  // 世代は playback_stop でも進む。前の世代の発話を出し続けず、新しい世代の文字起こしか読み上げが届いたら出す。
+test('割り込みで世代が進んでも、次の文章が届くまで吹き出しを残す', () => {
   let state = run(userRecords(['前の質問', 1]), progress(1, '前の応答'))
   assert.equal(bubbleOf(state).visible, true)
   state = sessionReducer(state, message({ type: 'playback_stop', generation_id: 2 }))
-  assert.equal(bubbleOf(state).visible, false)
+  assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant, bubbleOf(state).visible], ['前の質問', '前の応答', true])
   state = sessionReducer(state, userRecords(['割り込んだ質問', 2]))
-  assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant], ['割り込んだ質問', ''])
+  assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant], ['割り込んだ質問', '前の応答'])
+  state = sessionReducer(state, progress(2, '新しい応答'))
+  assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant], ['割り込んだ質問', '新しい応答'])
+})
+
+test('判定前の世代で届く発話は、応答開始で世代が進んでも消さない', () => {
+  // PR #491 以降、初回の発話は世代0で記録され、応答すると決まってから世代1になる。
+  let state = run(message({ type: 'speech_start' }), message({ type: 'speech_end' }), userRecords(['今日の天気は？', 0]))
+  const advance = (event: SessionEvent) => {
+    state = sessionReducer(state, event)
+    assert.equal(bubbleOf(state).user, '今日の天気は？')
+    assert.equal(bubbleOf(state).visible, true)
+  }
+  advance(message({ type: 'playback_stop', generation_id: 1 }))
+  advance(progress(1, '晴れです。'))
+  advance(progress(1, undefined, true))
+  assert.equal(bubbleOf(state).assistant, '晴れです。')
+})
+
+test('相槌で一時停止しても表示を残し、次の質問の応答へ空欄を挟まず切り替える', () => {
+  let state = run(userRecords(['説明して', 0]), message({ type: 'playback_stop', generation_id: 1 }), progress(1, '説明の途中です。'))
+  const advance = (event: SessionEvent, user: string, assistant: string) => {
+    state = sessionReducer(state, event)
+    assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant, bubbleOf(state).visible], [user, assistant, true])
+  }
+  advance(message({ type: 'speech_start' }), '説明して', '説明の途中です。')
+  advance(message({ type: 'speech_end' }), '説明して', '説明の途中です。')
+  advance(userRecords(['うん', 1]), 'うん', '説明の途中です。')
+  advance(progress(1, '説明の続きです。'), 'うん', '説明の続きです。')
+  advance(userRecords(['もう少し詳しく', 1]), 'もう少し詳しく', '説明の続きです。')
+  advance(message({ type: 'playback_stop', generation_id: 2 }), 'もう少し詳しく', '説明の続きです。')
+  advance(progress(1, '遅れた古い音声'), 'もう少し詳しく', '説明の続きです。')
+  advance(progress(1, undefined, true), 'もう少し詳しく', '説明の続きです。')
+  advance(progress(2, '詳しい説明です。'), 'もう少し詳しく', '詳しい説明です。')
+  advance(userRecords(['遅れた初回の文字起こし', 0]), 'もう少し詳しく', '詳しい説明です。')
+})
+
+test('世代が進んだ後に届く判定前の文字起こしも表示する', () => {
+  const state = run(progress(2, '新しい応答'), userRecords(['直前の質問', 1]), userRecords(['遅れた古い質問', 0]))
+  assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant], ['直前の質問', '新しい応答'])
 })
