@@ -13,10 +13,10 @@ import (
 // グラフの起動前に、対象ステージごとに呼び出す。
 func AttachFilter(stage *graph.Stage, store *Store) {
 	stage.EnqueueHook = latestOnly()
-	stage.ReceiveFilter = func(_ context.Context, e types.Event) bool {
+	stage.ReceiveFilters = append(stage.ReceiveFilters, func(_ context.Context, e types.Event) bool {
 		id, ok := outputGeneration(e)
 		return !ok || store.IsCurrent(id)
-	}
+	})
 }
 
 // latestOnly はキューごとの最新世代を保持する。呼び出しはキューのロック内で直列化される。

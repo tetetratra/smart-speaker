@@ -25,13 +25,13 @@ func TestAttachPassesOnlyCurrentGeneration(t *testing.T) {
 	current := types.EventTimelineItem{TimelineItem: types.TimelineItem{GenerationID: 2}}
 	stale := types.EventTimelineItem{TimelineItem: types.TimelineItem{GenerationID: 1}}
 	noGeneration := types.EventRealtimeStatus{RealtimeStatus: types.RealtimeStatus{Status: "connecting"}}
-	if !st.ReceiveFilter(ctx, current) {
+	if !st.ReceiveFilters[0](ctx, current) {
 		t.Fatal("現在の世代の event が捨てられました")
 	}
-	if st.ReceiveFilter(ctx, stale) {
+	if st.ReceiveFilters[0](ctx, stale) {
 		t.Fatal("古い世代の event が通りました")
 	}
-	if !st.ReceiveFilter(ctx, noGeneration) {
+	if !st.ReceiveFilters[0](ctx, noGeneration) {
 		t.Fatal("世代を持たない event が捨てられました")
 	}
 }
