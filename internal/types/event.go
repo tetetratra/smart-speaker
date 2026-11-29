@@ -42,24 +42,19 @@ type EventAgentTimelineEnd struct{ AgentTimelineEnd }
 type EventAudioFrame struct{ AudioFrame }
 type EventAudioSent struct{ AudioFrame }
 
-type EventLocalWakeUtterance struct{ LocalWakeUtterance }
-type EventWakeTranscription struct{ WakeTranscription }
-
-func (EventSpeechStart) isEvent()        {}
-func (EventSpeechEnd) isEvent()          {}
-func (EventRealtimeStatus) isEvent()     {}
-func (EventRTCSignal) isEvent()          {}
-func (EventRTCPeerAudioFrame) isEvent()  {}
-func (EventRTCPeerOutputSink) isEvent()  {}
-func (EventResponseText) isEvent()       {}
-func (EventGenerationChanged) isEvent()  {}
-func (EventTimelineItem) isEvent()       {}
-func (EventPlayableSpeech) isEvent()     {}
-func (EventAgentTimelineEnd) isEvent()   {}
-func (EventAudioFrame) isEvent()         {}
-func (EventAudioSent) isEvent()          {}
-func (EventLocalWakeUtterance) isEvent() {}
-func (EventWakeTranscription) isEvent()  {}
+func (EventSpeechStart) isEvent()       {}
+func (EventSpeechEnd) isEvent()         {}
+func (EventRealtimeStatus) isEvent()    {}
+func (EventRTCSignal) isEvent()         {}
+func (EventRTCPeerAudioFrame) isEvent() {}
+func (EventRTCPeerOutputSink) isEvent() {}
+func (EventResponseText) isEvent()      {}
+func (EventGenerationChanged) isEvent() {}
+func (EventTimelineItem) isEvent()      {}
+func (EventPlayableSpeech) isEvent()    {}
+func (EventAgentTimelineEnd) isEvent()  {}
+func (EventAudioFrame) isEvent()        {}
+func (EventAudioSent) isEvent()         {}
 
 type RTCPeerAudioFrame struct {
 	PeerID     string

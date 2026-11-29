@@ -2,7 +2,7 @@ import React from 'react'
 import type { WakeModeState } from './useWakeMode'
 import './WakeModeToggle.css'
 
-// 呼びかけを必須にするかを切り替えるトグル。切り替えは WebSocket で送り、結果が届くまで押せなくする。
+// まどろみモードを有効にするかを切り替えるトグル。切り替えは WebSocket で送り、結果が届くまで押せなくする。
 export function WakeModeToggle({ state }: { state: WakeModeState }) {
   const { mode, error, pending, save } = state
   return (
@@ -10,7 +10,7 @@ export function WakeModeToggle({ state }: { state: WakeModeState }) {
       <button
         type="button"
         role="switch"
-        aria-label="ウェイクアップワード必須"
+        aria-label="まどろみモード"
         aria-checked={mode?.required ?? false}
         aria-busy={pending}
         className="live-control-btn"
@@ -18,7 +18,7 @@ export function WakeModeToggle({ state }: { state: WakeModeState }) {
         onClick={() => { if (mode) save(!mode.required) }}
       >
         <span className={`live-toggle-switch ${mode?.required ? 'on' : ''}`} aria-hidden="true" />
-        呼びかけ
+        まどろみ
       </button>
       {error && <span role="alert">{error}</span>}
     </div>

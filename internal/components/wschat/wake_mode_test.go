@@ -109,10 +109,4 @@ func TestWakeModeSyncAndExpiry(t *testing.T) {
 	if got := read(first); got.Type != "wake_mode_result" || got.Error == "" || !got.Required {
 		t.Fatalf("不正な操作の応答が違います: %+v", got)
 	}
-	// 音声判定で会話が始まる場合も同じ通知経路を通る。
-	snapshot := store.Snapshot(time.Now())
-	store.Evaluate("起きて", 1, snapshot.Revision, false, time.Now())
-	if got := read(second); !got.Awake {
-		t.Fatalf("音声判定が通知されていません: %+v", got)
-	}
 }

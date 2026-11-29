@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// RegisterHTTP は、画面から呼びかけの状態を読み書きする API を mux に登録する。
+// RegisterHTTP は、画面からまどろみの状態を読み書きする API を mux に登録する。
 func RegisterHTTP(mux *http.ServeMux, store *Store) {
 	mux.HandleFunc("/api/wake-mode", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -28,7 +28,7 @@ func RegisterHTTP(mux *http.ServeMux, store *Store) {
 		var req struct {
 			Required *bool `json:"required"`
 		}
-		// 判定の言葉やしきい値はデプロイ時の環境変数で決めるため、ここでは必須モードだけを受け付ける。
+		// まどろみモードのオン・オフだけを受け付ける。
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&req); err != nil || req.Required == nil {
@@ -46,8 +46,7 @@ func RegisterHTTP(mux *http.ServeMux, store *Store) {
 		}
 		writeJSON(w, 200, mode)
 	})
-	// 呼びかけの発話の代わりに、会話中（呼びかけなしで話せる状態）にする。
-	// 呼びかけの音声認識が外れやすいため、スマホのショートカットなどから確実に話し始められるようにする。
+	// 画面のタップやスマホのショートカットから半覚醒にする。
 	mux.HandleFunc("/api/wake-mode/wake", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodPost {

@@ -31,7 +31,7 @@ func TestWakeModeAPIControlsPersistentSettings(t *testing.T) {
 		t.Fatal(rec.Code, rec.Body)
 	}
 	restored, err := NewStore(path, DefaultSettings())
-	if err != nil || !restored.Snapshot(time.Now()).Required || restored.Snapshot(time.Now()).Words[0] != DefaultWords[0] {
+	if err != nil || !restored.Snapshot(time.Now()).Required {
 		t.Fatal(err, restored)
 	}
 	if rec := request("DELETE", ""); rec.Code != 405 {
@@ -52,7 +52,7 @@ func TestWakeModeAPIWakesWithoutWakeWord(t *testing.T) {
 		t.Fatal(rec.Code, rec.Body)
 	}
 	if store.Snapshot(time.Now()).Gated() {
-		t.Fatal("呼びかけなしで話せる状態になっていません")
+		t.Fatal("半覚醒になっていません")
 	}
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/wake-mode/wake", nil))

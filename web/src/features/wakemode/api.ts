@@ -1,11 +1,11 @@
 import { requestJSON } from '../../shared/backend'
 
-// requireWake は、呼びかけの言葉を聞くまで会話を始めないようにする。
+// requireWake は、まどろみモードを有効にする。
 export async function requireWake(): Promise<void> {
-  await requestJSON('/api/wake-mode', '呼びかけを必須にできませんでした', { method: 'PUT', body: { required: true } })
+  await requestJSON('/api/wake-mode', 'まどろみモードにできませんでした', { method: 'PUT', body: { required: true } })
 }
 
-// wake は、呼びかけなしで話せる会話中の状態にする。
+// wake は、通常どおり会話できる半覚醒状態にする。
 export async function wake(): Promise<void> {
-  await requestJSON('/api/wake-mode/wake', '呼びかけ中にできませんでした', { method: 'POST' })
+  await requestJSON('/api/wake-mode/wake', '半覚醒にできませんでした', { method: 'POST' })
 }

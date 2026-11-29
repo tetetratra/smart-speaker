@@ -10,7 +10,7 @@ import (
 	"nhooyr.io/websocket"
 )
 
-// RegisterWakeModeは音声接続とは独立して、呼びかけ状態の同期と設定変更を扱う。
+// RegisterWakeModeは音声接続とは独立して、まどろみ状態の同期と設定変更を扱う。
 func RegisterWakeMode(mux *http.ServeMux, store *wakemode.Store) {
 	mux.HandleFunc("/ws/wake-mode", func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
@@ -42,7 +42,7 @@ func RegisterWakeMode(mux *http.ServeMux, store *wakemode.Store) {
 				if err := json.Unmarshal(data, &request); err != nil || request.Type != "set_wake_mode" || request.Required == nil {
 					message = "set_wake_modeのrequiredにtrueまたはfalseを指定してください"
 				} else if _, err := store.SetRequired(*request.Required, time.Now()); err != nil {
-					message = "呼びかけ設定を保存できませんでした"
+					message = "まどろみ設定を保存できませんでした"
 				}
 				select {
 				case results <- message:

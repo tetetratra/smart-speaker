@@ -42,7 +42,7 @@ docker compose up --build
 ```
 
 `http://localhost:5173` を開きます（マイクの許可が必要です）。
-`docker compose up` は `docker-compose.override.yml` も自動で読むため、サーバーは `go run` で、画面は Vite の開発サーバーで動きます。VOICEVOX とローカル STT も一緒に起動します。
+`docker compose up` は `docker-compose.override.yml` も自動で読むため、サーバーは `go run` で、画面は Vite の開発サーバーで動きます。VOICEVOX も一緒に起動します。
 
 スマートフォンなど別の端末から開く場合は、`config.yaml` の `rtc.ice_advertise_ips` に開発 PC の LAN IP を書きます。
 
@@ -53,7 +53,6 @@ npm ci
 npm test
 npm run build
 go test -race ./...
-python3 -m unittest discover -s services/local-stt
 ```
 
 ## 外部 API を使わないローカル確認

@@ -68,8 +68,17 @@
   flex: 1;
   transition: background-color 0.3s;
 }
-/* 電源（接続）がオフの間と、呼びかけ待ちの間は、話しかけても反応しないことが分かるよう暗くする。 */
-.live-volume-control.live-character-dim {
+/* 背景色だけで電源と会話の受け付け状態を見分けられるよう、4状態に分ける。 */
+.live-volume-control.live-character-normal {
+  background: var(--live-panel-soft);
+}
+.live-volume-control.live-character-off {
+  background: var(--live-character-off);
+}
+.live-volume-control.live-character-awake {
+  background: var(--live-character-awake);
+}
+.live-volume-control.live-character-dozing {
   background: var(--live-character-dim);
 }
 .live-controls-panel {

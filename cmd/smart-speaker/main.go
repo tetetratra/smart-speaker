@@ -25,7 +25,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/rtcpeer"
 	"github.com/tetetratra/smart-speaker/internal/components/speechsegment"
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
-	"github.com/tetetratra/smart-speaker/internal/components/wakegate"
 	"github.com/tetetratra/smart-speaker/internal/features/automations"
 	"github.com/tetetratra/smart-speaker/internal/features/automations/script"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
@@ -90,7 +89,7 @@ func main() {
 	// 予約ジョブはグラフのコンポーネントで、実行結果は gateway を通さず記録係へ送る。
 	// Runner はコンポーネントより先に作るので、コンポーネントだけ先に作って送り口を渡す。
 	services.AutomationStage = automation.New(services.Automations)
-	services.WakeMode, err = wakemode.NewStore(cfg.WakeModeStorePath, cfg.WakeSettings)
+	services.WakeMode, err = wakemode.NewStore(cfg.WakeModeStorePath, wakemode.DefaultSettings())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -140,11 +139,11 @@ func closeStages(stages ...*graph.Stage) {
 }
 
 type appStages struct {
-	chat, rtcpeer, transcription, response, recorder, flow, decision, brain, segment, tts, frame, pace, wakegate, output, gateway, automation *graph.Stage
+	chat, rtcpeer, transcription, response, recorder, flow, decision, brain, segment, tts, frame, pace, output, gateway, automation *graph.Stage
 }
 
 func (s appStages) all() []*graph.Stage {
-	return []*graph.Stage{s.chat, s.rtcpeer, s.transcription, s.response, s.recorder, s.flow, s.decision, s.brain, s.segment, s.tts, s.frame, s.pace, s.wakegate, s.output, s.gateway, s.automation}
+	return []*graph.Stage{s.chat, s.rtcpeer, s.transcription, s.response, s.recorder, s.flow, s.decision, s.brain, s.segment, s.tts, s.frame, s.pace, s.output, s.gateway, s.automation}
 }
 
 func ttsConfig(cfg app.Config) tts.Config {
@@ -254,7 +253,6 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 			generationfilter.Attach(stage, generationStore)
 		}
 	}
-	stages.wakegate = wakegate.NewStage(wakegate.Config{Store: services.WakeMode, STT: &wakegate.HTTPClient{Endpoint: cfg.LocalSTTEndpoint}, EnergyThreshold: cfg.WakeEnergyThreshold})
 	stages.rtcpeer, err = rtcpeer.NewStage(rtcpeer.Config{IceAdvertiseIPs: cfg.RTCIceAdvertiseIPs})
 	if err != nil {
 		closeStages(stages.all()...)
@@ -306,10 +304,7 @@ func wireGraph(g *graph.Graph, s appStages) {
 	segment, ttsNode, frame, pace := add(s.segment), add(s.tts), add(s.frame), add(s.pace)
 	connect(g, chat, peer, types.EventRTCSignal{})
 	connect(g, peer, chat, types.EventRTCSignal{})
-	wake := add(s.wakegate)
-	connect(g, peer, wake, types.EventRTCPeerAudioFrame{}, types.EventRTCPeerOutputSink{})
-	connect(g, wake, transcription, types.EventRTCPeerAudioFrame{}, types.EventRTCPeerOutputSink{}, types.EventLocalWakeUtterance{})
-	connect(g, wake, chat, types.EventWakeTranscription{})
+	connect(g, peer, transcription, types.EventRTCPeerAudioFrame{}, types.EventRTCPeerOutputSink{})
 	connect(g, response, segment, types.EventResponseText{})
 	connect(g, segment, ttsNode, types.EventTimelineItem{}, types.EventAgentTimelineEnd{})
 	connect(g, ttsNode, frame, types.EventPlayableSpeech{}, types.EventAgentTimelineEnd{})

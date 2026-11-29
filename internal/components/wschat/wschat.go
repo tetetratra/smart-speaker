@@ -178,24 +178,6 @@ func messageForEvent(evt types.Event) (map[string]any, string, bool) {
 			"source":      speech.Source,
 			"captured_at": speech.CapturedAt.Format(time.RFC3339Nano),
 		}
-	case types.EventWakeTranscription:
-		tr := ev.WakeTranscription
-		// 呼びかけの見逃しを調べるための情報。画面ではログ管理画面にだけ並ぶ。
-		msg = map[string]any{
-			"type":       "wake_transcription",
-			"peer_id":    tr.PeerID,
-			"text":       tr.Text,
-			"outcome":    tr.Outcome,
-			"confidence": tr.Confidence,
-			"similarity": tr.Similarity,
-			"matched":    tr.Matched,
-			"accepted":   tr.Accepted,
-			"wake_only":  tr.WakeOnly,
-			"awake":      tr.Awake,
-		}
-		if tr.Error != "" {
-			msg["error"] = tr.Error
-		}
 	case types.EventConversationRecordAdded:
 		record := ev.ConversationRecord
 		msg = map[string]any{"type": "conversation_records", "records": []map[string]any{recordMessage(record)}}

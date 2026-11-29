@@ -9,39 +9,20 @@ import (
 	"time"
 )
 
-func TestRequiredModeIgnoresExternalVADAndUsesLocalText(t *testing.T) {
-	s, _ := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
-	m, _ := s.SetRequired(true, time.Now())
-	r := newRig(t, func(c *Config) { c.WakeMode = s })
+func TestDozingIgnoresSpeechWithoutRecording(t *testing.T) {
+	store, _ := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+	store.SetRequired(true, time.Now())
+	r := newRig(t, func(c *Config) { c.WakeMode = store })
 	for _, kind := range []string{"input_audio_buffer.speech_started", "input_audio_buffer.speech_stopped", "input_audio_buffer.committed"} {
 		r.send(map[string]any{"type": kind, "item_id": "meeting"})
 	}
 	r.wait("conversation.item.delete")
-	if len(r.records()) != 0 {
-		t.Fatal("呼びかけなしの音声を記録しました")
-	}
-	before := r.gen.Current()
-	r.node.Upstream <- types.EventLocalWakeUtterance{LocalWakeUtterance: types.LocalWakeUtterance{PeerID: "test", Text: "起きて、今日の予定は", Revision: m.Revision, Confidence: 0.9}}
-	item := r.wait("conversation.item.create")["item"].(map[string]any)
-	content := item["content"].([]any)[0].(map[string]any)
-	if content["type"] != "input_text" || content["text"] != "起きて、今日の予定は" {
-		t.Fatal(item)
-	}
-	// 応答は会話の流れの判定を待ってから始める。
-	select {
-	case cmd := <-r.commands:
-		t.Fatal("判定の前に応答を始めました", cmd)
-	case <-time.After(30 * time.Millisecond):
-	}
-	r.respond(before, "")
-	r.wait("response.create")
-	records := r.records()
-	if len(records) != 1 || records[0].Source != "realtime" || records[0].Role != types.RoleUser {
-		t.Fatal(records)
+	if len(r.records()) != 0 || !store.Snapshot(time.Now()).Gated() {
+		t.Fatal("まどろみ中の音声に反応しました")
 	}
 }
 
-// 頭脳AIのツールで呼びかけ必須モードが解除されたら、接続を作り直して、呼びかけのない発話にも応答できるようにする。
+// 頭脳AIのツールでまどろみモードが解除されたら、接続を作り直して、通常の発話にも応答できるようにする。
 func TestRequiredModeChangedOutsideIsAppliedToSession(t *testing.T) {
 	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
 	if err != nil {
@@ -65,21 +46,19 @@ func TestRequiredModeChangedOutsideIsAppliedToSession(t *testing.T) {
 		t.Fatal("モード解除が反映されませんでした")
 	}
 	r.send(map[string]any{"type": "session.updated"})
-	// 解除後は呼びかけのない通常の発話で応答を開始できる。
+	// 解除後は通常の発話で応答を開始できる。
 	r.utterance("ordinary")
 	r.wait("response.create")
 }
 
-// 呼びかけ後の会話中は、接続を作り直さずに音声とクラウドの発話検出を使い、終了時に未確定の音声を捨てる。
+// 半覚醒中は、接続を作り直さずに音声とクラウドの発話検出を使い、終了時に未確定の音声を捨てる。
 func TestConversationAfterWakeUsesAudioUntilItEnds(t *testing.T) {
 	s, _ := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
-	m, _ := s.SetRequired(true, time.Now())
+	s.SetRequired(true, time.Now())
 	r := newRig(t, func(c *Config) { c.WakeMode = s })
 	frame := types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PeerID: "test", PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}}
 	r.node.Upstream <- frame
-	if d := s.Evaluate("起きて", 0.9, m.Revision, false, time.Now()); !d.Accepted {
-		t.Fatal(d)
-	}
+	s.Wake(time.Now())
 	r.node.Upstream <- frame
 	r.wait("input_audio_buffer.append")
 	before := s.Snapshot(time.Now()).AwakeUntil
@@ -111,38 +90,55 @@ func TestConversationAfterWakeUsesAudioUntilItEnds(t *testing.T) {
 	}
 }
 
-func TestLocalWakeInvalidatesOldAudioBeforeCancellationCompletes(t *testing.T) {
-	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+// 期限切れ後はクラウドに音声を送らず、残った音声も捨てる。
+func TestAwakeExpiryStopsAudio(t *testing.T) {
+	settings := wakemode.DefaultSettings()
+	settings.ConversationTimeout = 500 * time.Millisecond
+	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), settings)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mode, err := store.SetRequired(true, time.Now())
-	if err != nil {
-		t.Fatal(err)
+	store.SetRequired(true, time.Now())
+	r := newRig(t, func(c *Config) { c.WakeMode = store })
+	deadline := *store.Wake(time.Now()).AwakeUntil
+	frame := types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PeerID: "test", PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}}
+	r.node.Upstream <- frame
+	r.wait("input_audio_buffer.append")
+	time.Sleep(time.Until(deadline) + 10*time.Millisecond)
+	r.node.Upstream <- frame
+	r.wait("input_audio_buffer.clear")
+	r.send(map[string]any{"type": "input_audio_buffer.committed", "item_id": "expired"})
+	r.wait("conversation.item.delete")
+	if len(r.records()) != 0 {
+		t.Fatal("まどろみ中に発話を記録しました")
 	}
-	s := newTestStage(t)
-	s.cfg.WakeMode = store
-	s.peers = map[string]bool{"test": true}
-	old := s.cfg.Generation.Current()
-	s.active = "old-response"
-	s.pendingOutput = map[string]bool{"old-item": true}
-	s.items = map[string]*assistantItem{"old-item": {generation: old}}
-	s.localWake(context.Background(), types.LocalWakeUtterance{PeerID: "test", Revision: mode.Revision, Text: "スピーカー、止めて"})
-	popCommand(t, s, "response.cancel")
-	if s.cfg.Generation.Current() <= old || s.hasPendingOutput() {
-		t.Fatal("キャンセル完了前に旧音声が失効しませんでした")
-	}
-	// 発話はユーザーの記録として出し、会話の流れが振り分けを頼めるようにする（応答はまだ始めない）。
-	var record *types.ConversationInput
-	for len(s.transcription.Downstream) > 0 {
-		if e, ok := (<-s.transcription.Downstream).(types.EventConversationInput); ok {
-			record = &e.ConversationInput
-		}
-	}
-	if record == nil || !record.ModelAlreadyKnows || record.ModelShouldRespond || record.UserAlreadyKnows || record.Record.Role != types.RoleUser {
-		t.Fatal("ユーザーの記録がありません", record)
-	}
-	if record.Record.GenerationID != s.cfg.Generation.Current() {
-		t.Fatal(record)
+}
+
+// 長い発話や応答の途中で、まどろみに戻らない。
+func TestOngoingConversationExtendsAwake(t *testing.T) {
+	for _, activity := range []string{"speech", "response", "playback"} {
+		t.Run(activity, func(t *testing.T) {
+			store, _ := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+			now := time.Now()
+			store.SetRequired(true, now)
+			store.Wake(now)
+			s := newTestStage(t)
+			s.cfg.WakeMode = store
+			s.wakeModeRequired = true
+			switch activity {
+			case "speech":
+				s.speaking = true
+			case "response":
+				s.active = "response"
+			case "playback":
+				s.pendingOutput = map[string]bool{"item": true}
+				s.items = map[string]*assistantItem{"item": {generation: s.cfg.Generation.Current()}}
+			}
+			s.tick(context.Background(), now.Add(59*time.Second))
+			until := store.Snapshot(now.Add(60 * time.Second)).AwakeUntil
+			if until == nil || !until.Equal(now.Add(119*time.Second)) {
+				t.Fatal("会話中に半覚醒が延長されません", until)
+			}
+		})
 	}
 }

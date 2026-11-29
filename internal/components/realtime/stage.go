@@ -53,7 +53,6 @@ type assistantItem struct {
 // 2つのコンポーネントが、この接続と状態を共有する。状態を書き換えるのは1本のイベントループだけなので、ロックは要らない。
 type stage struct {
 	wakeModeRequired, wakeGated bool
-	pendingWake                 []types.LocalWakeUtterance
 	// pendingRequests は、まだ送っていない応答依頼。生成中の応答があると次の response.create を送れないので、届いた順にためて1件ずつ送る。
 	pendingRequests     []types.ResponseRequest
 	awaitingInputCommit string
@@ -263,7 +262,6 @@ func (s *stage) disconnect(ctx context.Context, err error) {
 	s.awaitingInputCommit = ""
 	s.pendingRequests = nil
 	s.pendingAudio = nil
-	s.pendingWake = nil
 	s.repairs = nil
 	s.pendingOutput = nil
 	s.items = nil
@@ -320,12 +318,13 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		s.transport.send(map[string]any{"type": "input_audio_buffer.append", "audio": base64.StdEncoding.EncodeToString(pcm)})
 	case types.EventAudioSent:
 		s.sent(ctx, e.AudioFrame)
-	case types.EventLocalWakeUtterance:
-		s.refreshWakeMode(ctx)
-		s.localWake(ctx, e.LocalWakeUtterance)
 	}
 }
 func (s *stage) tick(ctx context.Context, now time.Time) {
+	// 発話中や応答の準備・再生中は、会話が続いているので半覚醒を延長する。
+	if s.cfg.WakeMode != nil && (s.speaking || s.active != "" || len(s.pendingRequests) > 0 || s.hasPendingOutput()) {
+		s.cfg.WakeMode.Touch(now)
+	}
 	if s.refreshWakeMode(ctx) {
 		return
 	}

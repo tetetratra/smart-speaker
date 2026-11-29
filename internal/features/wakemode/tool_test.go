@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// 話しかけて必須モードは切り替えられるが、呼びかけの言葉やしきい値は変えられない。
+// 会話からまどろみモードを切り替えられ、廃止した判定設定は受け付けない。
 func TestSetWakeModeOnlySwitchesRequired(t *testing.T) {
 	store, err := NewStore(filepath.Join(t.TempDir(), "mode.json"), DefaultSettings())
 	if err != nil {
@@ -30,8 +30,5 @@ func TestSetWakeModeOnlySwitchesRequired(t *testing.T) {
 		if err := run(raw); err == nil {
 			t.Fatal("不正な引数を受理しました", raw)
 		}
-	}
-	if mode := store.Snapshot(time.Now()); len(mode.Words) != len(DefaultWords) || mode.MinSimilarity != 0.65 {
-		t.Fatal("呼びかけの設定が変わりました", mode)
 	}
 }
