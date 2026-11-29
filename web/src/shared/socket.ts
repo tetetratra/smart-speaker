@@ -5,7 +5,7 @@ export type SocketHandlers = {
   // 接続を試み始めた。最初の接続と、自動でつなぎ直すたびに呼ぶ。
   onConnecting?: () => void
   onOpen?: () => void
-  // 受け取ったメッセージ。JSON として読めないものは raw_message、バイナリは binary_message の形で渡す（ログに出すため）。
+  // 受け取った JSON のメッセージ。JSON として読めないものとバイナリは捨てる。
   onMessage: (message: any) => void
   // 接続が閉じた。close() で閉じたときは呼ばない。
   onClose?: () => void
@@ -39,15 +39,17 @@ export function createSocket(url: string, handlers: SocketHandlers): Socket {
     current.onmessage = (event) => {
       if (closed) return
       if (typeof event.data !== 'string') {
-        handlers.onMessage({ type: 'binary_message', data: event.data })
+        console.warn('ws binary message ignored')
         return
       }
+      let message: unknown
       try {
-        handlers.onMessage(JSON.parse(event.data))
+        message = JSON.parse(event.data)
       } catch (err) {
         console.warn('ws parse error:', err instanceof Error ? err.message : err)
-        handlers.onMessage({ type: 'raw_message', data: event.data })
+        return
       }
+      handlers.onMessage(message)
     }
     current.onclose = () => {
       if (closed || socket !== current) return

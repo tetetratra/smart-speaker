@@ -61,7 +61,7 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 		return nil, fmt.Errorf("conversationflow: 世代のStoreが必要")
 	}
 	s := &stage{cfg: cfg, candidates: map[string]*candidates{}}
-	s.node = &graph.Stage{Name: "conversationflow", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s.node, nil
 }
 

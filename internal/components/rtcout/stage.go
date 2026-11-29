@@ -19,7 +19,7 @@ type Config struct{}
 // 待機音声を内部に蓄積せず、受け取り直後の世代フィルターを有効にする。
 func NewStage(cfg Config) (*graph.Stage, error) {
 	s := &stage{sinks: map[string]*peerSink{}}
-	s.node = &graph.Stage{Name: "rtcout", Upstream: make(chan types.Event), Downstream: make(chan types.Event)}
+	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event)}
 	s.node.Run = s.run
 	s.node.CloseFn = func() error { close(s.node.Upstream); return nil }
 	return s.node, nil

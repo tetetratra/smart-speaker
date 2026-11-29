@@ -26,8 +26,9 @@ func Is[T Event](e Event) bool {
 	return ok
 }
 
-type EventSpeechStart struct{ SpeechEvent }
-type EventSpeechEnd struct{ SpeechEvent }
+// EventSpeechStart・EventSpeechEnd は、Realtime の音声区間検出が話し始め・話し終わりを検出したことを表す。
+type EventSpeechStart struct{}
+type EventSpeechEnd struct{}
 type EventRealtimeStatus struct{ RealtimeStatus }
 type EventRTCSignal struct{ RTCSignal }
 type EventRTCPeerAudioFrame struct{ RTCPeerAudioFrame }

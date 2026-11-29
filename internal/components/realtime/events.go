@@ -92,10 +92,10 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		change.ItemID = e.ItemID
 		s.userGenerations[e.ItemID] = change.GenerationID
 		s.emit(ctx, types.EventGenerationChanged{GenerationChanged: change})
-		s.emit(ctx, types.EventSpeechStart{SpeechEvent: types.SpeechEvent{Source: "realtime-vad", CapturedAt: time.Now()}})
+		s.emit(ctx, types.EventSpeechStart{})
 	case "input_audio_buffer.speech_stopped":
 		s.speaking = false
-		s.emit(ctx, types.EventSpeechEnd{SpeechEvent: types.SpeechEvent{Source: "realtime-vad", CapturedAt: time.Now()}})
+		s.emit(ctx, types.EventSpeechEnd{})
 	case "input_audio_buffer.committed":
 		if s.awaitingInputCommit == e.ItemID {
 			s.awaitingInputCommit = ""

@@ -5,6 +5,7 @@ package conversationrecorder
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
@@ -27,7 +28,7 @@ type stage struct {
 
 func NewStage(cfg Config) *graph.Stage {
 	s := &stage{cfg: cfg, history: cfg.History, seen: map[string]bool{}}
-	s.node = &graph.Stage{Name: "conversationrecorder", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s.node
 }
 
@@ -78,6 +79,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 // 保存に失敗しても会話は続けられるので、記録はメモリ上に残してログだけ出す。
 // UserAlreadyKnows が立っていない記録は、保存したあとで画面へ送る。どこに出すか（チャット欄・ホワイトボード）は画面が決める。
 func (s *stage) save(ctx context.Context, input types.ConversationInput) {
+	log.Printf("会話の記録: %s", recordSummary(input.Record))
 	if err := s.history.Append(input.Record); err != nil {
 		log.Printf("会話の記録: 会話履歴の保存: %v", err)
 	}
@@ -85,3 +87,15 @@ func (s *stage) save(ctx context.Context, input types.ConversationInput) {
 		s.emit(ctx, types.EventConversationRecordAdded{ConversationRecord: input.Record})
 	}
 }
+
+// recordSummary は、会話の流れを後から追えるよう、ログに出す記録の要約を返す。ツールの結果などは長いので、本文は先頭だけ出す。
+func recordSummary(record types.ConversationRecord) string {
+	text := []rune(record.Text)
+	head := string(text)
+	if len(text) > summaryChars {
+		head = string(text[:summaryChars]) + "…"
+	}
+	return fmt.Sprintf("role=%s source=%s generation=%d text=%q chars=%d", record.Role, record.Source, record.GenerationID, head, len(text))
+}
+
+const summaryChars = 40

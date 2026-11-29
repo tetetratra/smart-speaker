@@ -11,7 +11,7 @@ import (
 
 // NewStage は24kHz・モノラルPCM16を20ms単位へ変換する。待機と世代判定は接続側に任せる。
 func NewStage() *graph.Stage {
-	st := &graph.Stage{Name: "audioframe", Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
+	st := &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
 	st.Run = func(ctx context.Context) {
 		defer close(st.Downstream)
 		emit := func(p types.AudioFrame) bool {

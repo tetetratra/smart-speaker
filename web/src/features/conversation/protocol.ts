@@ -10,7 +10,6 @@ export type ConversationRecord = {
   // 世代のない記録は 0 で届く。
   generation_id?: number
   title?: string
-  external?: boolean
   call_id?: string
   arguments?: string
   output?: string

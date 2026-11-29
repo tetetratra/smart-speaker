@@ -22,7 +22,7 @@ type Gateway struct {
 
 func New() *Gateway {
 	g := &Gateway{queue: eventqueue.New[types.Event](nil)}
-	g.node = &graph.Stage{Name: "gateway", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: g.run, CloseFn: func() error { return nil }}
+	g.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: g.run, CloseFn: func() error { return nil }}
 	return g
 }
 
