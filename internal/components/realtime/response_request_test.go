@@ -180,6 +180,11 @@ func TestCommittedAudioIsTranscribedOutOfBand(t *testing.T) {
 	if _, ok := request["input"]; request["conversation"] != "none" || ok {
 		t.Fatal(request)
 	}
+	// 発話の確定を、記録と同じ ID で会話の流れへ知らせる（候補を作らせるかは会話の流れが決める）。
+	committed := (<-s.transcription.Downstream).(types.EventUtteranceCommitted)
+	if committed.UtteranceID != s.recordID("user1") || committed.GenerationID != gen {
+		t.Fatal(committed)
+	}
 	metadata := map[string]any{transcriptMetadataKey: "user1"}
 	serverEventForTest(s, map[string]any{"type": "response.created", "response": map[string]any{"id": "t1", "metadata": metadata}})
 	if s.active != "" {

@@ -305,7 +305,10 @@ func wireGraph(g *graph.Graph, s appStages) {
 	connect(g, decisionNode, clock, types.EventConversationActive{})
 	connect(g, transcription, clock, types.EventConversationActive{})
 	connect(g, flow, brainNode, types.EventBrainRequest{})
-	connect(g, flow, response, types.EventResponseRequest{}, types.EventConversationInput{})
+	connect(g, flow, response, types.EventResponseRequest{}, types.EventConversationInput{}, types.EventResponseCandidates{})
+	// 発話が確定したら、判定を待たずに応答の候補を作らせ、できあがった候補を会話の流れが受け取る。
+	connect(g, transcription, flow, types.EventUtteranceCommitted{})
+	connect(g, response, flow, types.EventResponseCandidate{})
 	gw := add(s.gateway)
 	connect(g, gw, recorder, types.EventConversationInput{})
 	automation := add(s.automation)

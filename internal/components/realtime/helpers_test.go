@@ -27,6 +27,7 @@ func newTestStage(t *testing.T) *stage {
 		started:   time.Now(),
 		responses: map[string]*response{}, userGenerations: map[string]types.GenerationID{},
 		items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}, repairs: map[string]bool{}, commentary: map[string]bool{},
+		candidatesInFlight: map[string]types.ResponseCandidateResult{}, previous: map[string]string{},
 	}
 }
 

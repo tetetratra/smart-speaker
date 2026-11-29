@@ -249,11 +249,11 @@ func TestRealtimeConversationLocal(t *testing.T) {
 	}
 	t.Logf("割り込み→世代更新・再生停止→履歴補正→世代%vの音声送信を確認", firstGeneration+1)
 
-	// 頭脳AIに任せる依頼は、一次応答のあと、頭脳AIがツールを呼んで用意した内容を伝える。
+	// 頭脳AIに任せる依頼は、先に作っておいた一次応答の候補を話してから、頭脳AIがツールを呼んで用意した内容を伝える。
 	if err = backend.Say("ホワイトボード: 買い物メモ"); err != nil {
 		t.Fatal(err)
 	}
-	var whiteboard, answered bool
+	var firstSpoken, whiteboard, answered bool
 	for !whiteboard || !answered {
 		m := read()
 		switch m["type"] {
@@ -264,10 +264,16 @@ func TestRealtimeConversationLocal(t *testing.T) {
 				}
 			}
 		case "playback_progress":
+			if strings.Contains(fmt.Sprint(m["text"]), "ちょっと見てみるね") {
+				firstSpoken = true
+			}
 			if strings.Contains(fmt.Sprint(m["text"]), "ホワイトボードに書いたよ") {
+				if !firstSpoken {
+					t.Fatal("一次応答の候補より先に答えを読み上げた")
+				}
 				answered = true
 			}
 		}
 	}
-	t.Log("振り分け→頭脳AIのツール呼び出し（set_whiteboard）→話す内容の読み上げを確認")
+	t.Log("発話の確定→候補の作成→振り分け→一次応答の候補の読み上げ→頭脳AIのツール呼び出し（set_whiteboard）→話す内容の読み上げを確認")
 }
