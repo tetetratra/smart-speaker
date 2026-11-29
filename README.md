@@ -170,7 +170,7 @@ flowchart LR
     scheduler -->|"ジョブのスクリプトを実行"| runner
     runner -->|"remind・ツールの呼び出しと結果・スクリプトの失敗"| scheduler
     scheduler -->|"EventConversationInput{ModelShouldRespond: true}<br/>remind<br/>EventConversationInput{}<br/>スクリプトから呼んだツールの記録・スクリプトの失敗"| recorder
-    toolset -->|"Deliver<br/>Claude Codeの通知・後から届く検索結果"| gateway
+    toolset -->|"Deliver<br/>Claude Codeの通知"| gateway
     locationAPI -->|"Deliver<br/>居場所の変化"| gateway
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
     hub2Watcher -->|"Deliver<br/>温度・湿度・明るさの段階の変化"| gateway
@@ -195,7 +195,6 @@ flowchart LR
     gateway["gateway<br/>グラフの外との境目"]
 
     subgraph toolset["ツール"]
-        webSearchTool["【Web検索】<br/>web_search"]
         claudeCodeTool["【Claude Code】<br/>ask_claude_code<br/>answer_claude_code_permission<br/>cancel_claude_code<br/>list_claude_code_sessions<br/>read_claude_code_session<br/>（agentbridge.Service）"]
         calendarTool["【Googleカレンダー】<br/>google_calendar_list<br/>google_calendar_create<br/>google_calendar_update"]
         mcpTool["【MCP】<br/>&lt;サーバー名&gt;__&lt;ツール名&gt;<br/>config.yaml に登録したサーバーのツール"]
@@ -209,7 +208,6 @@ flowchart LR
     end
 
 
-    openaiResponses{{"OpenAI Responses API<br/>https://api.openai.com/v1/responses"}}
     agentBridge{{"agent-bridge<br/>Claude Code連携（Mac）"}}
     googleCalendar{{"Google Calendar API<br/>https://www.googleapis.com/calendar/v3"}}
     googleOAuth{{"Google OAuth<br/>カレンダーの認可"}}
@@ -226,12 +224,10 @@ flowchart LR
     locationStore[("【現在地】<br/>userlocation<br/>ユーザーの居場所")]
     browser{{"ブラウザ<br/>web/"}}
 
-    brain -->|"ツール呼び出し（Web検索は組み込みの web_search を使うので、web_search ツールは渡さない）"| toolset
+    brain -->|"ツール呼び出し（Web 検索は Responses API 組み込みのものを使う）"| toolset
     scheduler -->|"ジョブのスクリプトを実行"| runner
     runner -->|"スクリプトからのツール呼び出し"| toolset
 
-    webSearchTool <==>|"HTTPS<br/>Web検索"| openaiResponses
-    webSearchTool -->|"Deliver<br/>後から届く検索結果"| gateway
     claudeCodeTool <==>|"HTTP<br/>依頼・承認・取消・参照"| agentBridge
     agentBridge -->|"HTTP<br/>Claude Codeの通知"| claudeCodeTool
     claudeCodeTool -->|"Deliver<br/>Claude Codeの通知"| gateway

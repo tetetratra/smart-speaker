@@ -21,7 +21,7 @@ const historyLegend = `各行は「[日時] ロール(出どころ): 本文」�
 - user: ユーザーの発話・入力
 - agent: あなた自身の発話
 - tool: あなたが実行したツール1回分（ツール名: 引数 → 結果）
-- background: 頼んだ処理（Web検索・Claude Code など）から、あとで届いた結果や知らせ
+- background: 頼んだ処理（Claude Code など）から、あとで届いた結果や知らせ
 - system: アプリからの知らせ（予約ジョブ、発話が遮られた記録、居場所の変化など）
 `
 

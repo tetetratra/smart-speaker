@@ -31,10 +31,6 @@ rtc:
   #   - 192.168.0.10
 
 openai:
-  # 長い履歴の要約・予約ジョブから呼ぶWeb検索に使う Responses API のモデル（メモリの抽出は memory.model、頭脳AIは brain）。
-  # 既定: "gpt-5.4-nano-2026-03-17"
-  # responses_model: "gpt-5.4-nano-2026-03-17"
-
   realtime:
     # 会話モデル。既定: "gpt-realtime-2.1"
     # model: "gpt-realtime-2.1"

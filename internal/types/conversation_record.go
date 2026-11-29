@@ -27,7 +27,7 @@ type ConversationRecord struct {
 	Role         string
 	Text         string
 	GenerationID GenerationID
-	// Source は記録の中身を作った機能。ツールの記録ならツール名、それ以外は automation・web_search・claude_code・realtime など。
+	// Source は記録の中身を作った機能。ツールの記録ならツール名、それ以外は automation・claude_code・realtime など。
 	// ツール名に合わせて、スネークケースの1語にする。
 	Source    string
 	Metadata  map[string]any

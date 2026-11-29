@@ -67,7 +67,6 @@ func TestBuildConfigDefaults(t *testing.T) {
 	cfg := mustLoadFromYAML(t, "", minimalEnv)
 
 	checks := map[string][2]string{
-		"ResponsesModel":         {cfg.ResponsesModel, "gpt-5.4-nano-2026-03-17"},
 		"RealtimeModel":          {cfg.RealtimeModel, "gpt-realtime-2.1"},
 		"RealtimeVAD":            {cfg.RealtimeVAD, "semantic_vad"},
 		"RealtimeNoiseReduction": {cfg.RealtimeNoiseReduction, "far_field"},
@@ -117,7 +116,6 @@ server:
 rtc:
   ice_advertise_ips: [" 192.168.0.100", "100.64.0.1", ""]
 openai:
-  responses_model: gpt-response
   realtime:
     model: comparison-model
     vad: server_vad
@@ -159,7 +157,6 @@ wake:
 	checks := map[string][2]string{
 		"WSAddr":              {cfg.WSAddr, ":9090"},
 		"WebDistDir":          {cfg.WebDistDir, "dist"},
-		"ResponsesModel":      {cfg.ResponsesModel, "gpt-response"},
 		"RealtimeModel":       {cfg.RealtimeModel, "comparison-model"},
 		"RealtimeVAD":         {cfg.RealtimeVAD, "server_vad"},
 		"RealtimeEndpoint":    {cfg.RealtimeEndpoint, "ws://127.0.0.1:1234"},
