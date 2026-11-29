@@ -5,42 +5,31 @@ import (
 	"sync"
 )
 
+// EnqueueHook は投入前に待機列を整理し、新しい値を追加するかを返す。
+// キューのロック内で呼ばれる。items を変更してよいが、呼び出し後に保持・操作してはいけない。
+type EnqueueHook[T any] func(items []T, value T) (pending []T, accept bool)
+
 // Queue は後段の空き待ちに投入側を巻き込まない、容量無制限の待機列。
-// 世代を持たないイベントは順序を維持し、世代を持つイベントは最新世代だけを残す。
+// 値の採否や待機列の整理は、注入されたフックに委譲する。
 type Queue[T any] struct {
-	mu         sync.Mutex
-	items      []T
-	latest     uint64
-	generation func(T) (uint64, bool)
-	wake       chan struct{}
+	mu      sync.Mutex
+	items   []T
+	enqueue EnqueueHook[T]
+	wake    chan struct{}
 }
 
-func New[T any](generation func(T) (uint64, bool)) *Queue[T] {
-	return &Queue[T]{generation: generation, wake: make(chan struct{}, 1)}
+func New[T any](enqueue EnqueueHook[T]) *Queue[T] {
+	return &Queue[T]{enqueue: enqueue, wake: make(chan struct{}, 1)}
 }
 
 func (q *Queue[T]) Push(v T) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.generation != nil {
-		if id, ok := q.generation(v); ok {
-			if id < q.latest {
-				return
-			}
-			if id > q.latest {
-				q.latest = id
-				kept := q.items[:0]
-				for _, old := range q.items {
-					if oldID, has := q.generation(old); !has || oldID >= id {
-						kept = append(kept, old)
-					}
-				}
-				var zero T
-				for i := len(kept); i < len(q.items); i++ {
-					q.items[i] = zero
-				}
-				q.items = kept
-			}
+	if q.enqueue != nil {
+		pending, accept := q.enqueue(q.items, v)
+		q.items = pending
+		if !accept {
+			return
 		}
 	}
 	q.items = append(q.items, v)

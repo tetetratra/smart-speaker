@@ -4,11 +4,10 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"github.com/tetetratra/smart-speaker/internal/components/generationcontroller"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
-	"github.com/tetetratra/smart-speaker/internal/states/generation"
 	"github.com/tetetratra/smart-speaker/internal/types"
 	"strconv"
 	"time"
@@ -67,7 +66,7 @@ type stage struct {
 	session, transcription, response *graph.Stage
 	cfg                              Config
 	queue                            *eventqueue.Queue[incoming]
-	controller                       *generationcontroller.Controller
+	controller                       *generation.Controller
 	transport                        *transport
 	epoch                            uint64
 	connecting, ready, speaking      bool
@@ -131,7 +130,7 @@ func NewStages(cfg Config) (Stages, error) {
 	if cfg.RotateAfter <= 0 {
 		cfg.RotateAfter = 55 * time.Minute
 	}
-	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](nil), controller: generationcontroller.New(cfg.Generation), peers: map[string]bool{}, candidatesInFlight: map[string]types.ResponseCandidateResult{}}
+	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](nil), controller: generation.NewController(cfg.Generation), peers: map[string]bool{}, candidatesInFlight: map[string]types.ResponseCandidateResult{}}
 	s.session = &graph.Stage{Name: "realtime-session", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	s.transcription = &graph.Stage{Name: "realtime-transcription", Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
 	s.transcription.Run = func(ctx context.Context) { s.forward(ctx, s.transcription) }

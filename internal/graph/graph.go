@@ -70,11 +70,7 @@ func (g *Graph) Run(ctx context.Context) error {
 	queues := make(map[*Stage]*eventqueue.Queue[types.Event], len(g.nodes))
 	for _, node := range g.nodes {
 		st := node.Stage
-		var generation func(types.Event) (uint64, bool)
-		if st.LatestOnly {
-			generation = types.EventGeneration
-		}
-		q := eventqueue.New(generation)
+		q := eventqueue.New(st.EnqueueHook)
 		queues[st] = q
 		go st.Run(ctx)
 		wg.Add(1)

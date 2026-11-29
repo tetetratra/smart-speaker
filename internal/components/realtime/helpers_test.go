@@ -6,10 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tetetratra/smart-speaker/internal/components/generationcontroller"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/graph"
-	"github.com/tetetratra/smart-speaker/internal/states/generation"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -23,7 +22,7 @@ func newTestStage(t *testing.T) *stage {
 		transcription: &graph.Stage{Downstream: make(chan types.Event, 100)},
 		response:      &graph.Stage{Downstream: make(chan types.Event, 100)},
 		transport:     &transport{commands: eventqueue.New[any](nil)},
-		controller:    generationcontroller.New(gen), epoch: 1, ready: true,
+		controller:    generation.NewController(gen), epoch: 1, ready: true,
 		started:   time.Now(),
 		responses: map[string]*response{}, userGenerations: map[string]types.GenerationID{},
 		items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}, repairs: map[string]bool{}, commentary: map[string]bool{},

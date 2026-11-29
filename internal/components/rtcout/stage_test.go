@@ -7,8 +7,7 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4/pkg/media"
-	"github.com/tetetratra/smart-speaker/internal/components/generationfilter"
-	"github.com/tetetratra/smart-speaker/internal/states/generation"
+	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -25,7 +24,7 @@ func TestOutputDropsOldFramesImmediatelyBeforeWriting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	generationfilter.Attach(node, store)
+	generation.AttachFilter(node, store)
 	go node.Run(ctx)
 	samples := make(chan media.Sample, 10)
 	node.Upstream <- types.EventRTCPeerOutputSink{RTCPeerOutputSink: types.RTCPeerOutputSink{PeerID: "peer", Writer: channelWriter{samples}, Connected: true}}

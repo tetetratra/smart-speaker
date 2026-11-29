@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
-	"github.com/tetetratra/smart-speaker/internal/states/generation"
+	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 

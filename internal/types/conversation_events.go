@@ -27,7 +27,7 @@ type EventConversationInput struct{ ConversationInput }
 type EventConversationActive struct{}
 
 // EventConversationRecordAdded は、記録係（conversationrecorder）が保存した記録を画面へ知らせる。
-// 世代を持たないので、世代フィルタに捨てられない（EventGeneration に加えないこと）。
+// 世代を持たないので、世代フィルタに捨てられない（世代判定の破棄対象に加えないこと）。
 type EventConversationRecordAdded struct{ ConversationRecord }
 
 func (EventConversationInput) isEvent()       {}

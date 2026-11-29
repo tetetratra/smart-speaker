@@ -43,7 +43,7 @@ docker compose up --build
 | `cmd/smart-speaker` | サーバーの起動処理と部品をつなぐ配線、読み上げ音声の選択などの HTTP API |
 | `cmd/local-verify-realtime` | 外部 API を使わずに動かす確認用のサーバー |
 | `internal/` | 会話処理（`components/realtime`・`conversationflow`・`decision`・`brain` など）、ツールの登録と実行（`tools/`）、会話の状態の保存（`states/`） |
-| `internal/features/<名前>` | 本体に組み込む機能（長期メモリ・まどろみ・予約ジョブ・ホワイトボード・画面切替）。ストア・ツール・HTTP など 1 つの機能の部品を 1 つのディレクトリにまとめ、`cmd/smart-speaker` が直接つなぐ |
+| `internal/features/<名前>` | 本体に組み込む機能（長期メモリ・まどろみ・予約ジョブ・ホワイトボード・画面切替・応答世代）。ストア・ツール・HTTP など 1 つの機能の部品を 1 つのディレクトリにまとめ、`cmd/smart-speaker` が直接つなぐ |
 | `internal/plugin`、`internal/plugins/<名前>` | プラグインの受け口と、各プラグイン（config で有効にし、Plugin interface だけで本体とつながる機能） |
 | `web/` | ブラウザの画面（React）。`web/src` を、画面の切り替えと配線（`app/`）、本体の機能（`features/<名前>`）、任意機能（`plugins/<名前>`）、機能に依存しない土台（`shared/`）に分ける。依存は `app/` → `features/`・`plugins/` → `shared/` の一方向にする |
 | `services/agent-bridge` | Claude Code 連携のブリッジ |
@@ -86,6 +86,8 @@ flowchart LR
         ttsSelectionStore[("tts.Selector<br/>使う音声合成")]
     end
 
+    generationFilter("generation.AttachFilter<br/>古い世代の応答を捨てるフック")
+
     browser ==>|"WebRTC<br/>マイク音声"| peer
     browser <==>|"WebSocket<br/>画面・WebRTC制御"| chat
     output ==>|"WebRTC<br/>応答音声"| browser
@@ -108,14 +110,15 @@ flowchart LR
     rtSession -->|"EventRealtimeStatus<br/>Realtime接続状態"| chat
     ttsNode <==>|"HTTPS<br/>音声合成"| elevenLabs
     ttsNode <==>|"HTTP<br/>音声合成"| voicevox
+    generationStore -.->|"現在の世代"| generationFilter
     rtIn <-.->|"世代の更新・判定"| generationStore
     rtOut <-.->|"世代の更新・判定"| generationStore
-    generationStore -.->|"古い世代の破棄"| segment
-    generationStore -.->|"古い世代の破棄"| ttsNode
-    generationStore -.->|"古い世代の破棄"| frame
-    generationStore -.->|"古い世代の破棄"| pace
-    generationStore -.->|"古い世代の破棄"| output
-    generationStore -.->|"古い世代の破棄"| chat
+    generationFilter -.->|"古い世代の破棄"| segment
+    generationFilter -.->|"古い世代の破棄"| ttsNode
+    generationFilter -.->|"古い世代の破棄"| frame
+    generationFilter -.->|"古い世代の破棄"| pace
+    generationFilter -.->|"古い世代の破棄"| output
+    generationFilter -.->|"古い世代の破棄"| chat
     rtIn -.->|"まどろみ・半覚醒の参照"| wakeModeStore
     rtSession -.->|"まどろみモードの切り替えで張り直す"| wakeModeStore
     clock -->|"DozeAction<br/>会話が途切れたら、まどろみに戻す"| wakeModeStore

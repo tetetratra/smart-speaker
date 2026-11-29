@@ -35,23 +35,3 @@ type RealtimeStatus struct {
 	Status  string
 	Message string
 }
-
-// EventGeneration は応答出力の世代だけを取り出す。履歴・ツール結果は破棄対象にしない。
-func EventGeneration(e Event) (uint64, bool) {
-	switch p := e.(type) {
-	case EventResponseText:
-		return uint64(p.GenerationID), true
-	case EventTimelineItem:
-		return uint64(p.GenerationID), true
-	case EventPlayableSpeech:
-		return uint64(p.GenerationID), true
-	case EventAudioFrame:
-		return uint64(p.GenerationID), true
-	case EventAudioSent:
-		return uint64(p.GenerationID), true
-	case EventAgentTimelineEnd:
-		return uint64(p.GenerationID), true
-	default:
-		return 0, false
-	}
-}
