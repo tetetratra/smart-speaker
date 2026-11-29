@@ -352,6 +352,7 @@ func buildPlugins(deps plugin.Deps) ([]plugin.Plugin, error) {
 		playbackvolume.New(deps),
 		switchBot,
 		claudeCode,
+		claudeCode.Codex(),
 		mcp,
 	}, nil
 }

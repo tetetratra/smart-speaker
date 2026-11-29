@@ -127,6 +127,12 @@ plugins:
     # 手元のMacで動く agent-bridge（services/agent-bridge）のURL。既定: なし（Claude Code連携は無効）
     # url: "http://100.x.y.z:8787"
 
+  # Codex 連携。Claude Code と同じ agent-bridge と AGENT_BRIDGE_TOKEN を使えます。
+  # 片方だけ有効にすることもできます。URL に /codex は付けません。
+  codex:
+    # 既定: なし（Codex連携は無効）
+    # url: "http://100.x.y.z:8787"
+
   # MCP サーバー。登録したサーバーのツールを「<サーバー名>__<ツール名>」として会話から使えます。
   # 設定の変更はサーバーの再起動で反映します。文字列の ${VAR} は環境変数で展開するので、秘密の値は環境変数で渡します。
   mcp:

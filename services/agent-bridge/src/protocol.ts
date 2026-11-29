@@ -1,6 +1,7 @@
-// smart-speaker とやり取りするJSONの形。Go側は internal/agentbridge/types.go に同じ形を定義している。
+// smart-speaker とやり取りするJSONの形。Go側は internal/plugins/claudecode/agentbridge/types.go に同じ形を定義している。
 
 export type PermissionRequestEvent = {
+  agent: "claude" | "codex";
   context?: Record<string, unknown>;
   type: "permission_request";
   event_id: string;
@@ -16,6 +17,7 @@ export type PermissionRequestEvent = {
 };
 
 export type CompletedEvent = {
+  agent: "claude" | "codex";
   context?: Record<string, unknown>;
   type: "completed";
   event_id: string;
@@ -29,6 +31,7 @@ export type CompletedEvent = {
 };
 
 export type FailedEvent = {
+  agent: "claude" | "codex";
   context?: Record<string, unknown>;
   type: "failed";
   event_id: string;
@@ -40,11 +43,13 @@ export type FailedEvent = {
 
 export type BridgeEvent = PermissionRequestEvent | CompletedEvent | FailedEvent;
 
-// event_id は Notifier が付ける。
+// agent と event_id は、エージェントを指定した Notifier が付ける。
 export type EventInput =
-  | Omit<PermissionRequestEvent, "event_id">
-  | Omit<CompletedEvent, "event_id">
-  | Omit<FailedEvent, "event_id">;
+  | Omit<PermissionRequestEvent, "event_id" | "agent">
+  | Omit<CompletedEvent, "event_id" | "agent">
+  | Omit<FailedEvent, "event_id" | "agent">;
+
+export type AgentEventInput = EventInput & Pick<BridgeEvent, "agent">;
 
 export type SessionSummary = {
   session_id: string;

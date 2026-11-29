@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { BridgeEvent, EventInput } from "./protocol.ts";
+import type { AgentEventInput, BridgeEvent, EventInput } from "./protocol.ts";
 
 export type Notify = (event: EventInput, deadline: Date, signal?: AbortSignal) => Promise<boolean>;
 
@@ -30,7 +30,11 @@ export class Notifier {
 
   // send は届いたら true、期限切れや再送しても意味がない応答なら false を返す。
   // signal が中止されたら（承認依頼が片付いたなど）、それ以上は再送しない。
-  send: Notify = async (input, deadline, signal) => {
+  forAgent(agent: BridgeEvent["agent"]): Notify {
+    return (event, deadline, signal) => this.send({ ...event, agent }, deadline, signal);
+  }
+
+  send = async (input: AgentEventInput, deadline: Date, signal?: AbortSignal): Promise<boolean> => {
     const event = { ...input, event_id: randomUUID() } as BridgeEvent;
     const { fetch, sleep, now, log, url, token } = this.#options;
     let wait = 1000;

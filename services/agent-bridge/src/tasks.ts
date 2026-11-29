@@ -5,6 +5,7 @@ import type { Notify } from "./notifier.ts";
 import type { PermissionBroker } from "./permissions.ts";
 import { HttpError, type TaskAccepted } from "./protocol.ts";
 import { SMART_SPEAKER_TAG } from "./sessions.ts";
+import type { TaskSlots } from "./task-slots.ts";
 
 export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => Query | AsyncIterable<SDKMessage>;
 export type TagFn = (sessionId: string, tag: string | null, options?: { dir?: string }) => Promise<void>;
@@ -18,6 +19,7 @@ type Task = {
   context?: Record<string, unknown>;
   // inbox は Claude Code へ依頼を流し込む入口。最初の結果が返ったら閉じ、以降の追加の依頼は断る。
   inbox: Inbox;
+  release?: () => void;
 };
 
 type Deps = {
@@ -31,6 +33,7 @@ type Deps = {
   workdirs: Workdir[];
   claudePath?: string;
   maxTasks: number;
+  slots?: TaskSlots;
   taskTimeoutMs: number;
   log?: (message: string) => void;
 };
@@ -44,7 +47,7 @@ const TIMEOUT = "timeout";
 // 完了・失敗の通知を再送し続ける時間。
 const RESULT_NOTIFY_WINDOW_MS = 30 * 60 * 1000;
 
-const OUTPUT_SCHEMA = {
+export const OUTPUT_SCHEMA = {
   type: "object",
   properties: {
     summary: { type: "string", description: "音声で読み上げる結果の要点。話し言葉で2〜3文まで。" },
@@ -54,7 +57,7 @@ const OUTPUT_SCHEMA = {
   additionalProperties: false,
 };
 
-const APPEND_SYSTEM_PROMPT = `この作業はスマートスピーカーの音声アシスタント経由で依頼されています。
+export const APPEND_SYSTEM_PROMPT = `この作業はスマートスピーカーの音声アシスタント経由で依頼されています。
 ユーザーは画面を見ていない可能性があります。結果の summary は、そのまま読み上げられる前提で、話し言葉で2〜3文にまとめてください。
 細かい内容やファイル名、URLなどは details に1項目1行で書いてください。実行していない操作を実行したと書かないでください。`;
 
@@ -97,7 +100,8 @@ export class TaskManager {
     }
     if (running.length >= this.#deps.maxTasks) throw new HttpError(429, "同時に動かせる作業の上限に達しています");
 
-    const task: Task = { id: randomUUID(), sessionId: resume ?? randomUUID(), workdir, abort: new AbortController(), status: "running", context: taskContext, inbox: new Inbox() };
+    const release = this.#deps.slots?.acquire();
+    const task: Task = { id: randomUUID(), sessionId: resume ?? randomUUID(), workdir, abort: new AbortController(), status: "running", context: taskContext, inbox: new Inbox(), release };
     task.inbox.push(input);
     this.#tasks.set(task.id, task);
     void this.#run(task, input, !resume);
@@ -199,6 +203,7 @@ export class TaskManager {
     }
     const outcome = interpret(result, error, task.abort.signal.aborted, task.abort.signal.reason === TIMEOUT);
     task.status = outcome.type;
+    task.release?.();
     this.#log(`task ${task.id}: ${outcome.type}`);
     const deadline = new Date(Date.now() + RESULT_NOTIFY_WINDOW_MS);
     await notify({ ...outcome, task_id: task.id, session_id: task.sessionId, request: short(input, 100), ...(task.context === undefined ? {} : { context: task.context }) }, deadline);

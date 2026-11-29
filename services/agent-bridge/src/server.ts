@@ -5,11 +5,19 @@ import { HttpError } from "./protocol.ts";
 import type { SessionReader } from "./sessions.ts";
 import type { TaskManager } from "./tasks.ts";
 
+type Tasks = Pick<TaskManager, "start" | "cancel" | "cancelSession"> & {
+  get(id: string): { id: string; status: string; sessionId: string } | undefined;
+};
 type Deps = {
   token: string;
-  tasks: Pick<TaskManager, "start" | "cancel" | "cancelSession" | "get">;
+  tasks: Tasks;
   broker: Pick<PermissionBroker, "answer" | "pendingFor">;
   sessions: Pick<SessionReader, "list" | "messages">;
+  codex?: {
+    tasks: Tasks;
+    sessions: Pick<SessionReader, "list" | "messages">;
+    broker: Pick<PermissionBroker, "answer" | "pendingFor">;
+  };
   log?: (message: string) => void;
 };
 
@@ -29,10 +37,21 @@ export function createBridgeServer(deps: Deps): Server {
 
 async function handle(deps: Deps, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? "/", "http://bridge");
-  const path = url.pathname;
+  let path = url.pathname;
   const method = req.method ?? "GET";
   if (method === "GET" && path === "/healthz") return send(res, 200, { ok: true });
   if (!authorized(req.headers.authorization, deps.token)) throw new HttpError(401, "認証に失敗しました");
+  // 既存の Claude Code API は維持し、Codex も同じ契約で別の実行先へ送る。
+  let tasks = deps.tasks;
+  let sessions = deps.sessions;
+  let broker = deps.broker;
+  if (path.startsWith("/codex/")) {
+    if (!deps.codex) throw new HttpError(503, "Codex 連携は設定されていません");
+    tasks = deps.codex.tasks;
+    sessions = deps.codex.sessions;
+    broker = deps.codex.broker;
+    path = path.slice("/codex".length);
+  }
 
   let match: RegExpMatchArray | null;
   if (method === "POST" && path === "/tasks") {
@@ -40,35 +59,35 @@ async function handle(deps: Deps, req: IncomingMessage, res: ServerResponse): Pr
     const input = stringField(body, "input", true);
     const sessionId = stringField(body, "session_id", false);
     const workdir = stringField(body, "workdir", false);
-    return send(res, 202, await deps.tasks.start(input, sessionId, workdir, contextField(body)));
+    return send(res, 202, await tasks.start(input, sessionId, workdir, contextField(body)));
   }
   if (method === "POST" && (match = path.match(/^\/permissions\/([^/]+)$/))) {
     const body = await readJSON(req);
     if (typeof body.allow !== "boolean") throw new HttpError(400, "allow は true か false で指定してください");
-    deps.broker.answer(match[1], body.allow, stringField(body, "message", false));
+    broker.answer(match[1], body.allow, stringField(body, "message", false));
     return send(res, 204);
   }
   if (method === "POST" && (match = path.match(/^\/tasks\/([^/]+)\/cancel$/))) {
-    deps.tasks.cancel(match[1]);
+    tasks.cancel(match[1]);
     return send(res, 204);
   }
   if (method === "GET" && (match = path.match(/^\/tasks\/([^/]+)$/))) {
-    const task = deps.tasks.get(match[1]);
+    const task = tasks.get(match[1]);
     if (!task) throw new HttpError(404, "作業が見つかりません");
-    return send(res, 200, { status: task.status, session_id: task.sessionId, pending_permissions: deps.broker.pendingFor(task.id) });
+    return send(res, 200, { status: task.status, session_id: task.sessionId, pending_permissions: broker.pendingFor(task.id) });
   }
   if (method === "GET" && path === "/sessions") {
     const limit = intParam(url, "limit", 20, 1, 100);
-    return send(res, 200, await deps.sessions.list(limit));
+    return send(res, 200, await sessions.list(limit));
   }
   if (method === "POST" && (match = path.match(/^\/sessions\/([^/]+)\/cancel$/))) {
-    deps.tasks.cancelSession(pathParam(match[1]));
+    tasks.cancelSession(pathParam(match[1]));
     return send(res, 204);
   }
   if (method === "GET" && (match = path.match(/^\/sessions\/([^/]+)\/messages$/))) {
     const limit = intParam(url, "limit", 10, 1, 50);
     const offset = intParam(url, "offset", 0, 0, 10_000);
-    return send(res, 200, await deps.sessions.messages(pathParam(match[1]), limit, offset));
+    return send(res, 200, await sessions.messages(pathParam(match[1]), limit, offset));
   }
   throw new HttpError(404, "見つかりません");
 }

@@ -1,8 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Notifier } from "../src/notifier.ts";
+import type { EventInput } from "../src/protocol.ts";
 
-const event = { type: "failed" as const, task_id: "t1", session_id: "s1", error: "x", request: "r" };
+const event = { agent: "claude" as const, type: "failed" as const, task_id: "t1", session_id: "s1", error: "x", request: "r" };
+
+test("両エージェントの承認・完了・失敗に送信元を必ず付ける", async () => {
+  const events: EventInput[] = [
+    { type: "failed", task_id: "t", session_id: "s", request: "依頼", error: "失敗" },
+    { type: "completed", task_id: "t", session_id: "s", request: "依頼", summary: "完了", details: [] },
+    { type: "permission_request", task_id: "t", session_id: "s", request_id: "r", tool: "Bash", input: {}, expires_at: new Date(60000).toISOString() },
+  ];
+  for (const agent of ["claude", "codex"] as const) {
+    const { n, bodies } = notifier([202, 202, 202]);
+    const notify = n.forAgent(agent);
+    for (const input of events) await notify(input, new Date(60000));
+    assert.deepEqual(bodies.map((b) => b.agent), [agent, agent, agent]);
+    assert.deepEqual(bodies.map((b) => b.type), events.map((e) => e.type));
+  }
+});
 
 function notifier(statuses: (number | Error)[], now = () => 0) {
   const bodies: Record<string, unknown>[] = [];

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "手元のMacでClaude Codeを動かし、smart-speakerから依頼・承認・一覧を受け付けるブリッジ",
+  "description": "手元のMacでClaude CodeやCodexを動かし、smart-speakerから依頼・承認・一覧を受け付けるブリッジ",
   "engines": {
     "node": ">=22.18"
   },
