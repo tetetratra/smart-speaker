@@ -1,6 +1,5 @@
 package types
 
-
 // AgentTimelineEnd は speechsegment が1つの応答の読み上げ単位をすべて発行し終えたことを表します。
 type AgentTimelineEnd struct {
 	ItemID       string

@@ -11,7 +11,7 @@ import (
 
 // NewStage は読み上げ単位への分割だけを担当する。未完の文字列は応答ごとに分離する。
 func NewStage() *graph.Stage {
-	st := &graph.Stage{Name: "speechsegment", Upstream: make(chan types.Event), Downstream: make(chan types.Event)}
+	st := &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event)}
 	st.CloseFn = func() error { return nil }
 	st.Run = func(ctx context.Context) {
 		defer close(st.Downstream)

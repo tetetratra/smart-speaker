@@ -157,9 +157,6 @@ func ttsConfig(cfg app.Config) tts.Config {
 func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Store, services runtimeServices) (appStages, error) {
 	var stages appStages
 	stages.chat = chatStage
-	if chatStage != nil {
-		chatStage.Name = "wschat"
-	}
 	generationStore := generation.NewStore()
 	historyStore := services.History
 	if historyStore == nil {
@@ -265,8 +262,6 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 		closeStages(stages.all()...)
 		return appStages{}, err
 	}
-	stages.tts.Name = "tts"
-	stages.rtcpeer.Name = "rtcpeer"
 	return stages, nil
 }
 

@@ -3,7 +3,6 @@ package graph
 import (
 	"context"
 	"errors"
-	"log"
 	"reflect"
 	"sync"
 
@@ -25,12 +24,10 @@ type Edge struct {
 type Graph struct {
 	nodes []*Node
 	edges []*Edge
-
-	suppressedForwardLogTypes map[reflect.Type]struct{}
 }
 
 func New() *Graph {
-	return &Graph{suppressedForwardLogTypes: defaultSuppressedForwardLogTypes()}
+	return &Graph{}
 }
 
 func (g *Graph) AddNode(stage *Stage) *Node {
@@ -60,7 +57,6 @@ func (g *Graph) connect(from, to *Node, eventTypes map[reflect.Type]struct{}) {
 
 // Run は宛先ごとの無制限キューへ投入し、後段の空き待ちを送信元から切り離す。
 func (g *Graph) Run(ctx context.Context) error {
-	log.Printf("graph nodes=%d edges=%d", len(g.nodes), len(g.edges))
 	adj := make(map[*Node][]edgeTarget, len(g.nodes))
 	for _, edge := range g.edges {
 		adj[edge.From] = append(adj[edge.From], edgeTarget{stage: edge.To.Stage, types: edge.Types})
@@ -103,12 +99,7 @@ func (g *Graph) Run(ctx context.Context) error {
 					if !ok {
 						return
 					}
-					eventType := reflect.TypeOf(val)
-					downstreams := matchingStages(targets, eventType)
-					if g.shouldLogForwardEvent(eventType) && len(downstreams) > 0 {
-						log.Printf("%s", g.formatForwardLog(node.Stage, downstreams, val))
-					}
-					for _, dst := range downstreams {
+					for _, dst := range matchingStages(targets, reflect.TypeOf(val)) {
 						queues[dst].Push(val)
 					}
 				}

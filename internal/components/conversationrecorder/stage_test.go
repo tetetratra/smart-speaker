@@ -104,3 +104,15 @@ func TestOnlyRecordsUserDoesNotKnowAreSentToScreen(t *testing.T) {
 		t.Fatal("会話の記録も保存する必要があります", s.history.Snapshot())
 	}
 }
+
+// ツールの結果などの長い記録は、本文の先頭だけをログに出す。
+func TestRecordSummaryTruncatesLongText(t *testing.T) {
+	short := recordSummary(types.ConversationRecord{Role: types.RoleUser, Source: "realtime", GenerationID: 3, Text: "おはよう"})
+	if short != `role=user source=realtime generation=3 text="おはよう" chars=4` {
+		t.Fatal(short)
+	}
+	long := recordSummary(types.ConversationRecord{Role: types.RoleTool, Source: "web_search", Text: strings.Repeat("あ", 100)})
+	if long != `role=tool source=web_search generation=0 text="`+strings.Repeat("あ", summaryChars)+`…" chars=100` {
+		t.Fatal(long)
+	}
+}

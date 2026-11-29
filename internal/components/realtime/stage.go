@@ -132,10 +132,10 @@ func NewStages(cfg Config) (Stages, error) {
 		cfg.RotateAfter = 55 * time.Minute
 	}
 	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](nil), controller: generation.NewController(cfg.Generation), peers: map[string]bool{}, candidatesInFlight: map[string]types.ResponseCandidateResult{}}
-	s.session = &graph.Stage{Name: "realtime-session", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
-	s.transcription = &graph.Stage{Name: "realtime-transcription", Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
+	s.session = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.transcription = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
 	s.transcription.Run = func(ctx context.Context) { s.forward(ctx, s.transcription) }
-	s.response = &graph.Stage{Name: "realtime-response", Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
+	s.response = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
 	s.response.Run = func(ctx context.Context) { s.forward(ctx, s.response) }
 	return Stages{Session: s.session, Transcription: s.transcription, Response: s.response, Talk: TalkAction{s: s}}, nil
 }

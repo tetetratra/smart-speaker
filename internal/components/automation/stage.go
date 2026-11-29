@@ -28,7 +28,7 @@ type Stage struct {
 
 func New(service *automations.Service) *Stage {
 	s := &Stage{service: service, records: eventqueue.New[types.ConversationRecord](nil), outputs: eventqueue.New[types.Event](nil)}
-	s.node = &graph.Stage{Name: "automation", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s
 }
 

@@ -33,7 +33,7 @@ type stage struct {
 
 func NewStage(cfg Config) *graph.Stage {
 	s := &stage{cfg: cfg}
-	s.node = &graph.Stage{Name: "conversationclock", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s.node
 }
 

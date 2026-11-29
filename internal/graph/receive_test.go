@@ -11,9 +11,9 @@ import (
 func TestBlockedAudioDestinationDoesNotBlockControlDelivery(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	source := &graph.Stage{Name: "source", Downstream: make(chan types.Event), Run: func(context.Context) {}}
-	audio := &graph.Stage{Name: "busy-audio", Upstream: make(chan types.Event), Run: func(context.Context) {}}
-	control := &graph.Stage{Name: "control", Upstream: make(chan types.Event), Run: func(context.Context) {}}
+	source := &graph.Stage{Downstream: make(chan types.Event), Run: func(context.Context) {}}
+	audio := &graph.Stage{Upstream: make(chan types.Event), Run: func(context.Context) {}}
+	control := &graph.Stage{Upstream: make(chan types.Event), Run: func(context.Context) {}}
 	g := graph.New()
 	a, b, c := g.AddNode(source), g.AddNode(audio), g.AddNode(control)
 	g.Connect(a, b, types.EventResponseText{})

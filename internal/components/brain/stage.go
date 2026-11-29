@@ -73,7 +73,7 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 		cfg.Client = &http.Client{Timeout: 90 * time.Second}
 	}
 	s := &stage{cfg: cfg}
-	s.node = &graph.Stage{Name: "brain", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s.node, nil
 }
 
