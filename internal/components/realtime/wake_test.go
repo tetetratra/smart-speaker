@@ -13,8 +13,8 @@ func TestRequiredModeIgnoresExternalVADAndUsesLocalText(t *testing.T) {
 	s, _ := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
 	m, _ := s.SetRequired(true, time.Now())
 	r := newRig(t, func(c *Config) { c.WakeMode = s })
-	for _, kind := range []string{"input_audio_buffer.speech_started", "input_audio_buffer.speech_stopped", "input_audio_buffer.committed", "conversation.item.input_audio_transcription.completed"} {
-		r.send(map[string]any{"type": kind, "item_id": "meeting", "transcript": "会議の話"})
+	for _, kind := range []string{"input_audio_buffer.speech_started", "input_audio_buffer.speech_stopped", "input_audio_buffer.committed"} {
+		r.send(map[string]any{"type": kind, "item_id": "meeting"})
 	}
 	r.wait("conversation.item.delete")
 	if len(r.records()) != 0 {

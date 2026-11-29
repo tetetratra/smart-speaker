@@ -65,6 +65,12 @@ func noCommand(t *testing.T, s *stage) {
 	}
 }
 
+// isTranscription は、cmd が書き起こしの応答（会話の外の応答）の依頼か。
+func isTranscription(cmd map[string]any) bool {
+	response, _ := cmd["response"].(map[string]any)
+	return cmd["type"] == "response.create" && response != nil && response["conversation"] == "none"
+}
+
 func isNotice(cmd map[string]any) bool {
 	item, _ := cmd["item"].(map[string]any)
 	return cmd["type"] == "conversation.item.create" && item != nil && item["role"] == "system"

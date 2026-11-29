@@ -67,22 +67,21 @@ func TestBuildConfigDefaults(t *testing.T) {
 	cfg := mustLoadFromYAML(t, "", minimalEnv)
 
 	checks := map[string][2]string{
-		"ResponsesModel":             {cfg.ResponsesModel, "gpt-5.4-nano-2026-03-17"},
-		"RealtimeModel":              {cfg.RealtimeModel, "gpt-realtime-2.1"},
-		"RealtimeVAD":                {cfg.RealtimeVAD, "semantic_vad"},
-		"RealtimeNoiseReduction":     {cfg.RealtimeNoiseReduction, "far_field"},
-		"RealtimeTranscriptionModel": {cfg.RealtimeTranscriptionModel, "gpt-4o-mini-transcribe"},
-		"RealtimeEndpoint":           {cfg.RealtimeEndpoint, ""},
-		"Memory.Model":               {cfg.Memory.Model, "gpt-5.6-luna"},
-		"Memory.StorePath":           {cfg.Memory.StorePath, "data/memories.json"},
-		"WakeModeStorePath":          {cfg.WakeModeStorePath, "data/wake-mode.json"},
-		"AutomationStorePath":        {cfg.AutomationStorePath, "data/automations.json"},
-		"LocalSTTEndpoint":           {cfg.LocalSTTEndpoint, "http://local-stt:8000/transcribe"},
-		"TTSProvider":                {cfg.TTSProvider, "voicevox"},
-		"Voicevox.Endpoint":          {cfg.Voicevox.Endpoint, "http://voicevox:50021"},
-		"ElevenLabs.Model":           {cfg.ElevenLabs.Model, "eleven_v3"},
-		"WSAddr":                     {cfg.WSAddr, ":8081"},
-		"WebDistDir":                 {cfg.WebDistDir, "web/dist"},
+		"ResponsesModel":         {cfg.ResponsesModel, "gpt-5.4-nano-2026-03-17"},
+		"RealtimeModel":          {cfg.RealtimeModel, "gpt-realtime-2.1"},
+		"RealtimeVAD":            {cfg.RealtimeVAD, "semantic_vad"},
+		"RealtimeNoiseReduction": {cfg.RealtimeNoiseReduction, "far_field"},
+		"RealtimeEndpoint":       {cfg.RealtimeEndpoint, ""},
+		"Memory.Model":           {cfg.Memory.Model, "gpt-5.6-luna"},
+		"Memory.StorePath":       {cfg.Memory.StorePath, "data/memories.json"},
+		"WakeModeStorePath":      {cfg.WakeModeStorePath, "data/wake-mode.json"},
+		"AutomationStorePath":    {cfg.AutomationStorePath, "data/automations.json"},
+		"LocalSTTEndpoint":       {cfg.LocalSTTEndpoint, "http://local-stt:8000/transcribe"},
+		"TTSProvider":            {cfg.TTSProvider, "voicevox"},
+		"Voicevox.Endpoint":      {cfg.Voicevox.Endpoint, "http://voicevox:50021"},
+		"ElevenLabs.Model":       {cfg.ElevenLabs.Model, "eleven_v3"},
+		"WSAddr":                 {cfg.WSAddr, ":8081"},
+		"WebDistDir":             {cfg.WebDistDir, "web/dist"},
 	}
 	for name, c := range checks {
 		if c[0] != c[1] {
@@ -122,7 +121,6 @@ openai:
   realtime:
     model: comparison-model
     vad: server_vad
-    transcription_model: gpt-transcribe
     endpoint: ws://127.0.0.1:1234
 conversation:
   idle_timeout_seconds: 0
@@ -159,23 +157,22 @@ wake:
 	cfg := mustLoadFromYAML(t, content, env)
 
 	checks := map[string][2]string{
-		"WSAddr":                     {cfg.WSAddr, ":9090"},
-		"WebDistDir":                 {cfg.WebDistDir, "dist"},
-		"ResponsesModel":             {cfg.ResponsesModel, "gpt-response"},
-		"RealtimeModel":              {cfg.RealtimeModel, "comparison-model"},
-		"RealtimeVAD":                {cfg.RealtimeVAD, "server_vad"},
-		"RealtimeTranscriptionModel": {cfg.RealtimeTranscriptionModel, "gpt-transcribe"},
-		"RealtimeEndpoint":           {cfg.RealtimeEndpoint, "ws://127.0.0.1:1234"},
-		"Memory.Model":               {cfg.Memory.Model, "gpt-memory"},
-		"Memory.StorePath":           {cfg.Memory.StorePath, "/app/data/memories.json"},
-		"AutomationStorePath":        {cfg.AutomationStorePath, "/tmp/automations.json"},
-		"TTSProvider":                {cfg.TTSProvider, "elevenlabs"},
-		"Voicevox.Endpoint":          {cfg.Voicevox.Endpoint, "http://localhost:50021"},
-		"ElevenLabs.APIKey":          {cfg.ElevenLabs.APIKey, "eleven"},
-		"ElevenLabs.VoiceID":         {cfg.ElevenLabs.VoiceID, "voice"},
-		"ElevenLabs.Model":           {cfg.ElevenLabs.Model, "eleven_flash_v2_5"},
-		"WakeModeStorePath":          {cfg.WakeModeStorePath, "/tmp/wake.json"},
-		"LocalSTTEndpoint":           {cfg.LocalSTTEndpoint, "http://localhost:8000/transcribe"},
+		"WSAddr":              {cfg.WSAddr, ":9090"},
+		"WebDistDir":          {cfg.WebDistDir, "dist"},
+		"ResponsesModel":      {cfg.ResponsesModel, "gpt-response"},
+		"RealtimeModel":       {cfg.RealtimeModel, "comparison-model"},
+		"RealtimeVAD":         {cfg.RealtimeVAD, "server_vad"},
+		"RealtimeEndpoint":    {cfg.RealtimeEndpoint, "ws://127.0.0.1:1234"},
+		"Memory.Model":        {cfg.Memory.Model, "gpt-memory"},
+		"Memory.StorePath":    {cfg.Memory.StorePath, "/app/data/memories.json"},
+		"AutomationStorePath": {cfg.AutomationStorePath, "/tmp/automations.json"},
+		"TTSProvider":         {cfg.TTSProvider, "elevenlabs"},
+		"Voicevox.Endpoint":   {cfg.Voicevox.Endpoint, "http://localhost:50021"},
+		"ElevenLabs.APIKey":   {cfg.ElevenLabs.APIKey, "eleven"},
+		"ElevenLabs.VoiceID":  {cfg.ElevenLabs.VoiceID, "voice"},
+		"ElevenLabs.Model":    {cfg.ElevenLabs.Model, "eleven_flash_v2_5"},
+		"WakeModeStorePath":   {cfg.WakeModeStorePath, "/tmp/wake.json"},
+		"LocalSTTEndpoint":    {cfg.LocalSTTEndpoint, "http://localhost:8000/transcribe"},
 	}
 	for name, c := range checks {
 		if c[0] != c[1] {

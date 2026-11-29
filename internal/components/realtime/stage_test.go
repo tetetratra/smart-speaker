@@ -265,7 +265,7 @@ func (r *rig) waitResponse() (map[string]any, string) {
 			if isNotice(m) {
 				notice = noticeText(m)
 			}
-			if m["type"] == "response.create" {
+			if m["type"] == "response.create" && !isTranscription(m) {
 				return m["response"].(map[string]any), notice
 			}
 		case <-r.ctx.Done():
@@ -280,7 +280,7 @@ func (r *rig) wait(kind string) map[string]any {
 	for {
 		select {
 		case m := <-r.commands:
-			if m["type"] == kind {
+			if m["type"] == kind && !isTranscription(m) {
 				return m
 			}
 		case <-r.ctx.Done():
@@ -324,6 +324,14 @@ func (r *rig) respond(before types.GenerationID, notice string) {
 	}
 	r.node.Upstream <- types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: r.gen.Current(), Notice: notice}}
 }
+
+// transcript は、書き起こしの応答（会話の外の応答）が text を返したことにする。
+func (r *rig) transcript(itemID, text string) {
+	r.send(map[string]any{"type": "response.created", "response": map[string]any{"id": "transcript/" + itemID, "metadata": map[string]any{transcriptMetadataKey: itemID}}})
+	r.send(map[string]any{"type": "response.done", "response": map[string]any{"id": "transcript/" + itemID, "status": "completed", "metadata": map[string]any{transcriptMetadataKey: itemID},
+		"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": text}}}}}})
+}
+
 func (r *rig) response(id, item, text string, metadata any) {
 	r.send(map[string]any{"type": "response.created", "response": map[string]any{"id": id, "metadata": metadata}})
 	r.send(map[string]any{"type": "conversation.item.added", "previous_item_id": "user1", "item": map[string]any{"id": item}})
@@ -347,7 +355,7 @@ func TestAudioInputAndLateTranscriptPreserveResponseGeneration(t *testing.T) {
 	if text.GenerationID != 1 || text.Text != "こんにちは。" {
 		t.Fatal(text)
 	}
-	r.send(map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": "user1", "transcript": "おはよう"})
+	r.transcript("user1", "おはよう")
 	for {
 		input := r.event(types.EventConversationInput{}).(types.EventConversationInput)
 		if input.Record.Role == types.RoleUser {
@@ -453,7 +461,7 @@ func TestFullySentParagraphsDoNotTriggerInterruptionRepair(t *testing.T) {
 	for {
 		select {
 		case cmd := <-r.commands:
-			if isNotice(cmd) {
+			if isNotice(cmd) || isTranscription(cmd) {
 				continue
 			}
 			if cmd["type"] != "response.create" {
@@ -470,7 +478,7 @@ func TestReconnectDoesNotRestoreHistoryAndAcceptsNextTurn(t *testing.T) {
 	r := newRig(t, func(cfg *Config) { cfg.Instructions = "元のシステム指示" })
 	r.utterance("user1")
 	r.wait("response.create")
-	r.send(map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": "user1", "transcript": "前の会話を覚えて"})
+	r.transcript("user1", "前の会話を覚えて")
 	for {
 		input := r.event(types.EventConversationInput{}).(types.EventConversationInput)
 		if input.Record.Role == types.RoleUser {
@@ -497,7 +505,7 @@ func TestReconnectDoesNotRestoreHistoryAndAcceptsNextTurn(t *testing.T) {
 			if item, _ := cmd["item"].(map[string]any); item != nil && strings.Contains(fmt.Sprint(item), "前の会話を覚えて") {
 				t.Fatal("前のセッションの会話を復元しました", cmd)
 			}
-			if cmd["type"] == "response.create" {
+			if cmd["type"] == "response.create" && !isTranscription(cmd) {
 				request = cmd
 			}
 		case <-r.ctx.Done():
@@ -590,14 +598,14 @@ func TestUserUtteranceRecordsAreShownOnScreen(t *testing.T) {
 	r := newRig(t)
 	r.utterance("user1")
 	r.wait("response.create")
-	r.send(map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": "user1", "transcript": "おはよう"})
+	r.transcript("user1", "おはよう")
 	if input := userInput(r); input.Record.Text != "おはよう" || input.Record.GenerationID == 0 || input.UserAlreadyKnows {
 		t.Fatal("発話が画面に出ません", input)
 	}
 	r = newRig(t)
 	r.utterance("user2")
 	r.wait("response.create")
-	r.send(map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": "user2", "transcript": ""})
+	r.transcript("user2", "")
 	if input := userInput(r); input.Record.Text != "" || !input.UserAlreadyKnows {
 		t.Fatal("空の発話が画面に出ます", input)
 	}
