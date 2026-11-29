@@ -270,7 +270,7 @@ func (s *stage) endTurn(ctx context.Context) {
 
 // firstResponseNotice は、先に作る一次応答にも、まだ結果がないことを明示する指示。
 // brainNotice は、結果が届いたあとに Realtime の会話へ足す内容。
-const firstResponseNotice = "答えを用意中。依頼を受け取ったことだけを短く伝えてください。取得結果や利用できる機能はまだ確認していないので、できる・できないの判断、本文の貼り付けの要求、依頼への回答はしないでください。"
+const firstResponseNotice = "答えを用意中。依頼を受け取ったことだけを短く伝えてください。結果が届くまで、依頼への回答や推測、実行できる・できないという判断、代わりの手順の案内はしないでください。"
 
 // brainResponse は、通常回答は Realtime に言い直させ、音読本文は既存の直接発話経路に渡す。
 func brainResponse(record types.ConversationRecord) types.ResponseRequest {
