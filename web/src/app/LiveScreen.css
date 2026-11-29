@@ -35,21 +35,17 @@
   grid-template-rows: auto 1fr;
   gap: 8px;
 }
-.live-controls-toggles,
-.live-controls-nav {
+.live-controls-toggles {
   display: grid;
   gap: 4px;
   width: 100%;
   min-width: 0;
 }
 .live-controls-toggles {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.live-controls-nav {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .live-controls-toggles .live-control-btn,
-.live-controls-nav .live-admin-btn {
+.live-controls-toggles .live-admin-btn {
   width: 100%;
   min-width: 0;
   padding-inline: 4px;
@@ -74,7 +70,6 @@
 }
 .live-controls-panel {
   display: grid;
-  grid-template-rows: auto auto;
   gap: 8px;
   min-width: 0;
   min-height: 0;

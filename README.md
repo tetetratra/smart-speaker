@@ -9,6 +9,7 @@
 ## 主な機能
 
 - 音声での会話。話しはじめると、読み上げ中の返答を止めて聞き取ります
+- 画面切替：「リモコン画面を開いて」「メイン画面に戻って」などと頼むと、AI が `navigate_screen` ツールで音声接続中の各端末の画面を切り替えます。リモコン・メモリ・予約は、メイン画面の「設定」からボタンでも開けます（ログはメイン画面にあります）
 - ホワイトボード：調べた結果や補足を画面に書き出します
 - 外部サービスの操作：Google Calendar の予定の確認・登録、SwitchBot での家電操作、Web 検索、設定ファイルに登録した MCP サーバーのツール
 - 長期メモリ：会話から覚えておくことを抽出し、次の会話で使います。「覚えて」「忘れて」と頼むか、AIの提案に了承すると、その場で追加・変更・削除します（画面からも確認・編集できます）
@@ -43,7 +44,7 @@ docker compose up --build
 | `cmd/smart-speaker` | サーバーの起動処理と部品をつなぐ配線、読み上げ音声の選択などの HTTP API |
 | `cmd/local-verify-realtime` | 外部 API を使わずに動かす確認用のサーバー |
 | `internal/` | 会話処理（`components/realtime`・`conversationflow`・`decision`・`brain` など）、ツールの登録と実行（`tools/`）、会話の状態の保存（`states/`） |
-| `internal/features/<名前>` | 本体に組み込む機能（長期メモリ・呼びかけ・予約ジョブ・ホワイトボード）。ストア・ツール・HTTP など 1 つの機能の部品を 1 つのディレクトリにまとめ、`cmd/smart-speaker` が直接つなぐ |
+| `internal/features/<名前>` | 本体に組み込む機能（長期メモリ・呼びかけ・予約ジョブ・ホワイトボード・画面切替）。ストア・ツール・HTTP など 1 つの機能の部品を 1 つのディレクトリにまとめ、`cmd/smart-speaker` が直接つなぐ |
 | `internal/plugin`、`internal/plugins/<名前>` | プラグインの受け口と、各プラグイン（config で有効にし、Plugin interface だけで本体とつながる機能） |
 | `web/` | ブラウザの画面（React）。`web/src` を、画面の切り替えと配線（`app/`）、本体の機能（`features/<名前>`）、任意機能（`plugins/<名前>`）、機能に依存しない土台（`shared/`）に分ける。依存は `app/` → `features/`・`plugins/` → `shared/` の一方向にする |
 | `services/local-stt` | 呼びかけ判定に使うローカルの文字起こし（faster-whisper） |
@@ -203,6 +204,7 @@ flowchart LR
         wakeModeTool["get_wake_mode<br/>set_wake_mode<br/>呼びかけモード"]
         volumeTool["【再生音量】<br/>set_playback_volume"]
         automationTool["register_job<br/>list_jobs<br/>update_job<br/>delete_job<br/>予約"]
+        navigationTool["navigate_screen<br/>画面切替"]
         whiteboardTool["set_whiteboard<br/>ホワイトボード表示"]
         locationTool["【現在地】<br/>get_current_location"]
     end
@@ -245,10 +247,14 @@ flowchart LR
     volumeStore <==>|"WebSocket<br/>/ws/playback-volume<br/>接続時・変更時の配信、画面からの変更"| browser
     automationTool <-.->|"登録・一覧・更新・削除"| automationStore
     locationTool -.->|"最後に受信した場所・更新日時の参照"| locationStore
+    navigationTool ==>|"WebSocket<br/>/ws/chat の会話履歴の差分<br/>画面切替の依頼"| browser
     whiteboardTool ==>|"WebSocket<br/>会話履歴経由<br/>ホワイトボードの内容"| browser
 ```
 
 ### 画面（web/）
+
+画面切替は `/ws/chat` で届く `navigate_screen` の成功結果を受けて、App が URL と表示を更新します。
+画面の再読み込みや音声の再接続は行いません。切断中の端末へ後から切替を適用することもありません。
 
 画面の部品と、サーバーとのやり取りです。画面が使うサーバーの API は、この図にまとめています。
 細い実線は値の受け渡し、太線はサーバーとの通信、点線は会話の状態の読み書きを表します。
@@ -274,7 +280,7 @@ flowchart LR
             bubble["SpeechBubble<br/>吹き出し"]
         end
         subgraph settings["SettingsScreen 設定画面"]
-            parts["状態表示・呼びかけ・読み上げ音声<br/>再生音量・MCP サーバー"]
+            parts["状態表示・呼びかけ・読み上げ音声<br/>再生音量・MCP サーバー<br/>リモコン・メモリ・予約へのボタン"]
         end
         pages["ほかの画面<br/>メモリ・予約・リモコン・ログ"]
     end

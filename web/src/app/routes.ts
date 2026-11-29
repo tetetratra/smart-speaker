@@ -13,6 +13,24 @@ const routes: { screen: Exclude<Screen, 'live'>; ui: string; path: string }[] = 
   { screen: 'settings', ui: 'settings', path: '/settings' },
 ]
 
+// ツール結果の差分を受け取ったときだけ切り替える。保存済みの履歴からは復元しない。
+export function screenFromMessage(message: unknown): Screen | undefined {
+  if (!message || typeof message !== 'object' || !('type' in message) || message.type !== 'conversation_records'
+    || !('records' in message) || !Array.isArray(message.records)) return
+  let screen: Screen | undefined
+  for (const record of message.records) {
+    if (record?.role !== 'tool' || record.source !== 'navigate_screen' || record.error || typeof record.output !== 'string') continue
+    try {
+      const output = JSON.parse(record.output)
+      if (output?.requested === true && !output.error
+        && (output.screen === 'live' || routes.some(route => route.screen === output.screen))) screen = output.screen
+    } catch {
+      // 不正な結果は画面切り替えに使わない。
+    }
+  }
+  return screen
+}
+
 // screenFromLocation は URL のクエリとパスから画面を決める。?ui= をパスより優先する。
 export function screenFromLocation(search: string, pathname: string): Screen {
   const ui = new URLSearchParams(search).get('ui')
@@ -43,6 +61,7 @@ export function useScreen(): [Screen, (screen: Screen) => void] {
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
   const navigate = useCallback((next: Screen) => {
+    if (next === screenFromLocation(window.location.search, window.location.pathname)) return
     window.history.pushState({}, '', screenURL(next, window.location.search))
     setScreen(next)
   }, [])

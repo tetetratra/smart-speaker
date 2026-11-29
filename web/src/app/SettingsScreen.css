@@ -3,6 +3,11 @@
   flex-direction: column;
   gap: 16px;
 }
+.settings-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .settings-section {
   display: grid;
   gap: 6px;
