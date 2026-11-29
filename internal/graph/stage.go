@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -16,8 +17,8 @@ type Stage struct {
 	Downstream chan types.Event
 	Run        func(context.Context)
 	CloseFn    func() error
-	// LatestOnly は応答出力キューで古い世代を捨てる。
-	LatestOnly bool
+	// EnqueueHook は受信待ちのキューへ値を積む前に適用する。
+	EnqueueHook eventqueue.EnqueueHook[types.Event]
 	// ReceiveFilter は最後の受け渡し後、処理開始前に接続部分で適用する。
 	ReceiveFilter func(context.Context, types.Event) bool
 	closeOnce     sync.Once
@@ -39,7 +40,7 @@ func (s *Stage) Close() error {
 	return err
 }
 
-// Receive は受信待ちの間に変わった世代も、処理へ渡す前に確認する。
+// Receive はチャネルから受け取った直後にフックを適用し、通過した値を処理へ渡す。
 func (s *Stage) Receive(ctx context.Context) (types.Event, bool) {
 	for {
 		select {

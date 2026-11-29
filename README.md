@@ -81,9 +81,13 @@ flowchart LR
     end
 
     subgraph g2["ストア"]
-        generationStore[("generation<br/>応答世代")]
         wakeModeStore[("wakemode<br/>まどろみモード")]
         ttsSelectionStore[("tts.Selector<br/>使う音声合成")]
+    end
+
+    subgraph generationFeature["features/generation：世代管理"]
+        generationStore[("Store<br/>現在の応答世代")]
+        generationFilter["世代判定フック<br/>投入時の整理・受信直後の再判定"]
     end
 
     browser ==>|"WebRTC<br/>マイク音声"| peer
@@ -108,20 +112,26 @@ flowchart LR
     rtSession -->|"EventRealtimeStatus<br/>Realtime接続状態"| chat
     ttsNode <==>|"HTTPS<br/>音声合成"| elevenLabs
     ttsNode <==>|"HTTP<br/>音声合成"| voicevox
+    generationStore -.->|"現在の世代を参照"| generationFilter
     rtIn <-.->|"世代の更新・判定"| generationStore
     rtOut <-.->|"世代の更新・判定"| generationStore
-    generationStore -.->|"古い世代の破棄"| segment
-    generationStore -.->|"古い世代の破棄"| ttsNode
-    generationStore -.->|"古い世代の破棄"| frame
-    generationStore -.->|"古い世代の破棄"| pace
-    generationStore -.->|"古い世代の破棄"| output
-    generationStore -.->|"古い世代の破棄"| chat
+    generationFilter -.->|"フックを注入"| segment
+    generationFilter -.->|"フックを注入"| ttsNode
+    generationFilter -.->|"フックを注入"| frame
+    generationFilter -.->|"フックを注入"| pace
+    generationFilter -.->|"フックを注入"| output
+    generationFilter -.->|"フックを注入"| chat
     rtIn -.->|"まどろみ・半覚醒の参照"| wakeModeStore
     rtSession -.->|"まどろみモードの切り替えで張り直す"| wakeModeStore
     clock -->|"DozeAction<br/>会話が途切れたら、まどろみに戻す"| wakeModeStore
     ttsSelectionStore -.->|"使う音声合成"| ttsNode
     browser <-.->|"参照・切替"| ttsSelectionStore
 ```
+
+世代ストア・世代の更新・古い応答出力を捨てる処理は、`internal/features/generation` にまとめています。
+上図の世代判定フックから各ステージへの破線は、組み立て時のフック注入を表し、イベントを流す辺や独立した実行ノードではありません。
+graph の配送・待機処理は汎用の投入フックと受信フックを呼ぶだけで、世代による選別のルールを持ちません。
+投入フックはキューに届いた最新世代を残し、受信フックはチャネルの受け渡し待ち中に世代が変わった場合も、処理を始める前に正本の世代で再判定します。
 
 ### 会話
 

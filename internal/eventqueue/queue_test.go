@@ -5,35 +5,6 @@ import (
 	"testing"
 )
 
-type item struct {
-	gen uint64
-	n   int
-}
-
-func TestQueueDropsOldIncludingLateResultsAndRetainsHighWater(t *testing.T) {
-	q := New(func(v item) (uint64, bool) { return v.gen, true })
-	for i := 0; i < 10000; i++ {
-		q.Push(item{1, i})
-	}
-	q.Push(item{2, 0})
-	q.Push(item{1, 10000})
-	q.Push(item{2, 1})
-	for i := 0; i < 2; i++ {
-		v, ok := q.Pop(context.Background())
-		if !ok || v != (item{2, i}) {
-			t.Fatal(v, ok)
-		}
-	}
-	q.Push(item{1, 9})
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, ok := q.Pop(ctx); ok {
-		t.Fatal("古い結果を受け入れた")
-	}
-	if len(q.items) != 0 {
-		t.Fatal(q.items)
-	}
-}
 func TestQueueAcceptsWhileConsumerBlocked(t *testing.T) {
 	q := New[int](nil)
 	for i := 0; i < 100000; i++ {
@@ -44,5 +15,31 @@ func TestQueueAcceptsWhileConsumerBlocked(t *testing.T) {
 		if !ok || v != i {
 			t.Fatal(i, v)
 		}
+	}
+}
+
+// フックのないキューはFIFOのまま、フック付きなら値の採否と待機列の整理を委譲する。
+func TestEnqueueHookChangesPendingAndRejectsInput(t *testing.T) {
+	q := New(func(items []int, value int) ([]int, bool) {
+		if value < 0 {
+			return items, false
+		}
+		if value == 0 {
+			return nil, true
+		}
+		return items, true
+	})
+	q.Push(1)
+	q.Push(2)
+	q.Push(-1)
+	if v, ok := q.Pop(context.Background()); !ok || v != 1 {
+		t.Fatal(v, ok)
+	}
+	q.Push(0)
+	if v, ok := q.Pop(context.Background()); !ok || v != 0 {
+		t.Fatal(v, ok)
+	}
+	if len(q.items) != 0 {
+		t.Fatal("待機列の整理が反映されていません", q.items)
 	}
 }
