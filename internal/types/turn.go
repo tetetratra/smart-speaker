@@ -118,3 +118,6 @@ const BrainRequestMetadataKey = "brain_request"
 
 // BrainSilentMetadataKey は、頭脳AIが何も話さないと判断したことを表す Metadata のキー。値は true。
 const BrainSilentMetadataKey = "brain_silent"
+
+// BrainReadAloudMetadataKey は、頭脳AIが用意した本文を言い換えずに話すことを表す Metadata のキー。値は true。
+const BrainReadAloudMetadataKey = "brain_read_aloud"

@@ -31,6 +31,29 @@ func (s *stage) decide(req types.EventDecisionRequest, choice types.DecisionChoi
 	s.handle(context.Background(), types.EventDecision{Decision: types.Decision{TurnID: req.TurnID, GenerationID: req.GenerationID, Choice: choice}})
 }
 
+// 音読本文が一次応答の候補より先に届いても、一次応答のあとに原文を直接発話させる。
+func TestReadAloudWaitsForFirstCandidate(t *testing.T) {
+	s := testStage()
+	s.committedUtterance(t, "read")
+	req := s.saidWithID(t, "read", "Drive の資料を読んで")
+	s.decide(req, types.DecisionDelegate)
+	brain := s.next(t).(types.EventBrainRequest)
+	body := "本文の第1段落です。\n\n第2段落です。"
+	s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{
+		Record: types.ConversationRecord{Role: types.RoleBackground, Source: types.BrainSource, Text: body, GenerationID: req.GenerationID,
+			Metadata: map[string]any{types.BrainRequestMetadataKey: brain.RequestID, types.BrainReadAloudMetadataKey: true}}, ModelAlreadyKnows: true}})
+	s.none(t)
+	s.candidate("read", types.CandidateFirst, "資料を確認するね。", true)
+	first := s.next(t).(types.EventResponseRequest)
+	answer := s.next(t).(types.EventResponseRequest)
+	if first.Text != "資料を確認するね。" || answer.Text != body || answer.Notice != "" || answer.GenerationID != req.GenerationID {
+		t.Fatal(first, answer)
+	}
+	if s.turn != nil {
+		t.Fatal("音読本文を送ったあともターンが残っています")
+	}
+}
+
 // 発話が確定したら、判定を待たずに、そのまま返す応答と一次応答の候補を作らせる。一次応答にだけ「答えを用意中。」を渡す。
 func TestCommittedRequestsCandidates(t *testing.T) {
 	s := testStage()

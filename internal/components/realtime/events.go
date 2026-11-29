@@ -311,7 +311,7 @@ func (s *stage) failCandidates(ctx context.Context) {
 	}
 }
 
-// speak は、渡された文章（先に作っておいた候補）を assistant の item として会話に足し、その item の ID で読み上げへ流す。
+// speak は、渡された文章（先に作っておいた候補や音読本文）を assistant の item として会話に足し、その item の ID で読み上げへ流す。
 // 読み上げ済みの記録や、遮られたときの修復は、ふつうの応答と同じくこの ID で扱える。
 func (s *stage) speak(ctx context.Context, gen types.GenerationID, text string) {
 	id := "item_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:24]
@@ -402,10 +402,16 @@ func (s *stage) maybeRespond(ctx context.Context) {
 	}
 	s.flushExternal()
 	req := s.pendingRequests[0]
-	// 先に作っておいた候補を話すときは、応答を作らせずに会話へ足して流す。続けて次の依頼も送れる。
+	gen := req.GenerationID
+	if req.NewGeneration {
+		change, _ := s.controller.Start("response/" + uuid.NewString())
+		s.emit(ctx, types.EventGenerationChanged{GenerationChanged: change})
+		gen = change.GenerationID
+	}
+	// 候補や音読本文は、応答を作らせずに会話へ足して流す。続けて次の依頼も送れる。
 	if req.Text != "" {
 		s.pendingRequests = s.pendingRequests[1:]
-		s.speak(ctx, req.GenerationID, req.Text)
+		s.speak(ctx, gen, req.Text)
 		s.maybeRespond(ctx)
 		return
 	}
@@ -417,12 +423,6 @@ func (s *stage) maybeRespond(ctx context.Context) {
 		s.externalRequested[id] = true
 	}
 	s.pendingRequests = s.pendingRequests[1:]
-	gen := req.GenerationID
-	if req.NewGeneration {
-		change, _ := s.controller.Start("response/" + uuid.NewString())
-		s.emit(ctx, types.EventGenerationChanged{GenerationChanged: change})
-		gen = change.GenerationID
-	}
 	response := map[string]any{"output_modalities": []string{"text"}, "metadata": map[string]string{"generation": strconv.FormatUint(uint64(gen), 10)}}
 	s.sendNotice(time.Now(), strings.TrimSpace(req.Notice))
 	s.transport.send(map[string]any{"type": "response.create", "response": response})

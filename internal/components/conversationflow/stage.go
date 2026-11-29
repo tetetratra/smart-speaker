@@ -226,7 +226,9 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 		}
 		var answer *types.ResponseRequest
 		if !silent {
-			answer = &types.ResponseRequest{GenerationID: t.generation, Notice: brainNotice(record.Text)}
+			response := brainResponse(record)
+			response.GenerationID = t.generation
+			answer = &response
 		}
 		// 一次応答の候補がまだできあがっていなければ、一次応答を話させるまで答えを持っておく。
 		if !t.firstSpoken {
@@ -244,7 +246,8 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 		return
 	}
 	// ターンの外の発話（後から届いた結果への対応など）は、ユーザーが話しても捨てない。ターンの途中なら、終わるまでためておく。
-	req := types.ResponseRequest{Notice: brainNotice(record.Text), NewGeneration: true}
+	req := brainResponse(record)
+	req.NewGeneration = true
 	if s.turn != nil {
 		s.held = append(s.held, req)
 		return
@@ -265,9 +268,17 @@ func (s *stage) endTurn(ctx context.Context) {
 	}
 }
 
-// firstResponseNotice と brainNotice は、応答のたびに Realtime の会話に足す知らせ。
-// 伝え方の指示は Realtime のシステムプロンプト（「頭脳AIとの分担」）に1回だけ書き、ここには毎回変わる中身だけを入れる。
-const firstResponseNotice = "答えを用意中。"
+// firstResponseNotice は、先に作る一次応答にも、まだ結果がないことを明示する指示。
+// brainNotice は、結果が届いたあとに Realtime の会話へ足す内容。
+const firstResponseNotice = "答えを用意中。依頼を受け取ったことだけを短く伝えてください。取得結果や利用できる機能はまだ確認していないので、できる・できないの判断、本文の貼り付けの要求、依頼への回答はしないでください。"
+
+// brainResponse は、通常回答は Realtime に言い直させ、音読本文は既存の直接発話経路に渡す。
+func brainResponse(record types.ConversationRecord) types.ResponseRequest {
+	if literal, _ := record.Metadata[types.BrainReadAloudMetadataKey].(bool); literal {
+		return types.ResponseRequest{Text: record.Text}
+	}
+	return types.ResponseRequest{Notice: brainNotice(record.Text)}
+}
 
 func brainNotice(text string) string {
 	return "## 用意した内容\n" + text

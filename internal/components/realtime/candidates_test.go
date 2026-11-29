@@ -94,3 +94,33 @@ func TestRequestWithTextSpeaksIt(t *testing.T) {
 		t.Fatal(record)
 	}
 }
+
+// ターン外に届いた音読本文も、新しい世代を始めてから直接発話し、再生成しない。
+func TestReadAloudStartsNewGeneration(t *testing.T) {
+	s := newTestStage(t)
+	previous := s.cfg.Generation.Current()
+	body := "第1段落です。\n\n第2段落です。"
+	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Text: body, NewGeneration: true}})
+	gen := s.cfg.Generation.Current()
+	if gen <= previous {
+		t.Fatal("新しい世代が始まっていません")
+	}
+	item := popCommand(t, s, "conversation.item.create")["item"].(map[string]any)
+	if item["content"].([]any)[0].(map[string]any)["text"] != body {
+		t.Fatal(item)
+	}
+	var spoken string
+	for len(s.response.Downstream) > 0 {
+		switch e := (<-s.response.Downstream).(type) {
+		case types.EventResponseText:
+			if e.GenerationID != gen {
+				t.Fatal(e)
+			}
+			spoken += e.Text
+		}
+	}
+	if spoken != body {
+		t.Fatalf("音読本文が変わっています: %q", spoken)
+	}
+	noCommand(t, s)
+}

@@ -139,6 +139,21 @@ func promptText(payload map[string]any) string {
 	return text.String()
 }
 
+// 音読本文は、URL・記号・改行を通常回答の整形で落とさず、直接発話の目印を付ける。
+func TestThinkPreservesReadAloudText(t *testing.T) {
+	body := "はじめに\n\n変数 __value__ と https://example.com/a を確認します。\n次の段落です。"
+	reply, err := json.Marshal(map[string]any{"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": "## 音読\n" + body}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := testStage(t, &fakeAPI{replies: []string{string(reply)}}, &lightTool{})
+	s.think(context.Background(), types.BrainRequest{RequestID: "read", GenerationID: s.cfg.Generation.Current()})
+	got := records(s)
+	if len(got) != 1 || got[0].Record.Text != body || got[0].Record.Metadata[types.BrainReadAloudMetadataKey] != true {
+		t.Fatalf("音読本文が変わっています: %#v", got)
+	}
+}
+
 // 履歴にキャッシュの境目を置く。前回の履歴で始まるときは、前回の末尾と今回の末尾の2か所に置き、毎回変わる依頼と日時には置かない。
 func TestPromptPutsCacheBreakpointsAtPreviousAndCurrentHistoryEnd(t *testing.T) {
 	s := testStage(t, &fakeAPI{}, &lightTool{})

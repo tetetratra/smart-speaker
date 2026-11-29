@@ -174,12 +174,16 @@ const failedText = "エラーのため答えを用意できませんでした。
 const silentText = "[頭脳AIは何も話さないと判断しました]"
 
 // say は話す内容を記録として返す。silent なら何も話さないことを記録し、会話の流れには応答させない印を付ける。
-// 話す内容は realtime-response が話し言葉にして伝え、その発話が画面に出るので、この記録は画面に出さない。
+// 通常回答は realtime-response が話し言葉にし、音読本文はそのまま伝える。その発話が画面に出るので、この記録は画面に出さない。
 func (s *stage) say(ctx context.Context, req types.BrainRequest, text string, silent bool) {
 	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
 	if silent {
 		text = silentText
 		metadata[types.BrainSilentMetadataKey] = true
+	} else if body, ok := strings.CutPrefix(strings.TrimSpace(text), "## 音読\n"); ok && strings.TrimSpace(body) != "" {
+		// 音読本文には URL や Markdown の記号もあり得るので、通常回答向けの除去・整形はしない。
+		text = strings.TrimSpace(body)
+		metadata[types.BrainReadAloudMetadataKey] = true
 	} else {
 		text = speakable(text)
 	}
