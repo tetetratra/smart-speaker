@@ -67,7 +67,7 @@ func testStage(t *testing.T, api *fakeAPI, tool tools.Handler) *stage {
 	gen.Next()
 	return &stage{node: &graph.Stage{Downstream: make(chan types.Event, 20)}, cfg: Config{APIKey: "local-test", Endpoint: server.URL, Client: server.Client(),
 		Model: "brain-model", ReasoningEffort: "low",
-		Instructions: "頭脳AIの指示", Tools: []any{map[string]any{"type": "function", "name": "switchbot_execute_scene"}},
+		Instructions: "頭脳AIの指示", Tools: func() []any { return []any{map[string]any{"type": "function", "name": "switchbot_execute_scene"}} },
 		Executor: execution.New(map[string]tools.Handler{"switchbot_execute_scene": tool}), History: history, Memory: memories, Generation: gen}}
 }
 

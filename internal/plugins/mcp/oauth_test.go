@@ -30,6 +30,8 @@ type fakeAuthServer struct {
 	mu         sync.Mutex
 	registered []string
 	tokenForms []url.Values
+	// mcpDown が true なら、MCP のエンドポイントは認可していても 500 を返す。
+	mcpDown bool
 }
 
 func newFakeAuthServer(t *testing.T) *fakeAuthServer {
@@ -43,6 +45,13 @@ func newFakeAuthServerWith(t *testing.T, googleLike bool) *fakeAuthServer {
 	mcpHandler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return mcpServer }, nil)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		down := f.mcpDown
+		f.mu.Unlock()
+		if down && r.Header.Get("Authorization") != "" {
+			http.Error(w, "down", http.StatusInternalServerError)
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer access-2" {
 			if !f.googleLike {
 				w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+f.URL+`/custom-prm"`)
@@ -165,9 +174,12 @@ func TestOAuthFlow(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != settingsPath {
 		t.Fatalf("callback: %d %s", rec.Code, rec.Body.String())
 	}
-	// 認可したあとは、再起動すると使える状態になる。認可の URL はもう出さない。
-	if got := serverStates(t, mux); got["auth"].State != stateRestartRequired || got["auth"].AuthURL != "" {
+	// 認可したら、再起動せずにその場でツールを読み込み、使える状態になる。認可の URL はもう出さない。
+	if got := serverStates(t, mux); got["auth"].State != stateReady || got["auth"].ToolCount != 1 || got["auth"].AuthURL != "" {
 		t.Fatalf("認可後の状態 = %+v", got["auth"])
+	}
+	if out, err := toolByName(t, p, "auth__echo").Run(context.Background(), map[string]any{"text": "now"}); err != nil || !strings.HasPrefix(out["result"].(string), "echo: now") {
+		t.Fatalf("認可後のツール: %#v %v", out, err)
 	}
 	exchange := f.tokenForms[0]
 	if exchange.Get("code") != "the-code" || exchange.Get("code_verifier") == "" || exchange.Get("resource") != f.URL+"/mcp" {
@@ -201,6 +213,44 @@ func TestOAuthFlow(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "access-2") || !strings.Contains(string(data), "dynamic-client") {
 		t.Fatalf("保存した内容 = %s", data)
+	}
+}
+
+// 認可したあとにツールを読み込めなければ理由を出し、ほかのサーバーのツールはそのまま使える。
+func TestOAuthReloadFailureKeepsOtherServers(t *testing.T) {
+	f := newFakeAuthServer(t)
+	other := newTestHTTPServer(t, nil)
+	cfg := Config{Servers: map[string]ServerConfig{
+		"auth":  {URL: f.URL + "/mcp", OAuth: &OAuthConfig{}, AllowedTools: []string{"echo"}},
+		"other": {URL: other.URL, AllowedTools: []string{"echo"}},
+	}}
+	p := newPluginIn(t, t.TempDir(), cfg)
+	mux := http.NewServeMux()
+	p.RegisterHTTP(mux)
+	if got := strings.Join(toolNames(p), ","); got != "other__echo" {
+		t.Fatalf("認可前のツール = %s", got)
+	}
+
+	f.mu.Lock()
+	f.mcpDown = true
+	f.mu.Unlock()
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth/mcp/start?server=auth", nil))
+	location, _ := url.Parse(rec.Header().Get("Location"))
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth/mcp/callback?code=c&state="+url.QueryEscape(location.Query().Get("state")), nil))
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("callback: %d %s", rec.Code, rec.Body.String())
+	}
+	got := serverStates(t, mux)
+	if got["auth"].State != stateError || got["auth"].Message == "" || got["auth"].ToolCount != 0 {
+		t.Fatalf("読み込めなかったときの状態 = %+v", got["auth"])
+	}
+	if got["other"].State != stateReady || got["other"].ToolCount != 1 {
+		t.Fatalf("ほかのサーバーの状態 = %+v", got["other"])
+	}
+	if names := strings.Join(toolNames(p), ","); names != "other__echo" {
+		t.Fatalf("読み込めなかったあとのツール = %s", names)
 	}
 }
 

@@ -93,8 +93,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	services.ToolSchemas, services.ToolHandlers = buildToolRegistry(cfg, memoryStore, services)
-	executor := execution.New(services.ToolHandlers)
+	services.Tools = buildToolRegistry(memoryStore, services)
+	executor := execution.NewDynamic(services.Tools.Handlers)
 	services.Runner = script.New(executor.Execute, services.AutomationStage.Deliver).WithTitle(executor.Title)
 	server, chatStage, err := buildHTTPServer(cfg, memoryStore, services)
 	if err != nil {
@@ -193,9 +193,9 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 		return appStages{}, fmt.Errorf("failed to init memory creator hook: %w", err)
 	}
 
-	toolSchemas, toolHandlers := services.ToolSchemas, services.ToolHandlers
-	if toolHandlers == nil {
-		toolSchemas, toolHandlers = buildToolRegistry(cfg, memoryStore, services)
+	toolRegistry := services.Tools
+	if toolRegistry == nil {
+		toolRegistry = buildToolRegistry(memoryStore, services)
 	}
 	// Realtime はツールを持たず会話だけで返事をするので、ツールの使い方を含むプラグインの指示は頭脳AIにだけ渡す。
 	rt, err := realtime.NewStages(realtime.Config{
@@ -216,7 +216,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	stages.brain, err = brain.NewStage(brain.Config{APIKey: cfg.APIKey, Endpoint: cfg.Brain.Endpoint,
 		Model: cfg.Brain.Model, ReasoningEffort: cfg.Brain.ReasoningEffort,
 		Instructions: plugin.Instructions(cfg.BrainSystemPrompt, services.Plugins),
-		Tools:        toolSchemas, Executor: execution.New(toolHandlers),
+		Tools:        toolRegistry.Definitions, Executor: execution.NewDynamic(toolRegistry.Handlers),
 		History: historyStore, Memory: memoryStore, Generation: generationStore,
 	})
 	if err != nil {
@@ -270,14 +270,15 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	return stages, nil
 }
 
-func buildToolRegistry(cfg app.Config, memoryStore *memory.Store, services runtimeServices) ([]any, map[string]tools.Handler) {
-	reg := registry.New(registry.Config{AppContext: services.AppContext,
+func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *registry.Registry {
+	plugins := services.Plugins
+	return registry.New(registry.Config{AppContext: services.AppContext,
 		WakeMode:    services.WakeMode,
 		Automations: services.Automations,
 		Memory:      memoryStore,
-		PluginTools: plugin.Tools(services.Plugins),
+		// MCP の認可の直後に増えたツールも使えるよう、プラグインのツールは呼ぶたびに集め直す。
+		PluginTools: func() []tools.Handler { return plugin.Tools(plugins) },
 	})
-	return reg.Definitions(), reg.Handlers()
 }
 
 func wireGraph(g *graph.Graph, s appStages) {

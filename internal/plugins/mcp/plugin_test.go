@@ -222,7 +222,7 @@ func TestOptionalArgumentsDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := registry.New(registry.Config{PluginTools: []tools.Handler{h}})
+	reg := registry.New(registry.Config{PluginTools: func() []tools.Handler { return []tools.Handler{h} }})
 	// API に送る JSON でも false が省略されず、任意引数が必須にならないことを確認する。
 	data, err := json.Marshal(reg.Definitions())
 	if err != nil {

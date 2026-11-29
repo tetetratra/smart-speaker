@@ -30,6 +30,8 @@ type server struct {
 
 	mu      sync.Mutex
 	session *sdk.ClientSession
+	// loadMu は、認可の直後のツールの読み込み直しが重ならないようにする。
+	loadMu sync.Mutex
 }
 
 func newServer(appCtx context.Context, serverName string, cfg ServerConfig, oauth *oauthManager) *server {

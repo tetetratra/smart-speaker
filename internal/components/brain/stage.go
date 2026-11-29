@@ -33,8 +33,9 @@ type Config struct {
 	ReasoningEffort string
 	// Instructions は頭脳AIへの指示（システムプロンプトとプラグインの指示）。
 	Instructions string
-	// Tools は function calling 用のツール定義。組み込みの web_search はここに含めず、頭脳AIが足す。
-	Tools      []any
+	// Tools は function calling 用のツール定義を返す。呼び出しのたびに取り直すので、あとから増えたツールも渡る。
+	// 組み込みの web_search はここに含めず、頭脳AIが足す。nil ならツールは web_search だけ。
+	Tools      func() []any
 	Executor   *execution.Executor
 	History    *conversationhistory.Store
 	Memory     *memory.Store
@@ -74,6 +75,14 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 	s := &stage{cfg: cfg}
 	s.node = &graph.Stage{Name: "brain", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s.node, nil
+}
+
+// tools は、いま頭脳AIに渡すツール定義の複製を返す。
+func (s *stage) tools() []any {
+	if s.cfg.Tools == nil {
+		return []any{}
+	}
+	return append([]any{}, s.cfg.Tools()...)
 }
 
 func (s *stage) run(ctx context.Context) {
@@ -272,7 +281,7 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 		"model":        s.cfg.Model,
 		"instructions": s.cfg.Instructions,
 		"input":        input,
-		"tools":        append(append([]any{}, s.cfg.Tools...), map[string]any{"type": "web_search"}),
+		"tools":        append(s.tools(), map[string]any{"type": "web_search"}),
 		// 依頼をまたぐ会話の状態は持たせず、依頼ごとに履歴をすべて渡す。依頼の中の続きは previous_response_id でつなぐので、応答は保存する。
 		"store":                true,
 		"prompt_cache_options": map[string]any{"mode": "explicit", "ttl": "30m"},

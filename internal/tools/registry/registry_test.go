@@ -87,7 +87,7 @@ func assertRegistered(t *testing.T, reg *Registry, name string) {
 
 // definitionByName は登録済みの tool 定義（アプリ内のメタデータを含む）を名前で探す。
 func definitionByName(r *Registry, name string) (map[string]any, bool) {
-	for _, e := range r.entries {
+	for _, e := range r.all() {
 		if e.def == nil {
 			continue
 		}
@@ -100,10 +100,24 @@ func definitionByName(r *Registry, name string) (map[string]any, bool) {
 
 // プラグインのツールは、定義を持つものだけ登録する。
 func TestRegistryPluginTools(t *testing.T) {
-	reg := New(Config{PluginTools: []tools.Handler{definedTool{name: "plugin_tool"}, undefinedTool{}}})
+	reg := New(Config{PluginTools: func() []tools.Handler { return []tools.Handler{definedTool{name: "plugin_tool"}, undefinedTool{}} }})
 	assertRegistered(t, reg, "plugin_tool")
 	if _, ok := reg.Handlers()["undefined_tool"]; ok {
 		t.Fatal("定義のないツールが登録されました")
+	}
+}
+
+// あとから増えたプラグインのツールも、作り直さずに定義とハンドラに出る。
+func TestRegistryPluginToolsAddedLater(t *testing.T) {
+	var current []tools.Handler
+	reg := New(Config{PluginTools: func() []tools.Handler { return current }})
+	if _, ok := reg.Handlers()["later_tool"]; ok {
+		t.Fatal("まだないツールが登録されています")
+	}
+	current = []tools.Handler{definedTool{name: "later_tool"}}
+	assertRegistered(t, reg, "later_tool")
+	if _, ok := reg.Handlers()["later_tool"]; !ok {
+		t.Fatal("あとから増えたツールのハンドラがありません")
 	}
 }
 

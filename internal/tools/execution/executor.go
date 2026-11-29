@@ -10,16 +10,29 @@ import (
 
 // Executor は会話と予約で共有する、1回分のツール実行処理。
 type Executor struct {
-	handlers map[string]tools.Handler
+	// handlers は、いま使えるツールを返す。MCP の認可の直後などにツールが増えるので、呼ぶたびに取り直す。
+	handlers func() map[string]tools.Handler
 }
 
+// New は、決まったツールで実行器を作る。
 func New(handlers map[string]tools.Handler) *Executor {
+	return NewDynamic(func() map[string]tools.Handler { return handlers })
+}
+
+// NewDynamic は、実行のたびに handlers からツールを取り直す実行器を作る。
+func NewDynamic(handlers func() map[string]tools.Handler) *Executor {
 	return &Executor{handlers: handlers}
+}
+
+func (e *Executor) handler(name string) (tools.Handler, bool) {
+	h, ok := e.handlers()[name]
+	return h, ok
 }
 
 // Title は、画面に出すツールのタイトルを引数から作る。タイトルを持たないツールや引数が壊れているときは空。
 func (e *Executor) Title(name string, arguments json.RawMessage) string {
-	provider, ok := e.handlers[name].(tools.TitleProvider)
+	h, _ := e.handler(name)
+	provider, ok := h.(tools.TitleProvider)
 	if !ok {
 		return ""
 	}
@@ -42,7 +55,7 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 		result = map[string]any{"error": err.Error()}
 	} else if argsErr != nil || args == nil {
 		result = map[string]any{"error": "invalid tool arguments"}
-	} else if handler, ok := e.handlers[req.Name]; !ok {
+	} else if handler, ok := e.handler(req.Name); !ok {
 		result = map[string]any{"error": "unknown function: " + req.Name}
 	} else {
 		out, err := handler.Run(ctx, args)

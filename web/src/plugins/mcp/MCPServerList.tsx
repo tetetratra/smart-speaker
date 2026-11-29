@@ -10,8 +10,6 @@ export function stateLabel(server: MCPServer): string {
       return server.oauth ? `認可済み・ツール${server.tool_count}個` : `接続済み・ツール${server.tool_count}個`
     case 'unauthorized':
       return '未認可'
-    case 'restart_required':
-      return '認可済み・再起動すると使えます'
     case 'error':
       return '接続できません'
     case 'disabled':
@@ -19,7 +17,8 @@ export function stateLabel(server: MCPServer): string {
   }
 }
 
-// 設定画面の MCP サーバーの欄の中身。未認可のサーバーには認可のボタンを出し、認可済みのサーバーには認可済みと出す。
+// 設定画面の MCP サーバーの欄の中身。未認可のサーバーには認可のボタンを出し、認可済みのサーバーには読み込んだツールの数を出す。
+// 認可するとサーバーがその場でツールを読み込んでから設定画面へ戻すので、戻ったときの一覧には読み込んだ結果が出る。
 // 設定画面を開いている間だけ置かれるので、置かれるたびに（設定画面を開くたびに）一覧を取り直す。
 export function MCPServerList() {
   const [servers, setServers] = useState<MCPServer[]>([])
