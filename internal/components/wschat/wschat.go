@@ -154,7 +154,7 @@ func messageForEvent(evt types.Event) (map[string]any, string, bool) {
 		msg = map[string]any{"type": "playback_stop", "generation_id": uint64(p.GenerationID)}
 	case types.EventRealtimeStatus:
 		p := ev.RealtimeStatus
-		msg = map[string]any{"type": "realtime_status", "status": p.Status, "message": p.Message}
+		msg = map[string]any{"type": "realtime_status", "status": p.Status}
 
 	case types.EventRTCSignal:
 		sig := ev.RTCSignal
@@ -165,19 +165,9 @@ func messageForEvent(evt types.Event) (map[string]any, string, bool) {
 			"candidate": sig.Candidate,
 		}
 	case types.EventSpeechStart:
-		speech := ev.SpeechEvent
-		msg = map[string]any{
-			"type":        "speech_start",
-			"source":      speech.Source,
-			"captured_at": speech.CapturedAt.Format(time.RFC3339Nano),
-		}
+		msg = map[string]any{"type": "speech_start"}
 	case types.EventSpeechEnd:
-		speech := ev.SpeechEvent
-		msg = map[string]any{
-			"type":        "speech_end",
-			"source":      speech.Source,
-			"captured_at": speech.CapturedAt.Format(time.RFC3339Nano),
-		}
+		msg = map[string]any{"type": "speech_end"}
 	case types.EventConversationRecordAdded:
 		record := ev.ConversationRecord
 		msg = map[string]any{"type": "conversation_records", "records": []map[string]any{recordMessage(record)}}
@@ -195,7 +185,6 @@ func recordMessage(record types.ConversationRecord) map[string]any {
 		"text":          record.Text,
 		"source":        record.Source,
 		"title":         record.Title,
-		"external":      record.External,
 		"call_id":       record.CallID,
 		"arguments":     record.Arguments,
 		"output":        record.Output,

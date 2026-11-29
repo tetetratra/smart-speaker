@@ -1,12 +1,5 @@
 package types
 
-import "time"
-
-// SpeechEvent は文字起こしの終了イベントを表します。
-type SpeechEvent struct {
-	Source     string
-	CapturedAt time.Time
-}
 
 // AgentTimelineEnd は speechsegment が1つの応答の読み上げ単位をすべて発行し終えたことを表します。
 type AgentTimelineEnd struct {

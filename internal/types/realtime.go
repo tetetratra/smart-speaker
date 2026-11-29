@@ -32,6 +32,5 @@ type AudioFrame struct {
 	SegmentDuration time.Duration `json:"-"`
 }
 type RealtimeStatus struct {
-	Status  string
-	Message string
+	Status string
 }

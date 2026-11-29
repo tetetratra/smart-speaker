@@ -9,6 +9,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/types"
+	"log"
 	"strconv"
 	"time"
 )
@@ -181,8 +182,13 @@ func (s *stage) forward(ctx context.Context, node *graph.Stage) {
 		s.queue.Push(incoming{event: e})
 	}
 }
+
+// status は接続状態を画面へ知らせる。画面には状態だけを出すので、エラーの中身はログに残す。
 func (s *stage) status(ctx context.Context, status, message string) {
-	s.emit(ctx, types.EventRealtimeStatus{RealtimeStatus: types.RealtimeStatus{Status: status, Message: message}})
+	if message != "" {
+		log.Printf("Realtime: %s: %s", status, message)
+	}
+	s.emit(ctx, types.EventRealtimeStatus{RealtimeStatus: types.RealtimeStatus{Status: status}})
 }
 func (s *stage) run(ctx context.Context) {
 	defer close(s.response.Downstream)

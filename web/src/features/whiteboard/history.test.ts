@@ -60,7 +60,7 @@ test('ツールの記録は呼び出しと結果を1件で持ち、記録の err
 
 test('後から届いた結果や通知は差し込みとして出し、見出しの名前は source をそのまま出す', () => {
   const entries = historyEntries([
-    record('search', { role: 'background', source: 'web_search', title: '天気', text: '検索結果', external: true }),
+    record('search', { role: 'background', source: 'web_search', title: '天気', text: '検索結果' }),
     record('notice', { role: 'background', source: 'claude_code', title: 'READMEを直して', text: '通知' }),
   ])
   assert.deepEqual(entries.map(entry => [entry.kind, entry.name, entry.title]), [

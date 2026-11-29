@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	types "github.com/tetetratra/smart-speaker/internal/types"
@@ -30,8 +29,6 @@ func (g *Graph) shouldLogForwardEvent(eventType reflect.Type) bool {
 // eventDetail は、転送ログでイベント名の後ろに添える要約を返す。要約しないイベントは false。
 func eventDetail(evt types.Event) (string, bool) {
 	switch e := evt.(type) {
-	case types.EventSpeechEnd:
-		return formatSpeechEventDetail(e.SpeechEvent), true
 	case types.EventConversationRecordAdded:
 		return formatRecordDetail(e.ConversationRecord), true
 	case types.EventDecision:
@@ -94,16 +91,6 @@ func formatRecordDetail(record types.ConversationRecord) string {
 }
 
 const recordDetailChars = 40
-
-func formatSpeechEventDetail(speech types.SpeechEvent) string {
-	parts := []string{
-		fmt.Sprintf("at=%s", speech.CapturedAt.Format(time.RFC3339Nano)),
-	}
-	if speech.Source != "" {
-		parts = append(parts, fmt.Sprintf("source=%s", speech.Source))
-	}
-	return strings.Join(parts, ", ")
-}
 
 func formatTimelineItemDetail(item types.TimelineItem) string {
 	parts := []string{
