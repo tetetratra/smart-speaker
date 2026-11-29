@@ -58,7 +58,7 @@ python3 -m unittest discover -s services/local-stt
 
 ## 外部 API を使わないローカル確認
 
-偽の Realtime API と VOICEVOX 互換のサービスにつないで、アプリを起動します。本物の API キーや家電の操作は使いません。
+偽の Realtime API・Decisions API・Responses API と VOICEVOX 互換のサービスにつないで、アプリを起動します。本物の API キーや家電の操作は使いません。
 
 ```sh
 npm ci
@@ -74,7 +74,7 @@ curl -X POST http://127.0.0.1:18082/debug/utterance -d '{"text":"最初の会話
 curl -X POST http://127.0.0.1:18082/debug/utterance -d '{"text":"割り込み後の会話"}'
 ```
 
-「ホワイトボード:」で始まる発話を送ると、モデルがツール（`set_whiteboard`）を呼ぶ応答を返します。ツールの経路を確かめるときに使います。
+「ホワイトボード:」で始まる発話を送ると、振り分けで頭脳AIに任され、頭脳AIがツール（`set_whiteboard`）を呼んでから答えを返します。頭脳AIとツールの経路を確かめるときに使います。
 
 ```sh
 curl -X POST http://127.0.0.1:18082/debug/utterance -d '{"text":"ホワイトボード:今日の予定"}'
