@@ -131,9 +131,6 @@ var legacyEnvVars = map[string]string{
 	"ELEVENLABS_VOICE_ID":               "tts.elevenlabs.voice_id",
 	"ELEVENLABS_MODEL_ID":               "tts.elevenlabs.model",
 	"WAKE_MODE_STORE_PATH":              "wake.store_path",
-	"GOOGLE_REDIRECT_URL":               "plugins.googlecalendar.redirect_url",
-	"GOOGLE_OAUTH_SCOPE":                "plugins.googlecalendar.scope",
-	"GOOGLE_OAUTH_TOKEN_PATH":           "plugins.googlecalendar.token_path",
 	"WS_ADDR":                           "server.ws_addr",
 	"WEB_DIST_DIR":                      "server.web_dist_dir",
 }

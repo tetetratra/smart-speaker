@@ -33,7 +33,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/plugins/claudecode"
-	"github.com/tetetratra/smart-speaker/internal/plugins/googlecalendar"
 	mcpplugin "github.com/tetetratra/smart-speaker/internal/plugins/mcp"
 	"github.com/tetetratra/smart-speaker/internal/plugins/playbackvolume"
 	"github.com/tetetratra/smart-speaker/internal/plugins/switchbot"
@@ -339,10 +338,6 @@ func buildPlugins(deps plugin.Deps) ([]plugin.Plugin, error) {
 	if err != nil {
 		return nil, err
 	}
-	calendar, err := googlecalendar.New(deps)
-	if err != nil {
-		return nil, err
-	}
 	claudeCode, err := claudecode.New(deps)
 	if err != nil {
 		return nil, err
@@ -355,7 +350,6 @@ func buildPlugins(deps plugin.Deps) ([]plugin.Plugin, error) {
 		userlocation.New(deps),
 		playbackvolume.New(deps),
 		switchBot,
-		calendar,
 		claudeCode,
 		mcp,
 	}, nil

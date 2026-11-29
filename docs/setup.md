@@ -81,12 +81,6 @@ curl -X POST http://127.0.0.1:18082/debug/utterance -d '{"text":"ホワイトボ
 
 ## 外部サービス連携の設定
 
-### Google Calendar
-
-1. Google Cloud で OAuth クライアントを作り、`GOOGLE_CLIENT_ID` と `GOOGLE_CLIENT_SECRET` を設定します。
-2. コールバック URL を、OAuth クライアントの承認済みリダイレクト URI に登録します。既定は `http://localhost:8081/oauth/google/callback` で、変える場合は `config.yaml` の `plugins.googlecalendar.redirect_url` に書きます。
-3. サーバーを起動し、`http://localhost:8081/oauth/google/start` を開いて認可します。本番サーバーで認可するときは、[デプロイ](deploy.md#外部サービスの認可と準備)を参照してください。
-
 ### MCP サーバー
 
 `config.yaml` の `plugins.mcp.servers` に MCP サーバーを書くと、そのツールを会話から使えます（書き方は `config.sample.yaml`）。

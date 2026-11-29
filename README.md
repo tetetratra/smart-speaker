@@ -10,7 +10,7 @@
 
 - 音声での会話。話しはじめると、読み上げ中の返答を止めて聞き取ります
 - ホワイトボード：調べた結果や補足を画面に書き出します
-- 外部サービスの操作：Google Calendar の予定の確認・登録、SwitchBot での家電操作、Web 検索、設定ファイルに登録した MCP サーバーのツール
+- 外部サービスの操作：SwitchBot での家電操作、Web 検索、設定ファイルに登録した MCP サーバーのツール
 - 長期メモリ：会話から覚えておくことを抽出し、次の会話で使います。「覚えて」「忘れて」と頼むか、AIの提案に了承すると、その場で追加・変更・削除します（画面からも確認・編集できます）
 - 予約ジョブ：「10分後に起こして」「平日8時に〜して」などと会話から登録できます
 - まどろみモード：発話には反応せず、キャラクターエリアのタップで半覚醒になり、会話が途切れるとまどろみに戻ります
@@ -214,7 +214,6 @@ flowchart LR
 
     subgraph toolset["ツール"]
         claudeCodeTool["【Claude Code】<br/>ask_claude_code<br/>answer_claude_code_permission<br/>cancel_claude_code<br/>list_claude_code_sessions<br/>read_claude_code_session<br/>（agentbridge.Service）"]
-        calendarTool["【Googleカレンダー】<br/>google_calendar_list<br/>google_calendar_create<br/>google_calendar_update"]
         mcpTool["【MCP】<br/>&lt;サーバー名&gt;__&lt;ツール名&gt;<br/>config.yaml に登録したサーバーのツール"]
         switchBotTool["【SwitchBot】<br/>switchbot_execute_scene"]
         memoryTool["list_memories<br/>add_memory<br/>update_memory<br/>delete_memory<br/>長期メモリ"]
@@ -228,9 +227,6 @@ flowchart LR
 
 
     agentBridge{{"agent-bridge<br/>Claude Code連携（Mac）"}}
-    googleCalendar{{"Google Calendar API<br/>https://www.googleapis.com/calendar/v3"}}
-    googleOAuth{{"Google OAuth<br/>カレンダーの認可"}}
-    googleTokenStore[("【Googleカレンダー】<br/>google_oauth_token.json<br/>Googleの認証トークン")]
     mcpRemote{{"リモートの MCP サーバー<br/>Streamable HTTP（url）"}}
     mcpLocal{{"ローカルの MCP サーバー<br/>stdio の子プロセス（command）"}}
     mcpAuthServer{{"MCP サーバーの認可サーバー<br/>OAuth"}}
@@ -250,9 +246,6 @@ flowchart LR
     claudeCodeTool <==>|"HTTP<br/>依頼・承認・取消・参照"| agentBridge
     agentBridge -->|"HTTP<br/>Claude Codeの通知"| claudeCodeTool
     claudeCodeTool -->|"Deliver<br/>Claude Codeの通知"| gateway
-    calendarTool <==>|"HTTPS<br/>予定の参照・作成・更新"| googleCalendar
-    calendarTool <-.->|"読み出し・更新後の保存"| googleTokenStore
-    calendarTool <==>|"HTTPS<br/>トークンの更新"| googleOAuth
     mcpTool <==>|"HTTPS<br/>tools/list（起動時）・tools/call<br/>OAuth のサーバーにはアクセストークンを付ける"| mcpRemote
     mcpTool <==>|"stdio<br/>tools/list（起動時）・tools/call"| mcpLocal
     mcpTool <==>|"HTTPS<br/>トークンの更新"| mcpAuthServer
@@ -356,7 +349,7 @@ sequenceDiagram
     participant clock as conversationclock
     participant brain as brain
     participant rapi as Responses API
-    participant cal as google_calendar_list
+    participant cal as calendar__list_events<br/>（MCP のツール）
     participant speak as 読み上げ<br/>（segment・tts・output）
 
     user->>rtin: マイク音声（WebRTC）<br/>ユーザーの声を届ける
@@ -390,7 +383,7 @@ sequenceDiagram
     and 同時に進む②：頭脳AI（答えを用意する）
         flow->>brain: EventBrainRequest<br/>答えを用意させる
         brain->>rapi: 全履歴・長期メモリ・ツール定義<br/>何をすべきか考えさせる
-        rapi-->>brain: function_call google_calendar_list<br/>予定を見る必要があると判断した
+        rapi-->>brain: function_call calendar__list_events<br/>予定を見る必要があると判断した
         brain->>cal: ツールの実行<br/>明日の予定を取得する
         cal-->>brain: 実行の結果<br/>予定の一覧
         brain->>recorder: EventConversationInput<br/>ツールを使ったことを保存させ、画面のホワイトボードにも出す
