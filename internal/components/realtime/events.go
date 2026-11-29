@@ -46,7 +46,7 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		return
 	}
 	s.refreshWakeConversation()
-	// 呼びかけ前にクラウド側へ残った音声イベントは、呼びかけ判定には使わない。
+	// まどろみへ戻る前にクラウド側へ残った音声イベントも受け付けない。
 	if s.wakeGated {
 		switch e.Type {
 		case "input_audio_buffer.committed":
@@ -75,16 +75,11 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 			s.transport.send(map[string]any{"type": "input_audio_buffer.append", "audio": encodeAudio(pcm)})
 		}
 		s.pendingAudio = nil
-		pendingWake := s.pendingWake
-		s.pendingWake = nil
-		for _, utterance := range pendingWake {
-			s.localWake(ctx, utterance)
-		}
 		s.status(ctx, "connected", "")
 		s.flushExternal()
 		s.maybeRespond(ctx)
 	case "input_audio_buffer.speech_started":
-		// 呼びかけ後の会話中は、ユーザーの発話ごとに会話中の時間を数え直す。
+		// 半覚醒中は、ユーザーの発話ごとに継続時間を数え直す。
 		if s.cfg.WakeMode != nil {
 			s.cfg.WakeMode.Touch(time.Now())
 		}
@@ -103,6 +98,9 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		s.emit(ctx, types.EventGenerationChanged{GenerationChanged: change})
 		s.emit(ctx, types.EventSpeechStart{SpeechEvent: types.SpeechEvent{Source: "realtime-vad", CapturedAt: time.Now()}})
 	case "input_audio_buffer.speech_stopped":
+		if s.cfg.WakeMode != nil {
+			s.cfg.WakeMode.Touch(time.Now())
+		}
 		s.speaking = false
 		s.lastActivity = time.Now()
 		s.emit(ctx, types.EventSpeechEnd{SpeechEvent: types.SpeechEvent{Source: "realtime-vad", CapturedAt: time.Now()}})
@@ -304,6 +302,9 @@ func (s *stage) sent(ctx context.Context, frame types.AudioFrame) {
 	item := s.items[frame.ItemID]
 	if item == nil || frame.GenerationID != item.generation {
 		return
+	}
+	if frame.Final && s.cfg.WakeMode != nil {
+		s.cfg.WakeMode.Touch(time.Now())
 	}
 	if frame.Final {
 		item.sent += frame.Text

@@ -15,16 +15,11 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
-	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 )
 
 // Config holds runtime settings.
 type Config struct {
-	WakeModeStorePath string
-	WakeSettings      wakemode.Settings
-	LocalSTTEndpoint  string
-	// WakeEnergyThresholdは、呼びかけ必須モードで発話とみなすマイクの音量（RMS、0より大きく1以下）。
-	WakeEnergyThreshold     float64
+	WakeModeStorePath       string
 	APIKey                  string
 	AutomationStorePath     string
 	ConversationHistoryPath string
@@ -134,11 +129,6 @@ var legacyEnvVars = map[string]string{
 	"ELEVENLABS_VOICE_ID":               "tts.elevenlabs.voice_id",
 	"ELEVENLABS_MODEL_ID":               "tts.elevenlabs.model",
 	"WAKE_MODE_STORE_PATH":              "wake.store_path",
-	"LOCAL_STT_ENDPOINT":                "wake.local_stt_endpoint",
-	"WAKE_WORDS":                        "wake.words",
-	"WAKE_MAX_PREFIX":                   "wake.max_prefix",
-	"WAKE_MIN_CONFIDENCE":               "wake.min_confidence",
-	"WAKE_MIN_SIMILARITY":               "wake.min_similarity",
 	"GOOGLE_REDIRECT_URL":               "plugins.googlecalendar.redirect_url",
 	"GOOGLE_OAUTH_SCOPE":                "plugins.googlecalendar.scope",
 	"GOOGLE_OAUTH_TOKEN_PATH":           "plugins.googlecalendar.token_path",
@@ -237,16 +227,7 @@ type configFile struct {
 		} `yaml:"elevenlabs"`
 	} `yaml:"tts"`
 	Wake struct {
-		StorePath        string   `yaml:"store_path"`
-		LocalSTTEndpoint string   `yaml:"local_stt_endpoint"`
-		Words            []string `yaml:"words"`
-		MaxPrefix        *int     `yaml:"max_prefix"`
-		MinConfidence    *float64 `yaml:"min_confidence"`
-		MinSimilarity    *float64 `yaml:"min_similarity"`
-		// EnergyThresholdは、発話とみなすマイクの音量（RMS）。小さい声も拾うには下げる。
-		EnergyThreshold *float64 `yaml:"energy_threshold"`
-		// ConversationTimeoutSecondsは、呼びかけ後に呼びかけなしで話せる時間（秒）。
-		ConversationTimeoutSeconds *int `yaml:"conversation_timeout_seconds"`
+		StorePath string `yaml:"store_path"`
 	} `yaml:"wake"`
 	// Plugins はプラグインの名前ごとの設定。中身はプラグインが自分で読む（Config.DecodePluginConfig）。
 	Plugins map[string]yaml.Node `yaml:"plugins"`
@@ -306,15 +287,6 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 	}
 
 	idleTimeout := conversationIdleTimeout(file.Conversation.IdleTimeoutSeconds)
-	wake := wakeSettings(file)
-
-	energyThreshold := DefaultWakeEnergyThreshold
-	if v := file.Wake.EnergyThreshold; v != nil {
-		if *v <= 0 || *v > 1 {
-			return Config{}, fmt.Errorf("wake.energy_threshold (%g) must be greater than 0 and at most 1", *v)
-		}
-		energyThreshold = *v
-	}
 
 	return Config{
 		APIKey:                 apiKey,
@@ -332,9 +304,6 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 			ReasoningEffort: stringOr(file.OpenAI.Brain.ReasoningEffort, "low"),
 		},
 		WakeModeStorePath:       stringOr(file.Wake.StorePath, filepath.Join(dataDir, "wake-mode.json")),
-		WakeSettings:            wake,
-		LocalSTTEndpoint:        stringOr(file.Wake.LocalSTTEndpoint, "http://local-stt:8000/transcribe"),
-		WakeEnergyThreshold:     energyThreshold,
 		AutomationStorePath:     stringOr(file.Automations.StorePath, filepath.Join(dataDir, "automations.json")),
 		ConversationHistoryPath: filepath.Join(dataDir, "conversation-history.json"),
 		Memory:                  memoryCfg,
@@ -356,29 +325,6 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		WebDistDir:         stringOr(file.Server.WebDistDir, "web/dist"),
 		pluginConfigs:      file.Plugins,
 	}, nil
-}
-
-// DefaultWakeEnergyThresholdは、呼びかけ必須モードで発話とみなす音量（RMS）の既定値。
-// 小さい声の「起きて」を取りこぼしていたため、当初の0.006から下げた。
-const DefaultWakeEnergyThreshold = 0.005
-
-// wakeSettingsは呼びかけの判定の設定を作る。値の範囲はwakemode.NewStoreで検証する。
-func wakeSettings(file configFile) wakemode.Settings {
-	settings := wakemode.DefaultSettings()
-	if words := trimStrings(file.Wake.Words); len(words) > 0 {
-		settings.Words = words
-	}
-	settings.MaxPrefix = intOr(file.Wake.MaxPrefix, settings.MaxPrefix)
-	if file.Wake.MinConfidence != nil {
-		settings.MinConfidence = *file.Wake.MinConfidence
-	}
-	if file.Wake.MinSimilarity != nil {
-		settings.MinSimilarity = *file.Wake.MinSimilarity
-	}
-	if file.Wake.ConversationTimeoutSeconds != nil {
-		settings.ConversationTimeout = time.Duration(*file.Wake.ConversationTimeoutSeconds) * time.Second
-	}
-	return settings
 }
 
 func stringOr(value, defaultValue string) string {

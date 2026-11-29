@@ -25,12 +25,14 @@ export function LiveScreen(props: {
     if (connected) disconnect()
     else if (offline) connect()
   }
-  // 呼びかけ状態が分からない間（呼びかけ設定の接続が切れている間）は、呼びかけ待ちとは扱わない。
-  const isCharacterDim = !connected || (wakeMode.mode?.required === true && !wakeMode.mode.awake)
-  // 暗いとき（話しかけても反応しないとき）にタップすると、接続して呼びかけ中にし、すぐ話せるようにする。
-  // 呼びかけは HTTP で音声接続とは独立しているので、接続を待たずに同時に行う。
+  // 電源OFFを優先し、モードを取得できない間は従来どおり通常表示にする。
+  const characterMode = !connected ? 'off'
+    : !wakeMode.mode?.required ? 'normal'
+    : wakeMode.mode.awake ? 'awake' : 'dozing'
+  const canWake = characterMode === 'off' || characterMode === 'dozing'
+  // 電源OFF時もタップで接続し、半覚醒にする。音声接続と状態更新は独立している。
   const handleCharacterTap = () => {
-    if (!isCharacterDim) return
+    if (!canWake) return
     if (offline) connect()
     void wakeMode.wake()
   }
@@ -60,10 +62,10 @@ export function LiveScreen(props: {
           </div>
           <div className="live-character-area">
             <div
-              className={`live-volume-control${isCharacterDim ? ' live-character-dim' : ''}`}
+              className={`live-volume-control live-character-${characterMode}`}
               aria-label="キャラクターエリア"
               role="button"
-              aria-disabled={!isCharacterDim}
+              aria-disabled={!canWake}
               onClick={handleCharacterTap}
             />
           </div>

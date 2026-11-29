@@ -75,7 +75,6 @@ func TestBuildConfigDefaults(t *testing.T) {
 		"Memory.StorePath":       {cfg.Memory.StorePath, "data/memories.json"},
 		"WakeModeStorePath":      {cfg.WakeModeStorePath, "data/wake-mode.json"},
 		"AutomationStorePath":    {cfg.AutomationStorePath, "data/automations.json"},
-		"LocalSTTEndpoint":       {cfg.LocalSTTEndpoint, "http://local-stt:8000/transcribe"},
 		"TTSProvider":            {cfg.TTSProvider, "voicevox"},
 		"Voicevox.Endpoint":      {cfg.Voicevox.Endpoint, "http://voicevox:50021"},
 		"ElevenLabs.Model":       {cfg.ElevenLabs.Model, "eleven_v3"},
@@ -99,13 +98,7 @@ func TestBuildConfigDefaults(t *testing.T) {
 	if len(cfg.RTCIceAdvertiseIPs) != 0 {
 		t.Errorf("RTCIceAdvertiseIPs = %#v", cfg.RTCIceAdvertiseIPs)
 	}
-	if cfg.WakeEnergyThreshold != 0.005 {
-		t.Errorf("WakeEnergyThreshold = %v, want 0.005", cfg.WakeEnergyThreshold)
-	}
-	w := cfg.WakeSettings
-	if len(w.Words) != 3 || w.MaxPrefix != 4 || w.MinConfidence != 0.55 || w.MinSimilarity != 0.65 || w.ConversationTimeout != 5*time.Minute {
-		t.Errorf("WakeSettings = %+v", w)
-	}
+
 }
 
 func TestBuildConfigReadsYAMLValues(t *testing.T) {
@@ -140,13 +133,7 @@ tts:
     model: eleven_flash_v2_5
 wake:
   store_path: /tmp/wake.json
-  local_stt_endpoint: http://localhost:8000/transcribe
-  words: [おきて, " 起きて ", "", オッケー]
-  max_prefix: 0
-  min_confidence: 0.4
-  min_similarity: 0.7
-  energy_threshold: 0.003
-  conversation_timeout_seconds: 120
+
 `
 	env := map[string]string{
 		"OPENAI_API_KEY":     "openai",
@@ -169,7 +156,6 @@ wake:
 		"ElevenLabs.VoiceID":  {cfg.ElevenLabs.VoiceID, "voice"},
 		"ElevenLabs.Model":    {cfg.ElevenLabs.Model, "eleven_flash_v2_5"},
 		"WakeModeStorePath":   {cfg.WakeModeStorePath, "/tmp/wake.json"},
-		"LocalSTTEndpoint":    {cfg.LocalSTTEndpoint, "http://localhost:8000/transcribe"},
 	}
 	for name, c := range checks {
 		if c[0] != c[1] {
@@ -191,13 +177,7 @@ wake:
 	if want := []string{"192.168.0.100", "100.64.0.1"}; !reflect.DeepEqual(cfg.RTCIceAdvertiseIPs, want) {
 		t.Errorf("RTCIceAdvertiseIPs = %#v, want %#v", cfg.RTCIceAdvertiseIPs, want)
 	}
-	if cfg.WakeEnergyThreshold != 0.003 {
-		t.Errorf("WakeEnergyThreshold = %v, want 0.003", cfg.WakeEnergyThreshold)
-	}
-	w := cfg.WakeSettings
-	if want := []string{"おきて", "起きて", "オッケー"}; !reflect.DeepEqual(w.Words, want) || w.MaxPrefix != 0 || w.MinConfidence != 0.4 || w.MinSimilarity != 0.7 || w.ConversationTimeout != 2*time.Minute {
-		t.Errorf("WakeSettings = %+v", w)
-	}
+
 }
 
 func TestBuildConfigDerivesStorePathsFromMemoryStorePath(t *testing.T) {
@@ -276,19 +256,6 @@ func TestLegacyEnvWarnings(t *testing.T) {
 	got := legacyEnvWarnings(func(name string) string { return env[name] })
 	if len(got) != 2 || !strings.Contains(got[0], "GOOGLE_REDIRECT_URL") || !strings.Contains(got[0], "plugins.googlecalendar.redirect_url") || !strings.Contains(got[1], "TTS_PROVIDER") {
 		t.Fatalf("warnings = %#v", got)
-	}
-}
-
-// 発話とみなす音量の範囲外の値は、起動時にエラーにする。
-func TestBuildConfigRejectsOutOfRangeWakeEnergyThreshold(t *testing.T) {
-	for _, value := range []string{"0", "-0.001", "1.5"} {
-		if _, err := loadFromYAML(t, "wake:\n  energy_threshold: "+value+"\n", minimalEnv); err == nil {
-			t.Errorf("範囲外の音量しきい値を受理しました: %s", value)
-		}
-	}
-	cfg, err := loadFromYAML(t, "wake:\n  energy_threshold: 1\n", minimalEnv)
-	if err != nil || cfg.WakeEnergyThreshold != 1 {
-		t.Errorf("WakeEnergyThreshold = %v, err = %v", cfg.WakeEnergyThreshold, err)
 	}
 }
 

@@ -3,7 +3,7 @@ import { wsURL } from '../../shared/backend'
 import { createSocket, type Socket } from '../../shared/socket'
 import { requireWake, wake as wakeNow } from './api'
 
-// awakeは呼びかけ後の会話中で、最後の発話から設定された時間（既定5分）は呼びかけなしで話せる状態。
+// awakeは半覚醒で、最後の会話から1分は通常どおり会話できる状態。
 export type WakeMode = { required: boolean, awake: boolean }
 
 export type WakeModeState = {
@@ -12,11 +12,11 @@ export type WakeModeState = {
   error: string
   pending: boolean
   save: (required: boolean) => void
-  // 呼びかけをonにしたうえで、呼びかけなしで話せる会話中の状態にする。
+  // まどろみをonにしたうえで、通常どおり会話できる半覚醒状態にする。
   wake: () => Promise<void>
 }
 
-// 呼びかけ設定をサーバーから購読する。メイン画面（キャラクターエリアの暗さ）と設定画面（トグル）で共有する。
+// まどろみ設定をサーバーから購読する。メイン画面（キャラクターエリアの暗さ）と設定画面（トグル）で共有する。
 export function useWakeMode(): WakeModeState {
   const [mode, setMode] = useState<WakeMode>()
   const [error, setError] = useState('')
@@ -47,7 +47,7 @@ export function useWakeMode(): WakeModeState {
         writing.current = false
         setPending(false)
         setMode(undefined)
-        setError('呼びかけ設定に再接続しています')
+        setError('まどろみ設定に再接続しています')
       },
       retryDelay: () => 2000,
     })
@@ -68,14 +68,14 @@ export function useWakeMode(): WakeModeState {
     socket.send({ type: 'set_wake_mode', required })
   }, [])
 
-  // 呼びかけをonにすると会話中の状態が解除されるため、onにし終えてから会話中にする。
+  // まどろみをonにすると会話中の状態が解除されるため、onにし終えてから会話中にする。
   // 順番を保証するため、応答を待てるHTTPのAPIを使う。結果の状態はWebSocketで届く。
   const wake = useCallback(async () => {
     try {
       if (!modeRef.current?.required) await requireWake()
       await wakeNow()
     } catch (err) {
-      setError(err instanceof Error ? err.message : '呼びかけ中にできませんでした')
+      setError(err instanceof Error ? err.message : '半覚醒にできませんでした')
     }
   }, [])
 

@@ -5,7 +5,6 @@ services:
       target: runtime
     depends_on:
       - voicevox
-      - local-stt
     # コンテナが落ちたら自動で再起動する
     # Dockerデーモン再起動後も自動起動する
     # Ctrl+C や docker stop で手動停止した場合は再起動せずに停止する
@@ -28,16 +27,3 @@ services:
   voicevox:
     image: voicevox/voicevox_engine:cpu-0.26.0
     restart: unless-stopped
-
-  local-stt:
-    build: ./services/local-stt
-    restart: unless-stopped
-    environment:
-      LOCAL_STT_MODEL: ${LOCAL_STT_MODEL:-small}
-      LOCAL_STT_THREADS: ${LOCAL_STT_THREADS:-4}
-      LOCAL_STT_VAD_THRESHOLD: ${LOCAL_STT_VAD_THRESHOLD:-0.35}
-    volumes:
-      - local-stt-model-cache:/models
-
-volumes:
-  local-stt-model-cache:

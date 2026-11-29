@@ -13,7 +13,7 @@
 - 外部サービスの操作：Google Calendar の予定の確認・登録、SwitchBot での家電操作、Web 検索、設定ファイルに登録した MCP サーバーのツール
 - 長期メモリ：会話から覚えておくことを抽出し、次の会話で使います。「覚えて」「忘れて」と頼むか、AIの提案に了承すると、その場で追加・変更・削除します（画面からも確認・編集できます）
 - 予約ジョブ：「10分後に起こして」「平日8時に〜して」などと会話から登録できます
-- 呼びかけ必須モード：「起きて」などの呼びかけで始まる発話だけに反応します
+- まどろみモード：発話には反応せず、キャラクターエリアのタップで半覚醒になります。最後の会話から1分でまどろみに戻ります
 - 手元の Mac の Claude Code に、調べものや文章作成などの作業を頼めます
 - 現在地：ショートカットなどから送った場所を、会話で使えます
 
@@ -43,10 +43,9 @@ docker compose up --build
 | `cmd/smart-speaker` | サーバーの起動処理と部品をつなぐ配線、読み上げ音声の選択などの HTTP API |
 | `cmd/local-verify-realtime` | 外部 API を使わずに動かす確認用のサーバー |
 | `internal/` | 会話処理（`components/realtime`・`conversationflow`・`decision`・`brain` など）、ツールの登録と実行（`tools/`）、会話の状態の保存（`states/`） |
-| `internal/features/<名前>` | 本体に組み込む機能（長期メモリ・呼びかけ・予約ジョブ・ホワイトボード）。ストア・ツール・HTTP など 1 つの機能の部品を 1 つのディレクトリにまとめ、`cmd/smart-speaker` が直接つなぐ |
+| `internal/features/<名前>` | 本体に組み込む機能（長期メモリ・まどろみ・予約ジョブ・ホワイトボード）。ストア・ツール・HTTP など 1 つの機能の部品を 1 つのディレクトリにまとめ、`cmd/smart-speaker` が直接つなぐ |
 | `internal/plugin`、`internal/plugins/<名前>` | プラグインの受け口と、各プラグイン（config で有効にし、Plugin interface だけで本体とつながる機能） |
 | `web/` | ブラウザの画面（React）。`web/src` を、画面の切り替えと配線（`app/`）、本体の機能（`features/<名前>`）、任意機能（`plugins/<名前>`）、機能に依存しない土台（`shared/`）に分ける。依存は `app/` → `features/`・`plugins/` → `shared/` の一方向にする |
-| `services/local-stt` | 呼びかけ判定に使うローカルの文字起こし（faster-whisper） |
 | `services/agent-bridge` | Claude Code 連携のブリッジ |
 | `scripts/` | デプロイなどのスクリプト |
 
@@ -61,7 +60,6 @@ docker compose up --build
 flowchart LR
     browser{{"ブラウザ<br/>web/"}}
     chat["wschat<br/>画面連携"]
-    localStt{{"local-stt<br/>ローカル文字起こし"}}
     rtIn["realtime-transcription<br/>Realtime連携（音声入力・文字起こし）"]
     rtOut["realtime-response<br/>Realtime連携（応答生成）"]
     openaiRealtime{{"OpenAI Realtime API<br/>wss://api.openai.com/v1/realtime"}}
@@ -70,7 +68,6 @@ flowchart LR
 
     subgraph g0["音声入力"]
         peer["rtcpeer<br/>WebRTC接続"]
-        wake["wakegate<br/>呼びかけ判定"]
     end
 
     subgraph g1["音声出力"]
@@ -83,22 +80,19 @@ flowchart LR
 
     subgraph g2["ストア"]
         generationStore[("generation<br/>応答世代")]
-        wakeModeStore[("wakemode<br/>呼びかけモード")]
+        wakeModeStore[("wakemode<br/>まどろみモード")]
         ttsSelectionStore[("tts.Selector<br/>使う音声合成")]
     end
 
     browser ==>|"WebRTC<br/>マイク音声"| peer
     browser <==>|"WebSocket<br/>画面・WebRTC制御"| chat
     output ==>|"WebRTC<br/>応答音声"| browser
-    wake <==>|"HTTP<br/>文字起こし"| localStt
     rtIn <==>|"WebSocket<br/>会話セッション（rtIn と rtOut で1本を共有）"| openaiRealtime
     rtOut <==>|"WebSocket<br/>会話セッション（共有）"| openaiRealtime
     chat -->|"EventRTCSignal<br/>WebRTC制御"| peer
     peer -->|"EventRTCSignal<br/>WebRTC制御"| chat
-    peer -->|"EventRTCPeerAudioFrame<br/>マイク音声フレーム<br/>EventRTCPeerOutputSink<br/>音声送信先"| wake
+    peer -->|"EventRTCPeerAudioFrame<br/>マイク音声フレーム<br/>EventRTCPeerOutputSink<br/>音声送信先"| rtIn
     peer -->|"EventRTCPeerOutputSink<br/>音声送信先"| output
-    wake -->|"EventRTCPeerAudioFrame<br/>マイク音声フレーム<br/>EventRTCPeerOutputSink<br/>音声送信先<br/>EventLocalWakeUtterance<br/>呼びかけ判定済み発話"| rtIn
-    wake -->|"EventWakeTranscription<br/>呼びかけ文字起こし結果"| chat
     rtOut -->|"EventResponseText<br/>応答テキスト"| segment
     segment -->|"EventTimelineItem<br/>発話項目<br/>EventAgentTimelineEnd<br/>応答終了"| ttsNode
     ttsNode -->|"EventPlayableSpeech<br/>合成音声<br/>EventAgentTimelineEnd<br/>応答終了"| frame
@@ -117,7 +111,6 @@ flowchart LR
     generationStore -.->|"古い世代の破棄"| pace
     generationStore -.->|"古い世代の破棄"| output
     generationStore -.->|"古い世代の破棄"| chat
-    wake <-.->|"呼びかけ判定"| wakeModeStore
     rtIn <-.->|"状態の参照、会話中の延長"| wakeModeStore
     ttsSelectionStore -.->|"使う音声合成"| ttsNode
     browser <-.->|"参照・切替"| ttsSelectionStore
@@ -158,7 +151,7 @@ flowchart LR
     memoryCreator <==>|"HTTPS<br/>メモリ抽出"| openaiResponses
     decision <==>|"HTTPS<br/>発話の振り分け"| openaiDecisions
     brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの Web 検索"| openaiResponses
-    rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話（Realtime が会話の外の応答で書き起こしたもの。ローカルの呼びかけ判定を通った発話も）"| recorder
+    rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話（Realtime が会話の外の応答で書き起こしたもの）"| recorder
     rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録<br/><br/>EventConversationIdle<br/>無操作の継続<br/>EventConversationRecordsUsed<br/>参照済みの外部記録"| recorder
     brain -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録・話す内容"| recorder
     recorder -->|"EventConversationInput<br/>保存した記録（すべて）"| flow
@@ -204,7 +197,7 @@ flowchart LR
         mcpTool["【MCP】<br/>&lt;サーバー名&gt;__&lt;ツール名&gt;<br/>config.yaml に登録したサーバーのツール"]
         switchBotTool["【SwitchBot】<br/>switchbot_execute_scene"]
         memoryTool["list_memories<br/>add_memory<br/>update_memory<br/>delete_memory<br/>長期メモリ"]
-        wakeModeTool["get_wake_mode<br/>set_wake_mode<br/>呼びかけモード"]
+        wakeModeTool["get_wake_mode<br/>set_wake_mode<br/>まどろみモード"]
         volumeTool["【再生音量】<br/>set_playback_volume"]
         automationTool["register_job<br/>list_jobs<br/>update_job<br/>delete_job<br/>予約"]
         whiteboardTool["set_whiteboard<br/>ホワイトボード表示"]
@@ -222,7 +215,7 @@ flowchart LR
     mcpTokenStore[("【MCP】<br/>mcp_oauth.json<br/>OAuth のトークン")]
     switchBot{{"SwitchBot API<br/>https://api.switch-bot.com"}}
     memoryStore[("memory<br/>長期メモリ")]
-    wakeModeStore[("wakemode<br/>呼びかけモード")]
+    wakeModeStore[("wakemode<br/>まどろみモード")]
     volumeStore[("【再生音量】<br/>playbackvolume<br/>全端末の再生音量（メモリのみ）")]
     automationStore[("automations<br/>予約ジョブ")]
     locationStore[("【現在地】<br/>userlocation<br/>ユーザーの居場所")]
@@ -262,7 +255,7 @@ flowchart LR
 flowchart LR
     subgraph app["App 画面をまたぐ状態"]
         voice["useVoiceSession<br/>音声接続"]
-        wake["useWakeMode<br/>呼びかけ設定"]
+        wake["useWakeMode<br/>まどろみ設定"]
         volume["usePlaybackVolume<br/>再生音量"]
         state[("sessionReducer<br/>会話の状態")]
     end
@@ -278,7 +271,7 @@ flowchart LR
             bubble["SpeechBubble<br/>吹き出し"]
         end
         subgraph settings["SettingsScreen 設定画面"]
-            parts["状態表示・呼びかけ・読み上げ音声<br/>再生音量・MCP サーバー"]
+            parts["状態表示・まどろみ・読み上げ音声<br/>再生音量・MCP サーバー"]
         end
         pages["ほかの画面<br/>メモリ・予約・リモコン・ログ"]
     end
@@ -286,7 +279,7 @@ flowchart LR
     subgraph server["サーバー"]
         chat{{"wschat<br/>/ws/chat"}}
         rtc{{"rtcpeer・rtcout<br/>音声の送受信"}}
-        wsWake{{"/ws/wake-mode<br/>呼びかけ設定"}}
+        wsWake{{"/ws/wake-mode<br/>まどろみ設定"}}
         wsVolume{{"/ws/playback-volume<br/>再生音量"}}
         httpAPI{{"HTTP API<br/>/api/*"}}
         oauthMCP{{"/oauth/mcp/*<br/>MCP サーバーの認可"}}
@@ -300,14 +293,14 @@ flowchart LR
     peer -->|"attach<br/>受信した音声"| player
     voice <-.->|"出来事を反映"| state
     state -.->|"SessionState<br/>表示する状態の参照"| live & settings
-    wake -->|"WakeModeState<br/>呼びかけの状態"| live & settings
+    wake -->|"WakeModeState<br/>まどろみの状態"| live & settings
     volume -->|"PlaybackVolumeLevel<br/>再生音量の段階"| settings
     volume -->|"playbackVolumeGains<br/>再生音量の倍率"| voice
 
     socket <==>|"ServerMessage<br/>会話の記録・読み上げの進み・音声接続の取り決め"| chat
     peer <==>|"マイク音声・応答音声"| rtc
-    wake <==>|"wake_mode・set_wake_mode<br/>呼びかけ設定の配信・切替"| wsWake
-    wake ==>|"requestJSON<br/>/api/wake-mode・/api/wake-mode/wake<br/>呼びかけ中にする"| httpAPI
+    wake <==>|"wake_mode・set_wake_mode<br/>まどろみ設定の配信・切替"| wsWake
+    wake ==>|"requestJSON<br/>/api/wake-mode・/api/wake-mode/wake<br/>半覚醒にする"| httpAPI
     volume <==>|"playback_volume・set_playback_volume<br/>再生音量の配信・変更"| wsVolume
     settings <==>|"requestJSON<br/>/api/tts・/api/mcp/servers"| httpAPI
     settings ==>|"location.href<br/>/oauth/mcp/start?server=…<br/>認可を始める（画面ごと移動し、終わると設定画面へ戻る）"| oauthMCP

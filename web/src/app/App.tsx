@@ -11,7 +11,7 @@ import { useScreen } from './routes'
 import { LiveScreen } from './LiveScreen'
 import { SettingsScreen } from './SettingsScreen'
 
-// App は画面をまたいで生きる状態（音声接続・呼びかけ・再生音量・ログ）を持ち、機能どうしをつなぐ。
+// App は画面をまたいで生きる状態（音声接続・まどろみ・再生音量・ログ）を持ち、機能どうしをつなぐ。
 // 再生音量を音声接続の音量へ、受信メッセージをログへつなぐ。
 export function App() {
   const [screen, navigate] = useScreen()

@@ -110,33 +110,8 @@ tts:
     # model: "eleven_v3"
 
 wake:
-  # 呼びかけ必須モードのオン・オフの保存先。既定: memory.store_path と同じディレクトリの "wake-mode.json"
+  # まどろみモードのオン・オフの保存先。既定: memory.store_path と同じディレクトリの "wake-mode.json"
   # store_path: "data/wake-mode.json"
-
-  # 呼びかけ判定に使うローカルSTTのエンドポイント。既定: "http://local-stt:8000/transcribe"（Docker Compose 内の local-stt）
-  # local_stt_endpoint: "http://local-stt:8000/transcribe"
-
-  # 呼びかけの言葉。既定: [おきて, 起きて, オッケー]
-  # words:
-  #   - おきて
-  #   - 起きて
-  #   - オッケー
-
-  # 呼びかけの前に許す文字数（0〜20）。既定: 4
-  # max_prefix: 4
-
-  # STT信頼度の下限（0より大きく1以下）。既定: 0.55
-  # min_confidence: 0.55
-
-  # 言葉との類似度の下限（0より大きく1以下）。既定: 0.65
-  # min_similarity: 0.65
-
-  # 発話とみなすマイクの音量（RMS、0より大きく1以下）。小さい声も拾うには下げます。既定: 0.005
-  # 下げすぎると雑音もローカルSTTへ送られ、認識の待ちが増えます。
-  # energy_threshold: 0.005
-
-  # 呼びかけ後に、呼びかけなしで話せる時間（秒）。最後の発話から数えます。0より大きい値。既定: 300
-  # conversation_timeout_seconds: 300
 
 # プラグインの設定。プラグインの名前（internal/plugins/<名前>）ごとに書きます。
 # 組み込まれていないプラグインの名前を書くと、起動時にエラーになります。
