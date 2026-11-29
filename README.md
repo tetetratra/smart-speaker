@@ -318,12 +318,14 @@ flowchart LR
 
 「明日の予定を教えて」とユーザーが聞いてから、答えを読み上げるまでの流れです。
 振り分けで頭脳AIに任せると判定された場合で、Realtime がまず一次応答を話し、頭脳AIがカレンダーを見て用意した内容を、あとから Realtime が話し言葉にして伝えます。
+realtime-transcription（音声入力と書き起こし）と realtime-response（応答の生成）は、Realtime API との1本の接続を共有しています。
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor user as ユーザー（端末）
-    participant rt as realtime-transcription<br/>realtime-response
+    participant rtin as realtime-transcription
+    participant rtout as realtime-response
     participant rtapi as Realtime API
     participant recorder as conversationrecorder
     participant flow as conversationflow
@@ -334,13 +336,13 @@ sequenceDiagram
     participant cal as google_calendar_list
     participant speak as 読み上げ<br/>（segment・tts・output）
 
-    user->>rt: マイク音声（WebRTC）
-    rt->>rtapi: input_audio_buffer.append
-    rtapi-->>rt: speech_started（世代を進め、読み上げ中の応答を止める）
-    rtapi-->>rt: input_audio_buffer.committed（発話の区切り）
-    rt->>rtapi: response.create（conversation: none、今のセッションの会話を読ませて最後の発話を書き起こす）
-    rtapi-->>rt: response.done「明日の予定を教えて」
-    rt->>recorder: ユーザーの発話の記録
+    user->>rtin: マイク音声（WebRTC）
+    rtin->>rtapi: input_audio_buffer.append
+    rtapi-->>rtin: speech_started（世代を進め、読み上げ中の応答を止める）
+    rtapi-->>rtin: input_audio_buffer.committed（発話の区切り）
+    rtin->>rtapi: response.create（conversation: none、今のセッションの会話を読ませて最後の発話を書き起こす）
+    rtapi-->>rtin: response.done「明日の予定を教えて」
+    rtin->>recorder: ユーザーの発話の記録
     recorder->>flow: 保存した記録（ターンを始める）
     flow->>decision: EventDecisionRequest
     decision->>dapi: 今のセッションの会話で、返す・任せる・待つ・応答しないを選ばせる
@@ -348,10 +350,10 @@ sequenceDiagram
     decision-->>flow: EventDecision
 
     par 一次応答
-        flow->>rt: EventResponseRequest（答えを用意中。）
-        rt->>rtapi: system の item ＋ response.create
-        rtapi-->>rt: 「ちょっと見てみるね」
-        rt->>speak: EventResponseText
+        flow->>rtout: EventResponseRequest（答えを用意中。）
+        rtout->>rtapi: system の item ＋ response.create
+        rtapi-->>rtout: 「ちょっと見てみるね」
+        rtout->>speak: EventResponseText
         speak->>user: 一次応答の音声
     and 頭脳AI
         flow->>brain: EventBrainRequest
@@ -366,11 +368,11 @@ sequenceDiagram
 
     brain->>recorder: 頭脳AIの話す内容の記録
     recorder->>flow: 保存した記録（今のターンへの答え）
-    flow->>rt: EventResponseRequest（用意した内容）
+    flow->>rtout: EventResponseRequest（用意した内容）
     Note over flow: ターンを終える
-    rt->>rtapi: system の item ＋ response.create（一次応答の生成が終わってから）
-    rtapi-->>rt: 要点を会話の流れに合わせて話し言葉に言い直した文
-    rt->>speak: EventResponseText
+    rtout->>rtapi: system の item ＋ response.create（一次応答の生成が終わってから）
+    rtapi-->>rtout: 要点を会話の流れに合わせて話し言葉に言い直した文
+    rtout->>speak: EventResponseText
     speak->>user: 答えの音声
-    rt->>recorder: 読み上げ終えた区切りごとに、モデルの発話の記録
+    rtout->>recorder: 読み上げ終えた区切りごとに、モデルの発話の記録
 ```
