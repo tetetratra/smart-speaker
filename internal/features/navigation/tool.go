@@ -30,7 +30,15 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 func (t *Tool) Definition() map[string]any {
 	return map[string]any{
 		"type": "function", "name": t.Name(),
-		"description": "ユーザーに画面を開く・切り替える・戻るよう頼まれたとき、音声接続中のすべての端末のアプリ画面を切り替えます。頼まれていない画面切り替えは行わないでください。screenはlive（メイン・ホワイトボード）、scenes（リモコン）、memory（メモリ）、jobs（予約）、settings（設定）、eventlog（ログ）です。",
+		"description": `ユーザーに画面を開く・切り替える・戻る・見せるよう頼まれたとき、音声接続中のすべての端末のアプリ画面を切り替えます。頼まれていない画面切り替えは行わないでください。
+画面の呼び方とscreenの対応は以下のとおりです。画面を表示したいという文脈で判断してください。
+- live: ホーム・メイン・アプリ・ホワイトボード
+- scenes: リモコン・SwitchBot
+- memory: メモリ・記録・記憶
+- jobs: 予約・スケジュール・ジョブ
+- settings: 設定
+- eventlog: ログ
+例: 「アプリに戻って」はlive、「SwitchBotを開いて」はscenes、「記憶の画面を見せて」はmemory、「スケジュール画面を開いて」はjobsです。`,
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{"screen": map[string]any{
