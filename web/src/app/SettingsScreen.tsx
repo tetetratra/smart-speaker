@@ -55,7 +55,7 @@ export function SettingsScreen(props: {
             </div>
           </div>
         </SettingsSection>
-        <SettingsSection title="呼びかけ">
+        <SettingsSection title="まどろみ">
           <div className="settings-wake-mode">
             <WakeModeToggle state={wakeMode} />
           </div>

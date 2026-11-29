@@ -24,10 +24,10 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 		}
 		return map[string]any{"mode": t.Store.Snapshot(time.Now())}, nil
 	}
-	// 呼びかけの言葉やしきい値はデプロイ時の環境変数で決めるため、必須モードだけを切り替える。
+	// まどろみモードのオン・オフだけを切り替える。
 	for key := range args {
 		if key != "required" {
-			return nil, fmt.Errorf("未対応の引数: %s。呼びかけの言葉やしきい値は変更できません", key)
+			return nil, fmt.Errorf("未対応の引数: %s", key)
 		}
 	}
 	required, ok := args["required"].(bool)
@@ -40,9 +40,9 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 func (t *Tool) Definition() map[string]any {
 	props := map[string]any{}
 	required := []string{}
-	description := "ウェイクアップワード必須モード、呼びかけの言葉と判定のしきい値、呼びかけ後の会話中かどうかを確認します。"
+	description := "まどろみモードのオン・オフと、タップ後の半覚醒状態を確認します。"
 	if !t.ReadOnly {
-		description = "ユーザーの依頼または登録済み予約ジョブに従って、ウェイクアップワード必須モードを切り替えます。required=trueでは呼びかけで始まる発話だけを受け付け、呼びかけ後は最後の発話から設定された時間（既定5分）、呼びかけなしで会話できます。falseは呼びかけ不要です。仕事中や夜間はtrue、終了時はfalseにします。呼びかけの言葉や判定のしきい値は変更できません。発話しないよう指示された予約では、変更の前後とも話さないでください。"
+		description = "ユーザーの依頼または登録済み予約ジョブに従って、まどろみモードを切り替えます。required=trueではユーザーの発話に反応せず、画面のキャラクターエリアをタップすると半覚醒になり、通常どおり会話できます。最後の会話から1分でまどろみに戻ります。falseは通常モードです。発話しないよう指示された予約では、変更の前後とも話さないでください。"
 		props = map[string]any{"required": map[string]any{"type": "boolean"}}
 		required = []string{"required"}
 	}
