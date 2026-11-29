@@ -12,8 +12,9 @@ import (
 )
 
 func (s *stage) sendFrame(frame types.AudioFrame) bool {
+	sinks := s.targets()
 	if frame.End {
-		return len(s.sinks) > 0
+		return len(sinks) > 0
 	}
 	raw, err := base64.StdEncoding.DecodeString(frame.Audio)
 	if err != nil || len(raw) == 0 || len(raw)%2 != 0 || len(raw) > 960 || frame.SampleRate != 24000 {
@@ -23,7 +24,7 @@ func (s *stage) sendFrame(frame types.AudioFrame) bool {
 	pcm := make([]int16, webrtcSampleRate*opusFrameMs/1000)
 	copy(pcm, upsampleBy2(bytesToInt16(raw)))
 	sent := false
-	for _, sink := range s.sinks {
+	for _, sink := range sinks {
 		samples := pcm
 		if sink.opusChannels == 2 {
 			samples = upmixToStereo(samples)
@@ -41,6 +42,22 @@ func (s *stage) sendFrame(frame types.AudioFrame) bool {
 		sent = true
 	}
 	return sent
+}
+
+// targets は送り先を返す。会話の音声を受け持つ端末が決まっていれば、その端末だけ。
+// 受け持つ端末が替わったら次のフレームから送り先が替わり、再生中の応答の続きは新しい端末で流れる。
+func (s *stage) targets() []*peerSink {
+	if s.display != nil {
+		if sink, ok := s.sinks[s.display.Active()]; ok {
+			return []*peerSink{sink}
+		}
+		return nil
+	}
+	sinks := make([]*peerSink, 0, len(s.sinks))
+	for _, sink := range s.sinks {
+		sinks = append(sinks, sink)
+	}
+	return sinks
 }
 
 func (s *stage) handlePeerOutputSink(evt types.RTCPeerOutputSink) {

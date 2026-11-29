@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 
 	"nhooyr.io/websocket"
 
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -20,12 +22,14 @@ import (
 // NewStage registers /ws/chat on the provided mux and returns a stage that
 // pushes graph events to the connected client, and receives WebRTC signaling
 // messages from the client.
-func NewStage(mux *http.ServeMux) *graph.Stage {
+// displays には接続した端末を登録し、端末の一覧と選択の変更を各接続へ送る。nil なら端末を扱わない。
+func NewStage(mux *http.ServeMux, displays *display.Store) *graph.Stage {
 	holder := &connHolder{}
 	c := &chatWS{
 		upstream:   make(chan types.Event),
 		downstream: make(chan types.Event),
 		holder:     holder,
+		displays:   displays,
 	}
 	mux.HandleFunc("/ws/chat", c.handleWS)
 	c.node = &graph.Stage{
@@ -100,6 +104,7 @@ type chatWS struct {
 	upstream   chan types.Event
 	downstream chan types.Event
 	holder     *connHolder
+	displays   *display.Store
 	once       sync.Once
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -234,6 +239,23 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			c.holder.remove(connID)
 		}
 	}()
+	if c.displays != nil {
+		ctx, cancel := context.WithCancel(r.Context())
+		done := make(chan struct{})
+		changed, unsubscribe := c.displays.Subscribe()
+		c.displays.Join(connID, displayName(r, cookieDisplayName(r)))
+		go func() {
+			defer close(done)
+			c.sendDisplays(ctx, connID, changed)
+		}()
+		// 一覧を送る処理を止めて購読を解いてから、端末を外す。
+		defer func() {
+			cancel()
+			<-done
+			unsubscribe()
+			c.displays.Leave(connID)
+		}()
+	}
 	for {
 		_, data, err := conn.Read(r.Context())
 		if err != nil {
@@ -247,6 +269,7 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			Type      string                 `json:"type"`
 			SDP       string                 `json:"sdp"`
 			Candidate *types.RTCIceCandidate `json:"candidate"`
+			Name      string                 `json:"name"`
 		}
 		if err := json.Unmarshal(data, &msg); err != nil {
 			log.Printf("wschat client message parse error: %v", err)
@@ -268,7 +291,58 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
+		if c.displays == nil {
+			continue
+		}
+		switch msg.Type {
+		case "set_display_name":
+			c.displays.Rename(connID, displayName(r, msg.Name))
+		case "select_display":
+			// 画面は一覧から選ぶので、選べないのは一覧を送る前後に端末が切断したときだけ。
+			if err := c.displays.Select(msg.Name); err != nil {
+				log.Printf("wschat: 端末を選べません: %v", err)
+			}
+		}
 	}
+}
+
+// sendDisplays は、接続した直後と、端末の一覧や選択が変わるたびに、その接続へ一覧を送る。
+func (c *chatWS) sendDisplays(ctx context.Context, connID string, changed <-chan struct{}) {
+	for {
+		displays := []map[string]any{}
+		for _, d := range c.displays.Snapshot() {
+			displays = append(displays, map[string]any{"name": d.Name, "active": d.Active, "self": d.ConnID == connID})
+		}
+		c.writeMessage(ctx, map[string]any{"type": "displays", "displays": displays}, connID)
+		select {
+		case <-ctx.Done():
+			return
+		case <-changed:
+		}
+	}
+}
+
+// displayNameCookie は、端末の画面で登録した名前を保存する cookie。WebSocket の接続時に送られてくる。
+const displayNameCookie = "display_name"
+
+func cookieDisplayName(r *http.Request) string {
+	cookie, err := r.Cookie(displayNameCookie)
+	if err != nil {
+		return ""
+	}
+	name, err := url.PathUnescape(cookie.Value)
+	if err != nil {
+		return ""
+	}
+	return name
+}
+
+// displayName は、登録された名前を整える。登録されていなければ User-Agent から作る。
+func displayName(r *http.Request, name string) string {
+	if name = strings.TrimSpace(name); name != "" {
+		return name
+	}
+	return display.NameFromUserAgent(r.UserAgent())
 }
 
 func (c *chatWS) close() error {
