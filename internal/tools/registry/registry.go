@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/tetetratra/smart-speaker/internal/features/automations"
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/navigation"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
@@ -27,6 +28,7 @@ type entry struct {
 type Config struct {
 	AppContext  context.Context
 	WakeMode    *wakemode.Store
+	Displays    *display.Store
 	Automations *automations.Service
 	Memory      *memory.Store
 	// PluginTools は、いま使えるプラグインのツールを返す。Definitions と Handlers のたびに呼ぶ。
@@ -47,6 +49,12 @@ func New(cfg Config) *Registry {
 	if cfg.WakeMode != nil {
 		for _, readOnly := range []bool{true, false} {
 			t := &wakemode.Tool{Store: cfg.WakeMode, ReadOnly: readOnly}
+			toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
+		}
+	}
+	if cfg.Displays != nil {
+		for _, readOnly := range []bool{true, false} {
+			t := &display.Tool{Store: cfg.Displays, ReadOnly: readOnly}
 			toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 		}
 	}
