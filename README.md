@@ -141,6 +141,7 @@ flowchart LR
     toolset["ツール<br/>（下の図）"]
     scheduler["automation<br/>予約ジョブ"]
     runner("script.Runner<br/>スクリプト実行")
+    memoryCreator("memory.CreatorHook<br/>古い会話のメモリ化")
     gateway["gateway<br/>グラフの外との境目"]
     locationAPI("【現在地】<br/>位置情報API<br/>POST /api/location")
     hub2Watcher("【SwitchBot】<br/>Hub 2 の監視<br/>起動時と1分おき")
@@ -154,7 +155,7 @@ flowchart LR
         automationStore[("automations<br/>予約ジョブ")]
     end
 
-    recorder <==>|"HTTPS<br/>メモリ抽出"| openaiResponses
+    memoryCreator <==>|"HTTPS<br/>メモリ抽出"| openaiResponses
     decision <==>|"HTTPS<br/>発話の振り分け"| openaiDecisions
     brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの Web 検索"| openaiResponses
     rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話（Realtime が会話の外の応答で書き起こしたもの。ローカルの呼びかけ判定を通った発話も）"| recorder
@@ -175,11 +176,14 @@ flowchart LR
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
     hub2Watcher -->|"Deliver<br/>温度・湿度・明るさの段階の変化"| gateway
     gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化"| recorder
-    recorder <-.->|"記録、無操作が続いたときに<br/>時間がたった・大きくなりすぎた古い会話を取り出し"| historyStore
+    recorder -->|"OnIdle<br/>無操作が続いたときに呼び出し<br/>未使用の外部記録は対象から除外"| memoryCreator
+    memoryCreator -->|"Deliver<br/>メモリ化したことの通知"| gateway
+    recorder -.->|"記録の保存"| historyStore
+    memoryCreator <-.->|"時間がたった古い会話や<br/>大きくなりすぎた履歴の読み出し<br/>メモリ化した記録の削除"| historyStore
     historyStore -.->|"判定に渡す今のセッションの会話"| decision
     historyStore -.->|"推論に渡す全履歴"| brain
     memoryStore -.->|"推論に渡す長期メモリ"| brain
-    recorder <-.->|"古い会話からの抽出結果"| memoryStore
+    memoryCreator <-.->|"保存済みメモリの参照<br/>抽出結果の追加、更新、削除"| memoryStore
     recorder -->|"EventConversationRecordAdded<br/>画面に出す記録の追加"| chat
     chat ==>|"WebSocket<br/>記録の追加<br/>（ユーザーの発話は吹き出し、それ以外はホワイトボード）"| browser
     scheduler <-.->|"期限の来た予約の読み出し・次回時刻の保存"| automationStore
