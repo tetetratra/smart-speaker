@@ -1,0 +1,26 @@
+package navigation
+
+import (
+	"context"
+	"testing"
+)
+
+func TestToolRun(t *testing.T) {
+	tool := &Tool{}
+	for _, screen := range []string{"live", "scenes", "memory", "jobs", "settings", "eventlog"} {
+		t.Run(screen, func(t *testing.T) {
+			out, err := tool.Run(context.Background(), map[string]any{"screen": screen})
+			if err != nil || out["screen"] != screen || out["requested"] != true {
+				t.Fatalf("画面切替の依頼が不正です: %v, %v", out, err)
+			}
+		})
+	}
+	for _, args := range []map[string]any{
+		{}, {"screen": "unknown"}, {"screen": 1}, {"screen": "https://example.com"},
+		{"screen": "scenes", "url": "/"},
+	} {
+		if out, err := tool.Run(context.Background(), args); err == nil || out != nil {
+			t.Fatalf("不正な引数を受け付けました: %v", args)
+		}
+	}
+}

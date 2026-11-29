@@ -45,19 +45,14 @@ export function LiveScreen(props: {
         </div>
         <div className="live-right">
           <div className="live-controls-panel">
-            {/* 切り替えスイッチと画面遷移ボタンを行で分け、狭い幅でも折り返しで崩れないようにする */}
+            {/* 接続切替と設定・ログへの入口を並べる。 */}
             <div className="live-controls-toggles">
               <button onClick={toggleConnection} className="live-control-btn" aria-label="接続切替">
                 <span className={`live-toggle-switch ${connected ? 'on' : ''}`}></span>
                 接続
               </button>
               <button onClick={() => navigate('settings')} className="live-control-btn">設定</button>
-            </div>
-            <div className="live-controls-nav">
-              <button onClick={() => navigate('scenes')} className="live-admin-btn">リモコン</button>
-              <button onClick={() => navigate('memory')} className="live-admin-btn">メモリ</button>
               <button onClick={() => navigate('eventlog')} className="live-admin-btn">ログ</button>
-              <button onClick={() => navigate('jobs')} className="live-admin-btn">予約</button>
             </div>
           </div>
           <div className="live-character-area">

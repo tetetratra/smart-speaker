@@ -7,6 +7,7 @@ import type { ConnectionStatus, MicStatus, RecognitionStatus } from '../features
 import { PlaybackVolumeSlider } from '../plugins/playbackvolume/PlaybackVolumeSlider'
 import { MCPServerList } from '../plugins/mcp/MCPServerList'
 import type { PlaybackVolumeLevel } from '../plugins/playbackvolume/usePlaybackVolume'
+import type { Screen } from './routes'
 import './SettingsScreen.css'
 
 const connectionLabels: Record<ConnectionStatus, string> = { offline: 'オフライン', connecting: '接続中', online: 'オンライン' }
@@ -25,11 +26,19 @@ export function SettingsScreen(props: {
   playbackVolumeLevel: PlaybackVolumeLevel
   onPlaybackVolumeChange: (level: PlaybackVolumeLevel) => void
   onBack: () => void
+  navigate: (screen: Screen) => void
 }) {
-  const { connection, mic, recognition, wakeMode, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
+  const { connection, mic, recognition, wakeMode, playbackVolumeLevel, onPlaybackVolumeChange, onBack, navigate } = props
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
+        <SettingsSection title="画面を開く">
+          <nav className="settings-navigation" aria-label="各画面への移動">
+            <button onClick={() => navigate('scenes')} className="live-admin-btn">リモコン</button>
+            <button onClick={() => navigate('memory')} className="live-admin-btn">メモリ</button>
+            <button onClick={() => navigate('jobs')} className="live-admin-btn">予約</button>
+          </nav>
+        </SettingsSection>
         <SettingsSection title="状態">
           <div className="live-status-grid">
             <div className="live-status-card">

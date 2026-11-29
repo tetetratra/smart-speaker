@@ -1,0 +1,50 @@
+// Package navigation は、会話のツール結果を通じて接続中の画面に切り替えを依頼する。
+package navigation
+
+import (
+	"context"
+	"fmt"
+)
+
+type Tool struct{}
+
+func (t *Tool) Name() string { return "navigate_screen" }
+
+func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, error) {
+	for key := range args {
+		if key != "screen" {
+			return nil, fmt.Errorf("未対応の引数: %s", key)
+		}
+	}
+	screen, _ := args["screen"].(string)
+	switch screen {
+	case "live", "scenes", "memory", "jobs", "settings", "eventlog":
+		// wschat が結果の差分を配り、ブラウザが受信時に画面を切り替える。
+		return map[string]any{"screen": screen, "requested": true,
+			"instructions": "音声接続中の画面に切り替えを依頼しました。画面からの完了確認はありません。"}, nil
+	default:
+		return nil, fmt.Errorf("screenにはlive・scenes・memory・jobs・settings・eventlogのいずれかを指定してください")
+	}
+}
+
+func (t *Tool) Definition() map[string]any {
+	return map[string]any{
+		"type": "function", "name": t.Name(),
+		"description": `ユーザーに画面を開く・切り替える・戻る・見せるよう頼まれたとき、音声接続中のすべての端末のアプリ画面を切り替えます。頼まれていない画面切り替えは行わないでください。
+画面の呼び方とscreenの対応は以下のとおりです。画面を表示したいという文脈で判断してください。
+- live: ホーム・メイン・アプリ・ホワイトボード
+- scenes: リモコン・SwitchBot
+- memory: メモリ・記録・記憶
+- jobs: 予約・スケジュール・ジョブ
+- settings: 設定
+- eventlog: ログ
+例: 「アプリに戻って」はlive、「SwitchBotを開いて」はscenes、「記憶の画面を見せて」はmemory、「スケジュール画面を開いて」はjobsです。`,
+		"parameters": map[string]any{
+			"type": "object",
+			"properties": map[string]any{"screen": map[string]any{
+				"type": "string", "enum": []string{"live", "scenes", "memory", "jobs", "settings", "eventlog"},
+			}},
+			"required": []string{"screen"}, "additionalProperties": false,
+		},
+	}
+}

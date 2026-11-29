@@ -11,6 +11,7 @@ import (
 
 func TestRegistryRegistersCoreTools(t *testing.T) {
 	reg := New(Config{})
+	assertRegistered(t, reg, "navigate_screen")
 
 	for _, name := range []string{"write_diary", "aircon_control", "light_control", "blind_control", "switchbot_control_device"} {
 		if _, ok := reg.Handlers()[name]; ok {

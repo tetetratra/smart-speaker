@@ -5,6 +5,7 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/features/automations"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
+	"github.com/tetetratra/smart-speaker/internal/features/navigation"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/tools"
@@ -35,8 +36,10 @@ func New(cfg Config) *Registry {
 	var entries []entry
 
 	whiteboardTool := whiteboard.New()
+	navigationTool := &navigation.Tool{}
 	toolEntries := []entry{
 		{def: whiteboardTool.Definition(), handler: whiteboardTool},
+		{def: navigationTool.Definition(), handler: navigationTool},
 	}
 	if cfg.WakeMode != nil {
 		for _, readOnly := range []bool{true, false} {

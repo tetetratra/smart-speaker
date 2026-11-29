@@ -7,7 +7,7 @@ import { MemoryScreen } from '../features/memory/MemoryScreen'
 import { AutomationScreen } from '../features/automations/AutomationScreen'
 import { playbackVolumeGains, usePlaybackVolume } from '../plugins/playbackvolume/usePlaybackVolume'
 import { SceneScreen } from '../plugins/switchbot/SceneScreen'
-import { useScreen } from './routes'
+import { screenFromMessage, useScreen } from './routes'
 import { LiveScreen } from './LiveScreen'
 import { SettingsScreen } from './SettingsScreen'
 
@@ -18,7 +18,12 @@ export function App() {
   const [eventLog, appendEventLog] = useEventLog()
   const [playbackVolumeLevel, setPlaybackVolumeLevel] = usePlaybackVolume()
   const wakeMode = useWakeMode()
-  const voice = useVoiceSession(playbackVolumeGains[playbackVolumeLevel], appendEventLog)
+  const onMessage = useCallback((message: unknown) => {
+    appendEventLog(message)
+    const next = screenFromMessage(message)
+    if (next) navigate(next)
+  }, [appendEventLog, navigate])
+  const voice = useVoiceSession(playbackVolumeGains[playbackVolumeLevel], onMessage)
   const goLive = useCallback(() => navigate('live'), [navigate])
   return (
     <>
@@ -38,6 +43,7 @@ export function App() {
           wakeMode={wakeMode}
           playbackVolumeLevel={playbackVolumeLevel}
           onPlaybackVolumeChange={setPlaybackVolumeLevel}
+          navigate={navigate}
           onBack={goLive}
         />
       )}
