@@ -25,7 +25,7 @@ func newTestStage(t *testing.T) *stage {
 		transport:     &transport{commands: eventqueue.New[any](nil)},
 		controller:    generation.NewController(gen), epoch: 1, ready: true,
 		started:   time.Now(),
-		responses: map[string]*response{}, userGenerations: map[string]types.GenerationID{},
+		responses: map[string]*response{}, userGenerations: map[string]types.GenerationID{}, pausedSpeech: map[string]bool{},
 		items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}, repairs: map[string]bool{}, commentary: map[string]bool{},
 		candidatesInFlight: map[string]types.ResponseCandidateResult{}, previous: map[string]string{},
 	}

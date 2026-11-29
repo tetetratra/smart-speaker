@@ -246,3 +246,23 @@ func paused(pause *playbackpause.Store) bool {
 	_, ok := st.Receive(ctx)
 	return !ok
 }
+
+// 読み上げきれていない応答があるときに話し始めたら、その発話の記録に、話している途中で止めた印を付ける。
+func TestSpeechStartDuringOutputMarksRecord(t *testing.T) {
+	for _, speaking := range []bool{true, false} {
+		s := newTestStage(t)
+		if speaking {
+			s.items["a1"] = &assistantItem{generation: s.cfg.Generation.Current(), generated: "来週の予定は3件あります。1件目は"}
+			s.pendingOutput["a1"] = true
+		}
+		serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_started", "item_id": "user1"})
+		<-s.transcription.Downstream
+		metadata := map[string]any{transcriptMetadataKey: "user1"}
+		serverEventForTest(s, map[string]any{"type": "response.done", "response": map[string]any{"id": "t1", "status": "completed", "metadata": metadata,
+			"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": "うん"}}}}}})
+		record := (<-s.transcription.Downstream).(types.EventConversationInput).Record
+		if paused, _ := record.Metadata[types.SpeechPausedMetadataKey].(bool); paused != speaking {
+			t.Fatal(speaking, record)
+		}
+	}
+}

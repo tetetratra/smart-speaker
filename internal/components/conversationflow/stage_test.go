@@ -248,3 +248,16 @@ func resumed(pause *playbackpause.Store) bool {
 	_, ok := st.Receive(ctx)
 	return ok
 }
+
+// 話している途中で止めた印のある発話は、そのことを振り分けの依頼に渡す。
+func TestPausedSpeechIsPassedToDecision(t *testing.T) {
+	s := testStage()
+	s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{
+		Record: types.ConversationRecord{Role: types.RoleUser, Source: types.RealtimeSource, Text: "うん", Metadata: map[string]any{types.SpeechPausedMetadataKey: true}}, ModelAlreadyKnows: true}})
+	if req := s.next(t).(types.EventDecisionRequest); !req.SpeechPaused {
+		t.Fatal(req)
+	}
+	if req := s.userSaid("うん"); req.SpeechPaused {
+		t.Fatal(req)
+	}
+}
