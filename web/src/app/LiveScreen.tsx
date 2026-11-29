@@ -45,14 +45,13 @@ export function LiveScreen(props: {
         </div>
         <div className="live-right">
           <div className="live-controls-panel">
-            {/* 接続切替と設定・ログへの入口を並べる。 */}
+            {/* 接続切替と設定への入口を並べる。 */}
             <div className="live-controls-toggles">
               <button onClick={toggleConnection} className="live-control-btn" aria-label="接続切替">
                 <span className={`live-toggle-switch ${connected ? 'on' : ''}`}></span>
                 接続
               </button>
               <button onClick={() => navigate('settings')} className="live-control-btn">設定</button>
-              <button onClick={() => navigate('eventlog')} className="live-admin-btn">ログ</button>
             </div>
           </div>
           <div className="live-character-area">

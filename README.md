@@ -276,7 +276,7 @@ flowchart LR
             bubble["SpeechBubble<br/>吹き出し"]
         end
         subgraph settings["SettingsScreen 設定画面"]
-            parts["状態表示・まどろみ・読み上げ音声<br/>再生音量・MCP サーバー<br/>リモコン・メモリ・予約へのボタン"]
+            parts["状態表示・まどろみ・読み上げ音声<br/>再生音量・MCP サーバー<br/>リモコン・メモリ・予約・ログへのボタン"]
         end
         pages["ほかの画面<br/>メモリ・予約・リモコン・ログ"]
     end
