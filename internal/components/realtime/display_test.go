@@ -55,3 +55,30 @@ func TestOnlyActiveDisplayAudioIsSent(t *testing.T) {
 	r.event(types.EventSpeechStart{})
 	r.waitResponse()
 }
+
+// 続けて2回切り替えたら、2つ目の cleared が届くまで、捨てた音声の発話を受け付けない。
+func TestDisplaySwitchedTwiceWaitsForBothCleared(t *testing.T) {
+	displays := display.NewStore()
+	displays.Join("se", "SE")
+	displays.Join("e16", "16e")
+	r := newRig(t, func(c *Config) { c.Display = displays })
+	r.node.Upstream <- displayFrame("e16", 2)
+	r.waitAppend(2)
+
+	for _, name := range []string{"SE", "16e"} {
+		if err := displays.Select(name); err != nil {
+			t.Fatal(err)
+		}
+		r.node.Upstream <- displayFrame("e16", 2)
+		r.wait("input_audio_buffer.clear")
+	}
+	r.send(map[string]any{"type": "input_audio_buffer.cleared"})
+	r.send(map[string]any{"type": "input_audio_buffer.committed", "item_id": "old"})
+	if got := r.wait("conversation.item.delete"); got["item_id"] != "old" {
+		t.Fatal(got)
+	}
+	r.send(map[string]any{"type": "input_audio_buffer.cleared"})
+	r.utterance("new")
+	r.event(types.EventSpeechStart{})
+	r.waitResponse()
+}

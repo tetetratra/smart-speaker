@@ -52,9 +52,7 @@ func TestNewerConnectionTakesDuplicatedName(t *testing.T) {
 	if err := s.Select("iPhone"); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Join("ws-2", "iPhone"); got != "iPhone" {
-		t.Fatalf("後から名乗った接続が元の名前を取ります: %s", got)
-	}
+	s.Join("ws-2", "iPhone")
 	s.Join("ws-3", "iPhone")
 	if got, want := names(s), []string{"iPhone (2)", "iPhone (3)", "iPhone"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("names = %v, want %v", got, want)
@@ -72,14 +70,13 @@ func TestRenameKeepsSelection(t *testing.T) {
 	if err := s.Select("iPhone"); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Rename("ws-1", "SE"); got != "SE" {
-		t.Fatal(got)
-	}
+	s.Rename("ws-1", "SE")
 	if s.Active() != "ws-1" {
 		t.Fatalf("名前を替えても選択は外れません: %s", s.Active())
 	}
-	if got := s.Rename("ws-9", "Pixel"); got != "" {
-		t.Fatal("接続していない端末の名前は替えません")
+	s.Rename("ws-9", "Pixel")
+	if got, want := names(s), []string{"SE", "Mac"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("接続していない端末の名前は替えません: %v", got)
 	}
 }
 

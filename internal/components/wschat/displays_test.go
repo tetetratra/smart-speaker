@@ -41,6 +41,18 @@ func TestDisplaysAreRegisteredAndSelectable(t *testing.T) {
 		t.Cleanup(func() { conn.CloseNow() })
 		return conn
 	}
+	// offer は、マイクを取れたあとに画面が送る。
+	offer := func(conn *websocket.Conn) {
+		t.Helper()
+		if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"webrtc.offer","sdp":"test"}`)); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-stage.Downstream:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
 	// read は、want と同じ一覧が届くまで読み進める。途中の変更の通知はまとめられることがある。
 	read := func(conn *websocket.Conn, want []displayView) {
 		t.Helper()
@@ -70,8 +82,14 @@ func TestDisplaysAreRegisteredAndSelectable(t *testing.T) {
 	}
 
 	se := connect(http.Header{"Cookie": {"display_name=" + "%E3%83%AA%E3%83%93%E3%83%B3%E3%82%B0"}}) // リビング
+	// マイクを取れて offer を送るまでは一覧に載らない。
+	read(se, []displayView{})
+	offer(se)
 	read(se, []displayView{{Name: "リビング", Active: true, Self: true}})
 	phone := connect(http.Header{"User-Agent": {"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"}})
+	// 載る前でも一覧は届き、ほかの端末を選べる。
+	read(phone, []displayView{{Name: "リビング", Active: true}})
+	offer(phone)
 	read(phone, []displayView{{Name: "リビング"}, {Name: "iPhone", Active: true, Self: true}})
 	read(se, []displayView{{Name: "リビング", Self: true}, {Name: "iPhone", Active: true}})
 

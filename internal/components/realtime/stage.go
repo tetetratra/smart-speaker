@@ -87,9 +87,9 @@ type stage struct {
 	peers map[string]bool
 	// inputPeer は、最後に音声が届いた時点で受け持っていた端末。替わったら、前の端末の未確定の音声を捨てる。
 	inputPeer string
-	// clearing は、input_audio_buffer.clear を送り、input_audio_buffer.cleared がまだ届いていない間。
-	// その間に届く発話の始まり・終わり・確定は捨てた音声のものなので受け付けない。
-	clearing     bool
+	// clearing は、送った input_audio_buffer.clear のうち、input_audio_buffer.cleared がまだ届いていない数。
+	// 0 より大きい間に届く発話の始まり・終わり・確定は捨てた音声のものなので受け付けない。続けて2回捨てても、2つ目の cleared まで待つ。
+	clearing     int
 	pendingAudio [][]byte
 	responses    map[string]*response
 	items        map[string]*assistantItem
@@ -274,7 +274,7 @@ func (s *stage) run(ctx context.Context) {
 			s.commentary = map[string]bool{}
 			s.userGenerations = map[string]types.GenerationID{}
 			s.pausedSpeech = map[string]bool{}
-			s.clearing = false
+			s.clearing = 0
 			instructions := s.cfg.Instructions
 			s.wakeModeRequired = s.wakeRequired()
 			s.wakeGated = s.cfg.WakeMode != nil && s.cfg.WakeMode.Snapshot().Gated()
@@ -374,9 +374,12 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		}
 		if s.cfg.Display != nil {
 			// 受け持つ端末が替わったかは、どの端末の音声が届いたときにも確かめる。新しい端末が黙っていても、前の端末の音声を捨てられるように。
+			// 前に受け持っていた端末がなければ（起動直後や全端末の切断後）、その後に送った音声はないので捨てない。
 			if active := s.cfg.Display.Active(); active != s.inputPeer {
+				if s.inputPeer != "" {
+					s.discardInput()
+				}
 				s.inputPeer = active
-				s.discardInput()
 			}
 			if p.PeerID != s.inputPeer {
 				return
@@ -406,7 +409,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 func (s *stage) discardInput() {
 	if s.ready && s.transport != nil {
 		s.transport.send(map[string]any{"type": "input_audio_buffer.clear"})
-		s.clearing = true
+		s.clearing++
 	}
 	s.pendingAudio = nil
 	s.speaking = false

@@ -12,10 +12,12 @@ import (
 )
 
 func (s *stage) sendFrame(frame types.AudioFrame) bool {
-	sinks := s.targets()
+	// 終わりの印は送り先がなくても送った扱いにする。読み上げ待ちのまま残ると、ターンの外の発話（通知など）が始められなくなるため。
+	// 会話の記録は本文のフレームを送れたときだけ残るので、聞こえていない文は記録されない。
 	if frame.End {
-		return len(sinks) > 0
+		return true
 	}
+	sinks := s.targets()
 	raw, err := base64.StdEncoding.DecodeString(frame.Audio)
 	if err != nil || len(raw) == 0 || len(raw)%2 != 0 || len(raw) > 960 || frame.SampleRate != 24000 {
 		return false

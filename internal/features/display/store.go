@@ -27,14 +27,13 @@ type Store struct {
 
 func NewStore() *Store { return &Store{} }
 
-// Join は接続した端末を加え、付けた名前を返す。
-func (s *Store) Join(connID, name string) string {
+// Join は接続した端末を加える。
+func (s *Store) Join(connID, name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.devices = append(s.devices, Device{ConnID: connID})
-	name = s.claimLocked(len(s.devices)-1, name)
+	s.claimLocked(len(s.devices)-1, name)
 	s.notifyLocked()
-	return name
 }
 
 // Leave は切断した端末を外す。選択は残す。
@@ -47,21 +46,19 @@ func (s *Store) Leave(connID string) {
 	}
 }
 
-// Rename は端末の名前を替え、付けた名前を返す。選ばれていた端末なら、選択も新しい名前に付け替える。
-func (s *Store) Rename(connID, name string) string {
+// Rename は端末の名前を替える。選ばれていた端末なら、選択も新しい名前に付け替える。
+func (s *Store) Rename(connID, name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.indexLocked(connID)
 	if i < 0 {
-		return ""
+		return
 	}
-	selected := s.devices[i].Name == s.selected
-	name = s.claimLocked(i, name)
-	if selected {
+	if s.devices[i].Name == s.selected {
 		s.selected = name
 	}
+	s.claimLocked(i, name)
 	s.notifyLocked()
-	return name
 }
 
 // Select は、会話の音声を受け持つ端末を名前で選ぶ。接続中の端末の名前でなければエラーを返す。
@@ -129,14 +126,13 @@ func (s *Store) activeLocked() string {
 
 // claimLocked は i 番目の端末に name を付ける。ほかの端末が同じ名前なら、その端末に番号を付け直す。
 // 後から名乗った接続に元の名前を渡すのは、切断に気づけていない古い接続が残っていても、選択を新しい接続に付けるため。
-func (s *Store) claimLocked(i int, name string) string {
+func (s *Store) claimLocked(i int, name string) {
 	s.devices[i].Name = name
 	for j := range s.devices {
 		if j != i && s.devices[j].Name == name {
 			s.devices[j].Name = s.freeNameLocked(name)
 		}
 	}
-	return name
 }
 
 // freeNameLocked は「name (2)」「name (3)」…のうち、まだ使われていない最初の名前を返す。

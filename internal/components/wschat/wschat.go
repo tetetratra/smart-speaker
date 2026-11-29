@@ -239,11 +239,13 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			c.holder.remove(connID)
 		}
 	}()
+	// joined は、この接続を端末として一覧に載せたか。マイクを取れて offer が届いてから載せる。
+	// 接続しただけで載せると、マイクを取れない端末や許可を待っている端末が「最後に接続した端末」として会話を受け持ち、無音になるため。
+	joined := false
 	if c.displays != nil {
 		ctx, cancel := context.WithCancel(r.Context())
 		done := make(chan struct{})
 		changed, unsubscribe := c.displays.Subscribe()
-		c.displays.Join(connID, displayName(r, cookieDisplayName(r)))
 		go func() {
 			defer close(done)
 			c.sendDisplays(ctx, connID, changed)
@@ -253,7 +255,9 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			cancel()
 			<-done
 			unsubscribe()
-			c.displays.Leave(connID)
+			if joined {
+				c.displays.Leave(connID)
+			}
 		}()
 	}
 	for {
@@ -274,6 +278,10 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 		if err := json.Unmarshal(data, &msg); err != nil {
 			log.Printf("wschat client message parse error: %v", err)
 			continue
+		}
+		if msg.Type == "webrtc.offer" && c.displays != nil && !joined {
+			c.displays.Join(connID, displayName(r, cookieDisplayName(r)))
+			joined = true
 		}
 		if strings.HasPrefix(msg.Type, "webrtc.") {
 			sig := types.RTCSignal{
@@ -296,6 +304,7 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 		}
 		switch msg.Type {
 		case "set_display_name":
+			// 一覧に載る前なら Rename は何もしない。名前は cookie に保存され、offer が届いたときに使われる。
 			c.displays.Rename(connID, displayName(r, msg.Name))
 		case "select_display":
 			// 画面は一覧から選ぶので、選べないのは一覧を送る前後に端末が切断したときだけ。
@@ -307,6 +316,7 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 }
 
 // sendDisplays は、接続した直後と、端末の一覧や選択が変わるたびに、その接続へ一覧を送る。
+// マイクを取れずに一覧に載っていない端末にも送り、ほかの端末を選べるようにする。
 func (c *chatWS) sendDisplays(ctx context.Context, connID string, changed <-chan struct{}) {
 	for {
 		displays := []map[string]any{}

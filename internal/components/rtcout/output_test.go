@@ -114,9 +114,13 @@ func TestSendFrameOnlyToActiveDisplay(t *testing.T) {
 	se, e16 := &sampleWriter{}, &sampleWriter{}
 	s.handlePeerOutputSink(types.RTCPeerOutputSink{PeerID: "se", Writer: se, Connected: true})
 	frame := types.AudioFrame{SampleRate: 24000, Audio: base64.StdEncoding.EncodeToString(make([]byte, 960))}
-	// 受け持つ 16e の出力先がまだなければ、ほかの端末に出力先があっても送らず、終わりの印も送った扱いにしない。
-	if s.sendFrame(frame) || s.sendFrame(types.AudioFrame{End: true}) || len(se.samples) != 0 {
+	// 受け持つ 16e の出力先がまだなければ、ほかの端末に出力先があっても送らない。
+	if s.sendFrame(frame) || len(se.samples) != 0 {
 		t.Fatal("受け持っていない端末に送りました")
+	}
+	// 終わりの印は送り先がなくても送った扱いにし、読み上げ待ちを残さない。
+	if !s.sendFrame(types.AudioFrame{End: true}) {
+		t.Fatal("終わりの印を送った扱いにしていません")
 	}
 	s.handlePeerOutputSink(types.RTCPeerOutputSink{PeerID: "e16", Writer: e16, Connected: true})
 	if !s.sendFrame(frame) || len(e16.samples) != 1 || len(se.samples) != 0 {

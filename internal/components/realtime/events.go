@@ -50,11 +50,13 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 	}
 	s.refreshWakeConversation()
 	if e.Type == "input_audio_buffer.cleared" {
-		s.clearing = false
+		if s.clearing > 0 {
+			s.clearing--
+		}
 		return
 	}
 	// まどろみへ戻る前や、受け持つ端末が替わる前に、クラウド側へ残った音声イベントも受け付けない。
-	if s.wakeGated || s.clearing {
+	if s.wakeGated || s.clearing > 0 {
 		switch e.Type {
 		case "input_audio_buffer.committed":
 			if e.ItemID != "" {
