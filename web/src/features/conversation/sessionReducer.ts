@@ -28,7 +28,7 @@ export type SessionState = {
   // 受け取った中で最も新しい世代。接続ごとに 0 から数え直す（サーバーの再起動で番号が戻るため）。
   generation: number
   utterances: Utterance[]
-  // 今再生中の読み上げ区間。
+  // 最後に再生を始めた読み上げ区間。停止後も、次の区間が届くまで表示用に残す。
   speech?: PlaybackSpeech
   // 読み上げ中かどうか。吹き出しを光らせるのに使う。
   speaking: boolean
@@ -102,9 +102,8 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
     }
     case 'playback_stop': {
       if (generation === undefined || generation < previous.generation) return state
-      // 止めた世代より古い区間を消す。サーバーが残りを送らないので、受信済みの短い残りは流し切る。
-      const speech = state.speech && state.speech.generationId < generation ? undefined : state.speech
-      return { ...state, speaking: false, speech }
+      // 音声の停止で表示済みの文章は消さない。古い世代から遅れて届く読み上げは playback_progress で捨てる。
+      return { ...state, speaking: false }
     }
     case 'realtime_status': {
       const recognition: RecognitionStatus = message.status === 'connected' ? 'idle' : message.status === 'error' ? 'error' : 'connecting'
@@ -171,12 +170,14 @@ export type Bubble = {
   visible: boolean
 }
 
-// bubbleOf は吹き出しの中身を求める。今の世代のユーザーの発話と、今の世代で再生を始めた読み上げ区間を組にする。
-// 入力の文字起こしは応答より遅れて届くことがあるため、到着順ではなく同じ世代で組にする。
+// 吹き出しは、ユーザーの発話と読み上げを、それぞれ次の文章が届くまで残す。
+// 発話は振り分け前の世代で記録され、応答時に世代が進むので、表示を今の世代に限定しない。
 export function bubbleOf(state: SessionState): Bubble {
-  const current = state.utterances.filter(utterance => (utterance.generationId ?? 0) === state.generation)
-  const user = current.at(-1)?.text ?? ''
-  const speech = state.speech && state.speech.generationId === state.generation ? state.speech : undefined
+  // 遅れて届いた古い世代の文字起こしで上書きせず、同じ世代なら最後に届いた発話を使う。
+  const latest = state.utterances.reduce<Utterance | undefined>((current, utterance) =>
+    !current || (utterance.generationId ?? 0) >= (current.generationId ?? 0) ? utterance : current, undefined)
+  const user = latest?.text ?? ''
+  const speech = state.speech
   const assistant = speech?.text ?? ''
   return { user, assistant, speech, visible: Boolean(user || assistant) }
 }

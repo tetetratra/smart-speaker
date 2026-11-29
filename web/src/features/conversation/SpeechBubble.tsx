@@ -3,7 +3,7 @@ import { startBubbleAutoScroll } from './bubbleScroll'
 import type { Bubble } from './sessionReducer'
 import './SpeechBubble.css'
 
-// 今の世代のユーザーの発話と読み上げ中の文を出す吹き出し。読み上げ中は枠を光らせる。
+// 最後に届いたユーザーの発話と読み上げの文を出す吹き出し。読み上げ中は枠を光らせる。
 // 読み上げ区間が変わるたびに、再生時間に合わせて自動でスクロールする。
 export function SpeechBubble({ bubble, speaking }: { bubble: Bubble; speaking: boolean }) {
   const contentRef = useRef<HTMLDivElement>(null)
