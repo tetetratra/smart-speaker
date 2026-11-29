@@ -21,8 +21,8 @@ type Gateway struct {
 }
 
 func New() *Gateway {
-	g := &Gateway{queue: eventqueue.New[types.Event](nil)}
-	g.node = &graph.Stage{Name: "gateway", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: g.run, CloseFn: func() error { return nil }}
+	g := &Gateway{queue: eventqueue.New[types.Event]()}
+	g.node = &graph.Stage{Name: "gateway", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event](), Run: g.run}
 	return g
 }
 
@@ -39,15 +39,13 @@ func (g *Gateway) Deliver(ctx context.Context, input types.ConversationInput) er
 }
 
 func (g *Gateway) run(ctx context.Context) {
-	defer close(g.node.Downstream)
 	for {
 		e, ok := g.queue.Pop(ctx)
 		if !ok {
 			return
 		}
-		select {
-		case g.node.Downstream <- e:
-		case <-ctx.Done():
+
+		if !g.node.Send(ctx, e) {
 			return
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -27,19 +28,15 @@ type stage struct {
 
 func NewStage(cfg Config) *graph.Stage {
 	s := &stage{cfg: cfg, history: cfg.History, seen: map[string]bool{}}
-	s.node = &graph.Stage{Name: "conversationrecorder", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.node = &graph.Stage{Name: "conversationrecorder", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event](), Run: s.run}
 	return s.node
 }
 
 func (s *stage) emit(ctx context.Context, e types.Event) {
-	select {
-	case s.node.Downstream <- e:
-	case <-ctx.Done():
-	}
+	s.node.Send(ctx, e)
 }
 
 func (s *stage) run(ctx context.Context) {
-	defer close(s.node.Downstream)
 	// 外からの入力も gateway からイベントとして届くので、グラフのイベントを届いた順に処理するだけでよい。
 	for {
 		e, ok := s.node.Receive(ctx)

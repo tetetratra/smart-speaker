@@ -3,39 +3,11 @@ package eventqueue
 import (
 	"context"
 	"testing"
+	"time"
 )
 
-type item struct {
-	gen uint64
-	n   int
-}
-
-func TestQueueDropsOldIncludingLateResultsAndRetainsHighWater(t *testing.T) {
-	q := New(func(v item) (uint64, bool) { return v.gen, true })
-	for i := 0; i < 10000; i++ {
-		q.Push(item{1, i})
-	}
-	q.Push(item{2, 0})
-	q.Push(item{1, 10000})
-	q.Push(item{2, 1})
-	for i := 0; i < 2; i++ {
-		v, ok := q.Pop(context.Background())
-		if !ok || v != (item{2, i}) {
-			t.Fatal(v, ok)
-		}
-	}
-	q.Push(item{1, 9})
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, ok := q.Pop(ctx); ok {
-		t.Fatal("古い結果を受け入れた")
-	}
-	if len(q.items) != 0 {
-		t.Fatal(q.items)
-	}
-}
 func TestQueueAcceptsWhileConsumerBlocked(t *testing.T) {
-	q := New[int](nil)
+	q := New[int]()
 	for i := 0; i < 100000; i++ {
 		q.Push(i)
 	}
@@ -44,5 +16,34 @@ func TestQueueAcceptsWhileConsumerBlocked(t *testing.T) {
 		if !ok || v != i {
 			t.Fatal(i, v)
 		}
+	}
+}
+
+func TestCanceledPopRetainsQueuedItems(t *testing.T) {
+	q := New[int]()
+	q.Push(1)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, ok := q.Pop(ctx); ok {
+		t.Fatal("キャンセル後に取り出した")
+	}
+	if v, ok := q.Pop(context.Background()); !ok || v != 1 {
+		t.Fatal(v, ok)
+	}
+}
+
+func TestEmptyQueueStopsOnCancellation(t *testing.T) {
+	q := New[int]()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan bool, 1)
+	go func() { _, ok := q.Pop(ctx); done <- ok }()
+	cancel()
+	select {
+	case ok := <-done:
+		if ok {
+			t.Fatal("空のキューから取り出した")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("キャンセルで終了しない")
 	}
 }

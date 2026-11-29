@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -49,11 +48,11 @@ func (g *Graph) Connect(from, to *Node, events ...types.Event) {
 }
 
 func (g *Graph) connect(from, to *Node, eventTypes map[reflect.Type]struct{}) {
-	if from.Stage.Downstream == nil {
-		panic("graph: from stage must have downstream")
+	if from.Stage.Output == nil {
+		panic("graph: from stage must have output queue")
 	}
-	if to.Stage.Upstream == nil {
-		panic("graph: to stage must have upstream")
+	if to.Stage.Input == nil {
+		panic("graph: to stage must have input queue")
 	}
 	g.edges = append(g.edges, &Edge{From: from, To: to, Types: eventTypes})
 }
@@ -67,54 +66,30 @@ func (g *Graph) Run(ctx context.Context) error {
 	}
 
 	var wg sync.WaitGroup
-	queues := make(map[*Stage]*eventqueue.Queue[types.Event], len(g.nodes))
 	for _, node := range g.nodes {
-		st := node.Stage
-		var generation func(types.Event) (uint64, bool)
-		if st.LatestOnly {
-			generation = types.EventGeneration
-		}
-		q := eventqueue.New(generation)
-		queues[st] = q
-		go st.Run(ctx)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				e, ok := q.Pop(ctx)
-				if !ok {
-					return
-				}
-				select {
-				case <-ctx.Done():
-					return
-				case st.Upstream <- e:
-				}
-			}
-		}()
+		go node.Stage.Run(ctx)
 	}
 	for _, node := range g.nodes {
 		targets := adj[node]
-		out := node.Stage.Downstream
+		out := node.Stage.Output
+		if out == nil {
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for {
-				select {
-				case <-ctx.Done():
+				val, ok := out.Pop(ctx)
+				if !ok {
 					return
-				case val, ok := <-out:
-					if !ok {
-						return
-					}
-					eventType := reflect.TypeOf(val)
-					downstreams := matchingStages(targets, eventType)
-					if g.shouldLogForwardEvent(eventType) && len(downstreams) > 0 {
-						log.Printf("%s", g.formatForwardLog(node.Stage, downstreams, val))
-					}
-					for _, dst := range downstreams {
-						queues[dst].Push(val)
-					}
+				}
+				eventType := reflect.TypeOf(val)
+				downstreams := matchingStages(targets, eventType)
+				if g.shouldLogForwardEvent(eventType) && len(downstreams) > 0 {
+					log.Printf("%s", g.formatForwardLog(node.Stage, downstreams, val))
+				}
+				for _, dst := range downstreams {
+					dst.Input.Push(val)
 				}
 			}
 		}()

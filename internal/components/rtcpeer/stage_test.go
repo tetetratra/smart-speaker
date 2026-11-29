@@ -2,8 +2,11 @@ package rtcpeer
 
 import (
 	"context"
-	"github.com/tetetratra/smart-speaker/internal/types"
 	"testing"
+
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"github.com/tetetratra/smart-speaker/internal/graph"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 func TestValidateICEAdvertiseIPs(t *testing.T) {
@@ -34,13 +37,16 @@ func TestValidateICEAdvertiseIPs(t *testing.T) {
 	}
 }
 
-// 切断後にもPionの非同期コールバックが届き得るため、閉じた通知先へ送信しない。
+// 切断後にもPionの非同期コールバックが届き得るため、ctx の停止後は通知を投入しない。
 func TestLatePeerCallbackAfterShutdownIsIgnored(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &stage{ctx: ctx, upstream: make(chan types.Event), downstream: make(chan types.Event)}
+	s := &stage{ctx: ctx, node: &graph.Stage{Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event]()}}
 	cancel()
 	s.consume()
 	for i := 0; i < 100; i++ {
 		s.emit(types.EventRTCPeerOutputSink{})
+	}
+	if s.node.Output.Len() != 0 {
+		t.Fatal("終了後のコールバックを受け付けました")
 	}
 }

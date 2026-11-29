@@ -5,49 +5,31 @@ import (
 	"sync"
 )
 
-// Queue は後段の空き待ちに投入側を巻き込まない、容量無制限の待機列。
-// 世代を持たないイベントは順序を維持し、世代を持つイベントは最新世代だけを残す。
+// Queue は後段の空き待ちに投入側を巻き込まない、容量無制限のFIFOキュー。
+// キューは閉じず、取り出しの待機は ctx で終了する。
 type Queue[T any] struct {
-	mu         sync.Mutex
-	items      []T
-	latest     uint64
-	generation func(T) (uint64, bool)
-	wake       chan struct{}
+	mu    sync.Mutex
+	items []T
+	wake  chan struct{}
 }
 
-func New[T any](generation func(T) (uint64, bool)) *Queue[T] {
-	return &Queue[T]{generation: generation, wake: make(chan struct{}, 1)}
-}
+func New[T any]() *Queue[T] { return &Queue[T]{wake: make(chan struct{}, 1)} }
 
 func (q *Queue[T]) Push(v T) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.generation != nil {
-		if id, ok := q.generation(v); ok {
-			if id < q.latest {
-				return
-			}
-			if id > q.latest {
-				q.latest = id
-				kept := q.items[:0]
-				for _, old := range q.items {
-					if oldID, has := q.generation(old); !has || oldID >= id {
-						kept = append(kept, old)
-					}
-				}
-				var zero T
-				for i := len(kept); i < len(q.items); i++ {
-					q.items[i] = zero
-				}
-				q.items = kept
-			}
-		}
-	}
 	q.items = append(q.items, v)
 	select {
 	case q.wake <- struct{}{}:
 	default:
 	}
+}
+
+// Len は待機中の要素数を返す。
+func (q *Queue[T]) Len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.items)
 }
 
 func (q *Queue[T]) Pop(ctx context.Context) (T, bool) {

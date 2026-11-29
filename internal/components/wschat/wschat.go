@@ -11,10 +11,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"nhooyr.io/websocket"
-
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	types "github.com/tetetratra/smart-speaker/internal/types"
+	"nhooyr.io/websocket"
 )
 
 // NewStage registers /ws/chat on the provided mux and returns a stage that
@@ -23,16 +23,14 @@ import (
 func NewStage(mux *http.ServeMux) *graph.Stage {
 	holder := &connHolder{}
 	c := &chatWS{
-		upstream:   make(chan types.Event),
-		downstream: make(chan types.Event),
-		holder:     holder,
+		holder: holder,
 	}
 	mux.HandleFunc("/ws/chat", c.handleWS)
 	c.node = &graph.Stage{
-		Upstream:   c.upstream,
-		Downstream: c.downstream,
-		Run:        c.run,
-		CloseFn:    c.close,
+		Input:   eventqueue.New[types.Event](),
+		Output:  eventqueue.New[types.Event](),
+		Run:     c.run,
+		CloseFn: c.close,
 	}
 	return c.node
 }
@@ -97,8 +95,6 @@ func (h *connHolder) clearAll() {
 
 type chatWS struct {
 	node       *graph.Stage
-	upstream   chan types.Event
-	downstream chan types.Event
 	holder     *connHolder
 	once       sync.Once
 	ctx        context.Context
@@ -124,7 +120,6 @@ func (c *chatWS) consume(ctx context.Context) {
 		}
 		c.handleEvent(ctx, evt)
 	}
-
 }
 
 func (c *chatWS) handleEvent(ctx context.Context, evt types.Event) {
@@ -269,13 +264,11 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 				Candidate: msg.Candidate,
 				ClientID:  connID,
 			}
-			select {
-			case c.downstream <- types.EventRTCSignal{RTCSignal: sig}:
-			case <-r.Context().Done():
-				return
-			case <-c.ctx.Done():
+
+			if r.Context().Err() != nil || !c.node.Send(c.ctx, types.EventRTCSignal{RTCSignal: sig}) {
 				return
 			}
+
 			continue
 		}
 	}
@@ -288,8 +281,7 @@ func (c *chatWS) close() error {
 			c.cancel()
 		}
 		c.closerWG.Wait()
-		close(c.upstream)
-		close(c.downstream)
+
 		if c.holder != nil {
 			c.holder.clearAll()
 		}

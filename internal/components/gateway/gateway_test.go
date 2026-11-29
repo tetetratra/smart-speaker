@@ -20,14 +20,15 @@ func TestDeliverFlowsAsEventsInOrder(t *testing.T) {
 	}
 	go g.Stage().Run(ctx)
 	for _, want := range []string{"first", "second"} {
-		select {
-		case e := <-g.Stage().Downstream:
+		{
+			e, queueOK := g.Stage().Output.Pop(ctx)
+			if !queueOK {
+				t.Fatal("イベントが流れません")
+			}
 			input, ok := e.(types.EventConversationInput)
 			if !ok || input.Record.ID != want || input.ModelShouldRespond {
 				t.Fatal(e)
 			}
-		case <-ctx.Done():
-			t.Fatal("イベントが流れません")
 		}
 	}
 }

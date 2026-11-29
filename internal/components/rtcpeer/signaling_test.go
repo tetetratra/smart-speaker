@@ -7,7 +7,8 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4"
-
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"github.com/tetetratra/smart-speaker/internal/graph"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -168,8 +169,8 @@ func TestHandleICEIgnoresNilCandidate(t *testing.T) {
 
 func TestResetPeerClearsConnectionState(t *testing.T) {
 	s := &stage{
-		ctx:        context.Background(),
-		downstream: make(chan types.Event, 1),
+		ctx:  context.Background(),
+		node: &graph.Stage{Output: eventqueue.New[types.Event]()},
 	}
 	peer := &peerState{
 		id:           "client-a",

@@ -4,14 +4,15 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"strconv"
+	"time"
+
 	"github.com/tetetratra/smart-speaker/internal/components/generationcontroller"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/generation"
 	"github.com/tetetratra/smart-speaker/internal/types"
-	"strconv"
-	"time"
 )
 
 type Config struct {
@@ -131,11 +132,11 @@ func NewStages(cfg Config) (Stages, error) {
 	if cfg.RotateAfter <= 0 {
 		cfg.RotateAfter = 55 * time.Minute
 	}
-	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](nil), controller: generationcontroller.New(cfg.Generation), peers: map[string]bool{}, candidatesInFlight: map[string]types.ResponseCandidateResult{}}
-	s.session = &graph.Stage{Name: "realtime-session", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
-	s.transcription = &graph.Stage{Name: "realtime-transcription", Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
+	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](), controller: generationcontroller.New(cfg.Generation), peers: map[string]bool{}, candidatesInFlight: map[string]types.ResponseCandidateResult{}}
+	s.session = &graph.Stage{Name: "realtime-session", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event](), Run: s.run}
+	s.transcription = &graph.Stage{Name: "realtime-transcription", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event]()}
 	s.transcription.Run = func(ctx context.Context) { s.forward(ctx, s.transcription) }
-	s.response = &graph.Stage{Name: "realtime-response", Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
+	s.response = &graph.Stage{Name: "realtime-response", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event]()}
 	s.response.Run = func(ctx context.Context) { s.forward(ctx, s.response) }
 	return Stages{Session: s.session, Transcription: s.transcription, Response: s.response, Talk: TalkAction{s: s}}, nil
 }
@@ -166,13 +167,11 @@ func (s *stage) emit(ctx context.Context, e types.Event) {
 			node = s.transcription
 		}
 	}
-	select {
-	case <-ctx.Done():
-	case node.Downstream <- e:
-	}
+
+	node.Send(ctx, e)
 }
 
-// forward は、文字起こし側・応答生成側が受けたイベントを、共有のイベントループへ渡す。下流の channel はイベントループが閉じる。
+// forward は、文字起こし側・応答生成側が受けたイベントを、共有のイベントループへ渡す。停止は共有の ctx に従う。
 func (s *stage) forward(ctx context.Context, node *graph.Stage) {
 	for {
 		e, ok := node.Receive(ctx)
@@ -186,9 +185,6 @@ func (s *stage) status(ctx context.Context, status, message string) {
 	s.emit(ctx, types.EventRealtimeStatus{RealtimeStatus: types.RealtimeStatus{Status: status, Message: message}})
 }
 func (s *stage) run(ctx context.Context) {
-	defer close(s.response.Downstream)
-	defer close(s.transcription.Downstream)
-	defer close(s.session.Downstream)
 	defer func() {
 		if s.transport != nil {
 			s.transport.close()

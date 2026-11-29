@@ -11,10 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/states/generation"
+	"github.com/tetetratra/smart-speaker/internal/testutil"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -65,16 +67,16 @@ func testStage(t *testing.T, api *fakeAPI, tool tools.Handler) *stage {
 	}
 	gen := generation.NewStore()
 	gen.Next()
-	return &stage{node: &graph.Stage{Downstream: make(chan types.Event, 20)}, cfg: Config{APIKey: "local-test", Endpoint: server.URL, Client: server.Client(),
+	return &stage{node: &graph.Stage{Output: eventqueue.New[types.Event]()}, cfg: Config{APIKey: "local-test", Endpoint: server.URL, Client: server.Client(),
 		Model: "brain-model", ReasoningEffort: "low",
 		Instructions: "頭脳AIの指示", Tools: []any{map[string]any{"type": "function", "name": "switchbot_execute_scene"}},
 		Executor: execution.New(map[string]tools.Handler{"switchbot_execute_scene": tool}), History: history, Memory: memories, Generation: gen}}
 }
 
-func records(s *stage) []types.ConversationInput {
+func records(t *testing.T, s *stage) []types.ConversationInput {
 	var got []types.ConversationInput
-	for len(s.node.Downstream) > 0 {
-		got = append(got, (<-s.node.Downstream).(types.EventConversationInput).ConversationInput)
+	for s.node.Output.Len() > 0 {
+		got = append(got, (testutil.Receive(t, s.node.Output)).(types.EventConversationInput).ConversationInput)
 	}
 	return got
 }
@@ -91,7 +93,7 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 	if len(tool.calls) != 1 || tool.calls[0]["scene"] != "消灯" {
 		t.Fatal(tool.calls)
 	}
-	got := records(s)
+	got := records(t, s)
 	if len(got) != 2 {
 		t.Fatal(got)
 	}
@@ -174,12 +176,12 @@ func TestThinkReportsSilenceAndFailure(t *testing.T) {
 	api := &fakeAPI{replies: []string{`{"output":[]}`, `broken`}}
 	s := testStage(t, api, &lightTool{})
 	s.think(context.Background(), types.BrainRequest{RequestID: "silent"})
-	silent := records(s)[0]
+	silent := records(t, s)[0]
 	if silent.Record.Metadata[types.BrainSilentMetadataKey] != true || api.payloads[0]["model"] != "brain-model" {
 		t.Fatal(silent)
 	}
 	s.think(context.Background(), types.BrainRequest{RequestID: "failed"})
-	failed := records(s)[0]
+	failed := records(t, s)[0]
 	if failed.Record.Text != failedText || failed.Record.Metadata[types.BrainSilentMetadataKey] != nil {
 		t.Fatal(failed)
 	}
@@ -195,7 +197,7 @@ func TestThinkStopsWhenGenerationAdvances(t *testing.T) {
 	gen := s.cfg.Generation.Current()
 	s.cfg.Executor = execution.New(map[string]tools.Handler{"switchbot_execute_scene": advancing{tool: tool, gen: s.cfg.Generation}})
 	s.think(context.Background(), types.BrainRequest{RequestID: "req1", GenerationID: gen})
-	got := records(s)
+	got := records(t, s)
 	if len(api.payloads) != 1 || len(got) != 2 || got[0].Record.Role != types.RoleTool || got[1].Record.Metadata[types.BrainSilentMetadataKey] != true {
 		t.Fatal(len(api.payloads), got)
 	}

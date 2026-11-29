@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tetetratra/smart-speaker/internal/testutil"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -34,14 +35,14 @@ func TestCandidatesAreMadeOutOfBand(t *testing.T) {
 		map[string]any{"type": "message", "phase": "commentary", "content": []any{map[string]any{"text": "予定をのぞいてみるね。"}}},
 		map[string]any{"type": "message", "phase": "final_answer", "content": []any{map[string]any{"text": "予定をのぞいてみるね。"}}},
 	}}})
-	got := (<-s.response.Downstream).(types.EventResponseCandidate)
+	got := (testutil.Receive(t, s.response.Output)).(types.EventResponseCandidate)
 	if got.UtteranceID != "1/u1" || got.Kind != types.CandidateFirst || got.Text != "予定をのぞいてみるね。" || !got.OK {
 		t.Fatal(got)
 	}
 	// 作れなかった候補と、接続を閉じて届かなくなった候補は、OK が false で返す。
 	serverEventForTest(s, map[string]any{"type": "response.done", "response": map[string]any{"id": "c2", "status": "cancelled",
 		"metadata": map[string]any{candidateKindKey: "respond", candidateUtteranceKey: "1/u1"}}})
-	if got := (<-s.response.Downstream).(types.EventResponseCandidate); got.OK || got.Kind != types.CandidateRespond {
+	if got := (testutil.Receive(t, s.response.Output)).(types.EventResponseCandidate); got.OK || got.Kind != types.CandidateRespond {
 		t.Fatal(got)
 	}
 	if len(s.candidatesInFlight) != 0 {
@@ -55,13 +56,13 @@ func TestCandidatesFailWithoutConnection(t *testing.T) {
 	s.handle(context.Background(), types.EventResponseCandidates{ResponseCandidatesRequest: types.ResponseCandidatesRequest{UtteranceID: "1/u1",
 		Candidates: []types.ResponseCandidate{{Kind: types.CandidateRespond}}}})
 	s.failCandidates(context.Background())
-	if got := (<-s.response.Downstream).(types.EventResponseCandidate); got.OK || got.UtteranceID != "1/u1" {
+	if got := (testutil.Receive(t, s.response.Output)).(types.EventResponseCandidate); got.OK || got.UtteranceID != "1/u1" {
 		t.Fatal(got)
 	}
 	s.ready = false
 	s.handle(context.Background(), types.EventResponseCandidates{ResponseCandidatesRequest: types.ResponseCandidatesRequest{UtteranceID: "1/u2",
 		Candidates: []types.ResponseCandidate{{Kind: types.CandidateFirst}}}})
-	if got := (<-s.response.Downstream).(types.EventResponseCandidate); got.OK || got.UtteranceID != "1/u2" {
+	if got := (testutil.Receive(t, s.response.Output)).(types.EventResponseCandidate); got.OK || got.UtteranceID != "1/u2" {
 		t.Fatal(got)
 	}
 }
@@ -79,8 +80,8 @@ func TestRequestWithTextSpeaksIt(t *testing.T) {
 	if item["role"] != "assistant" || item["content"].([]any)[0].(map[string]any)["text"] != "予定をのぞいてみるね" || !strings.HasPrefix(id, "item_") {
 		t.Fatal(create)
 	}
-	text := (<-s.response.Downstream).(types.EventResponseText)
-	done := (<-s.response.Downstream).(types.EventResponseText)
+	text := (testutil.Receive(t, s.response.Output)).(types.EventResponseText)
+	done := (testutil.Receive(t, s.response.Output)).(types.EventResponseText)
 	if text.ItemID != id || text.Text != "予定をのぞいてみるね" || text.GenerationID != gen || !done.Done || done.ItemID != id {
 		t.Fatal(text, done)
 	}
@@ -89,7 +90,7 @@ func TestRequestWithTextSpeaksIt(t *testing.T) {
 		t.Fatal(response, notice)
 	}
 	s.sent(context.Background(), types.AudioFrame{GenerationID: gen, ItemID: id, SegmentID: id + "/0", Final: true, Text: "予定をのぞいてみるね"})
-	record := (<-s.response.Downstream).(types.EventConversationInput).Record
+	record := (testutil.Receive(t, s.response.Output)).(types.EventConversationInput).Record
 	if record.Role != types.RoleAgent || record.Text != "予定をのぞいてみるね" || record.ID != fmt.Sprintf("%d/%s/0", s.epoch, id) {
 		t.Fatal(record)
 	}

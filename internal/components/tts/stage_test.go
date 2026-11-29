@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/graph"
+	"github.com/tetetratra/smart-speaker/internal/testutil"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -47,12 +49,12 @@ func TestStagePassesThroughNonSpeechTimelineItemsAndAgentTimelineEnd(t *testing.
 	// speech 以外の item は音声化せず、そのまま下流へ流す。
 	otherItem := types.TimelineItem{Kind: "other", Text: "読み上げない"}
 	go func() {
-		stage.Upstream <- types.EventTimelineItem{TimelineItem: otherItem}
-		stage.Upstream <- types.EventAgentTimelineEnd{}
+		stage.Input.Push(types.EventTimelineItem{TimelineItem: otherItem})
+		stage.Input.Push(types.EventAgentTimelineEnd{})
 	}()
 
-	assertEvent(t, stage.Downstream, types.EventTimelineItem{TimelineItem: otherItem})
-	assertEvent(t, stage.Downstream, types.EventAgentTimelineEnd{})
+	assertEvent(t, stage.Output, types.EventTimelineItem{TimelineItem: otherItem})
+	assertEvent(t, stage.Output, types.EventAgentTimelineEnd{})
 	if len(synth.Calls()) != 0 {
 		t.Fatalf("expected no synthesize calls, got %v", synth.Calls())
 	}
@@ -76,9 +78,9 @@ func TestStageEmitsPlayableSpeech(t *testing.T) {
 		GenerationID: 1,
 		SequenceID:   "2",
 	}
-	stage.Upstream <- types.EventTimelineItem{TimelineItem: item}
+	stage.Input.Push(types.EventTimelineItem{TimelineItem: item})
 
-	evt := receiveEvent(t, stage.Downstream)
+	evt := receiveEvent(t, stage.Output)
 	if !types.Is[types.EventPlayableSpeech](evt) {
 		t.Fatalf("event = %s, want EventPlayableSpeech", types.EventName(evt))
 	}
@@ -112,9 +114,9 @@ func TestStageDropsBlankSpeech(t *testing.T) {
 	go stage.Run(ctx)
 	defer stage.Close()
 
-	stage.Upstream <- types.EventTimelineItem{TimelineItem: types.TimelineItem{Kind: types.TimelineKindSpeech, Text: " \n\t "}}
+	stage.Input.Push(types.EventTimelineItem{TimelineItem: types.TimelineItem{Kind: types.TimelineKindSpeech, Text: " \n\t "}})
 
-	assertNoEvent(t, stage.Downstream)
+	assertNoEvent(t, stage.Output)
 	if len(synth.Calls()) != 0 {
 		t.Fatalf("expected no synthesize calls, got %v", synth.Calls())
 	}
@@ -131,15 +133,15 @@ func TestStageDropsSpeechWhenSynthesisFails(t *testing.T) {
 	go stage.Run(ctx)
 	defer stage.Close()
 
-	stage.Upstream <- types.EventTimelineItem{TimelineItem: types.TimelineItem{Kind: types.TimelineKindSpeech, Text: "こんにちは"}}
+	stage.Input.Push(types.EventTimelineItem{TimelineItem: types.TimelineItem{Kind: types.TimelineKindSpeech, Text: "こんにちは"}})
 
-	assertNoEvent(t, stage.Downstream)
+	assertNoEvent(t, stage.Output)
 	if len(synth.Calls()) != 1 {
 		t.Fatalf("synthesize calls = %v, want one call", synth.Calls())
 	}
 }
 
-func assertEvent(t *testing.T, events <-chan types.Event, want types.Event) {
+func assertEvent(t *testing.T, events graph.Queue, want types.Event) {
 	t.Helper()
 	got := receiveEvent(t, events)
 	if !reflect.DeepEqual(got, want) {
@@ -147,23 +149,17 @@ func assertEvent(t *testing.T, events <-chan types.Event, want types.Event) {
 	}
 }
 
-func receiveEvent(t *testing.T, events <-chan types.Event) types.Event {
+func receiveEvent(t *testing.T, events graph.Queue) types.Event {
 	t.Helper()
-	select {
-	case evt := <-events:
-		return evt
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for event")
-	}
-	return nil
+	return testutil.Receive(t, events)
 }
 
-func assertNoEvent(t *testing.T, events <-chan types.Event) {
+func assertNoEvent(t *testing.T, events graph.Queue) {
 	t.Helper()
-	select {
-	case evt := <-events:
-		t.Fatalf("unexpected event: %#v", evt)
-	case <-time.After(20 * time.Millisecond):
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if evt, ok := events.Pop(ctx); ok {
+		t.Fatalf("不要なイベントです: %#v", evt)
 	}
 }
 

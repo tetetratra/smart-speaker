@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/conversation"
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
@@ -72,12 +73,11 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 		cfg.Client = &http.Client{Timeout: 90 * time.Second}
 	}
 	s := &stage{cfg: cfg}
-	s.node = &graph.Stage{Name: "brain", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.node = &graph.Stage{Name: "brain", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event](), Run: s.run}
 	return s.node, nil
 }
 
 func (s *stage) run(ctx context.Context) {
-	defer close(s.node.Downstream)
 	defer s.tasks.Wait()
 	for {
 		e, ok := s.node.Receive(ctx)
@@ -99,10 +99,8 @@ func (s *stage) run(ctx context.Context) {
 
 func (s *stage) emit(ctx context.Context, record types.ConversationRecord, userAlreadyKnows bool) {
 	input := types.ConversationInput{Record: record, ModelAlreadyKnows: true, UserAlreadyKnows: userAlreadyKnows}
-	select {
-	case s.node.Downstream <- types.EventConversationInput{ConversationInput: input}:
-	case <-ctx.Done():
-	}
+
+	s.node.Send(ctx, types.EventConversationInput{ConversationInput: input})
 }
 
 // stale は、ユーザーの発話から任された依頼で、ユーザーが話し足して世代が進んだかを返す。

@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
+	"github.com/tetetratra/smart-speaker/internal/testutil"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -18,7 +20,7 @@ func testStage(t *testing.T) *stage {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &stage{node: &graph.Stage{Downstream: make(chan types.Event, 20)}, history: history, seen: map[string]bool{}}
+	return &stage{node: &graph.Stage{Output: eventqueue.New[types.Event]()}, history: history, seen: map[string]bool{}}
 }
 
 func TestKnownRecordsAreSavedThenForwardedToFlow(t *testing.T) {
@@ -33,7 +35,7 @@ func TestKnownRecordsAreSavedThenForwardedToFlow(t *testing.T) {
 	}
 	// 会話の流れが次を決められるよう、保存した記録をそのまま流す。
 	for _, id := range []string{"speech", "reply"} {
-		e := (<-s.node.Downstream).(types.EventConversationInput)
+		e := (testutil.Receive(t, s.node.Output)).(types.EventConversationInput)
 		if e.Record.ID != id || !e.ModelAlreadyKnows {
 			t.Fatal(e)
 		}
@@ -50,7 +52,7 @@ func TestInputIsSavedBeforeForwardingAndDeliveryIsNotStored(t *testing.T) {
 		e := types.EventConversationInput{ConversationInput: types.ExternalInput(types.ConversationRecord{ID: "result", Role: types.RoleBackground, Source: "web_search", Title: "天気", Text: "検索結果"}, raw)}
 		s.handle(context.Background(), e)
 		s.handle(context.Background(), e)
-		forwarded := nextForwarded(s)
+		forwarded := nextForwarded(t, s)
 		records := s.history.Snapshot()
 		if !types.Is[types.EventConversationInput](forwarded) || forwarded.(types.EventConversationInput).ConversationInput.ModelShouldRespond == quiet || len(records) != 1 || records[0].Text != "検索結果" {
 			t.Fatal(forwarded, records)
@@ -62,8 +64,8 @@ func TestInputIsSavedBeforeForwardingAndDeliveryIsNotStored(t *testing.T) {
 		if records[0].Title != "天気" || !records[0].External {
 			t.Fatal("表示用のタイトルと外部からの入力の印を記録に持つ必要があります", records[0])
 		}
-		for len(s.node.Downstream) > 0 {
-			if e := <-s.node.Downstream; !types.Is[types.EventConversationRecordAdded](e) {
+		for s.node.Output.Len() > 0 {
+			if e := testutil.Receive(t, s.node.Output); !types.Is[types.EventConversationRecordAdded](e) {
 				t.Fatal("再送を二度配信しました", e)
 			}
 		}
@@ -71,9 +73,9 @@ func TestInputIsSavedBeforeForwardingAndDeliveryIsNotStored(t *testing.T) {
 }
 
 // nextForwarded は、画面への記録の通知を飛ばして、realtime へ渡すイベントを取り出す。
-func nextForwarded(s *stage) types.Event {
+func nextForwarded(t *testing.T, s *stage) types.Event {
 	for {
-		if e := <-s.node.Downstream; !types.Is[types.EventConversationRecordAdded](e) {
+		if e := testutil.Receive(t, s.node.Output); !types.Is[types.EventConversationRecordAdded](e) {
 			return e
 		}
 	}
@@ -92,8 +94,8 @@ func TestOnlyRecordsUserDoesNotKnowAreSentToScreen(t *testing.T) {
 		s.handle(context.Background(), types.EventConversationInput{ConversationInput: input})
 	}
 	var sent []string
-	for len(s.node.Downstream) > 0 {
-		if e, ok := (<-s.node.Downstream).(types.EventConversationRecordAdded); ok {
+	for s.node.Output.Len() > 0 {
+		if e, ok := (testutil.Receive(t, s.node.Output)).(types.EventConversationRecordAdded); ok {
 			sent = append(sent, e.ConversationRecord.ID)
 		}
 	}

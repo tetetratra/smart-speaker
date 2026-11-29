@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/testutil"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -92,8 +93,8 @@ func TestCommentaryItemIsNotSpoken(t *testing.T) {
 		serverEventForTest(s, map[string]any{"type": "response.output_text.done", "response_id": "r1", "item_id": item["id"], "text": "ちょっと見てみるね。"})
 	}
 	var spoken []string
-	for len(s.response.Downstream) > 0 {
-		if e, ok := (<-s.response.Downstream).(types.EventResponseText); ok && e.Text != "" {
+	for s.response.Output.Len() > 0 {
+		if e, ok := (testutil.Receive(t, s.response.Output)).(types.EventResponseText); ok && e.Text != "" {
 			spoken = append(spoken, e.ItemID+":"+e.Text)
 		}
 	}
@@ -111,16 +112,16 @@ func TestCommentaryOnlyResponseIsSpokenAtDone(t *testing.T) {
 	serverEventForTest(s, map[string]any{"type": "response.output_item.added", "response_id": "r1", "item": map[string]any{"id": "pre", "type": "message", "phase": "commentary"}})
 	serverEventForTest(s, map[string]any{"type": "response.output_text.delta", "response_id": "r1", "item_id": "pre", "delta": "ちょっと見てみるね。"})
 	serverEventForTest(s, map[string]any{"type": "response.output_text.done", "response_id": "r1", "item_id": "pre", "text": "ちょっと見てみるね。"})
-	for len(s.response.Downstream) > 0 {
-		if e, ok := (<-s.response.Downstream).(types.EventResponseText); ok {
+	for s.response.Output.Len() > 0 {
+		if e, ok := (testutil.Receive(t, s.response.Output)).(types.EventResponseText); ok {
 			t.Fatal("応答の終わりより前に前置きを流しました", e)
 		}
 	}
 	serverEventForTest(s, map[string]any{"type": "response.done", "response": map[string]any{"id": "r1", "status": "completed"}})
 	var spoken []string
 	done := false
-	for len(s.response.Downstream) > 0 {
-		if e, ok := (<-s.response.Downstream).(types.EventResponseText); ok {
+	for s.response.Output.Len() > 0 {
+		if e, ok := (testutil.Receive(t, s.response.Output)).(types.EventResponseText); ok {
 			if e.Text != "" {
 				spoken = append(spoken, e.ItemID+":"+e.Text)
 			}
@@ -173,15 +174,15 @@ func TestCommittedAudioIsTranscribedOutOfBand(t *testing.T) {
 	s := newTestStage(t)
 	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_started", "item_id": "user1"})
 	gen := s.cfg.Generation.Current()
-	<-s.transcription.Downstream
-	<-s.transcription.Downstream
+	testutil.Receive(t, s.transcription.Output)
+	testutil.Receive(t, s.transcription.Output)
 	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.committed", "item_id": "user1"})
 	request := popCommand(t, s, "response.create")["response"].(map[string]any)
 	if _, ok := request["input"]; request["conversation"] != "none" || ok {
 		t.Fatal(request)
 	}
 	// 発話の確定を、記録と同じ ID で会話の流れへ知らせる（候補を作らせるかは会話の流れが決める）。
-	committed := (<-s.transcription.Downstream).(types.EventUtteranceCommitted)
+	committed := (testutil.Receive(t, s.transcription.Output)).(types.EventUtteranceCommitted)
 	if committed.UtteranceID != s.recordID("user1") || committed.GenerationID != gen {
 		t.Fatal(committed)
 	}
@@ -192,7 +193,7 @@ func TestCommittedAudioIsTranscribedOutOfBand(t *testing.T) {
 	}
 	serverEventForTest(s, map[string]any{"type": "response.done", "response": map[string]any{"id": "t1", "status": "completed", "metadata": metadata,
 		"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": " 明日の天気を教えて\n"}}}}}})
-	record := (<-s.transcription.Downstream).(types.EventConversationInput).Record
+	record := (testutil.Receive(t, s.transcription.Output)).(types.EventConversationInput).Record
 	if record.Role != types.RoleUser || record.Text != "明日の天気を教えて" || record.GenerationID != gen {
 		t.Fatal(record)
 	}

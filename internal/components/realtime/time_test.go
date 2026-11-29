@@ -13,7 +13,7 @@ import (
 
 // 日時は指示ではなく会話の末尾に応答ごとに足し、指示を応答ごとに変えない。
 func TestResponseAddsTimeNoticeInsteadOfChangingInstructions(t *testing.T) {
-	commands := eventqueue.New[any](nil)
+	commands := eventqueue.New[any]()
 	s := &stage{
 		cfg:       Config{Generation: generation.NewStore()},
 		ready:     true,

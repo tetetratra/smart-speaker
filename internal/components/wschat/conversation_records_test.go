@@ -44,10 +44,11 @@ func TestConversationRecordsOnlySendDiff(t *testing.T) {
 		if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"webrtc.offer","sdp":"test"}`)); err != nil {
 			t.Fatal(err)
 		}
-		select {
-		case <-stage.Downstream:
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
+		{
+			_, queueOK := stage.Output.Pop(ctx)
+			if !queueOK {
+				t.Fatal(ctx.Err())
+			}
 		}
 		return conn
 	}
@@ -71,7 +72,7 @@ func TestConversationRecordsOnlySendDiff(t *testing.T) {
 	}
 	first, second := connect(), connect()
 	result := types.ConversationRecord{ID: "result", Role: types.RoleBackground, Source: "web_search", CallID: "c1", Output: long}
-	stage.Upstream <- types.EventConversationRecordAdded{ConversationRecord: result}
+	stage.Input.Push(types.EventConversationRecordAdded{ConversationRecord: result})
 	for _, conn := range []*websocket.Conn{first, second} {
 		records := read(conn)
 		if len(records) != 1 || records[0].ID != "result" || records[0].Source != "web_search" || records[0].CallID != "c1" || records[0].Output != long {
@@ -81,7 +82,7 @@ func TestConversationRecordsOnlySendDiff(t *testing.T) {
 	// 後から開いた画面にも過去の記録を再送せず、次の差分だけを送る。
 	third := connect()
 	result.ID = "next-result"
-	stage.Upstream <- types.EventConversationRecordAdded{ConversationRecord: result}
+	stage.Input.Push(types.EventConversationRecordAdded{ConversationRecord: result})
 	for _, conn := range []*websocket.Conn{first, second, third} {
 		records := read(conn)
 		if len(records) != 1 || records[0].ID != "next-result" || records[0].Output != long {

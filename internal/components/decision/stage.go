@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/conversation"
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
@@ -72,12 +73,11 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 		cfg.Client = &http.Client{Timeout: 10 * time.Second}
 	}
 	s := &stage{cfg: cfg}
-	s.node = &graph.Stage{Name: "decision", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.node = &graph.Stage{Name: "decision", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event](), Run: s.run}
 	return s.node, nil
 }
 
 func (s *stage) run(ctx context.Context) {
-	defer close(s.node.Downstream)
 	defer s.tasks.Wait()
 	for {
 		e, ok := s.node.Receive(ctx)
@@ -106,10 +106,7 @@ func (s *stage) run(ctx context.Context) {
 }
 
 func (s *stage) emit(ctx context.Context, e types.Event) {
-	select {
-	case s.node.Downstream <- e:
-	case <-ctx.Done():
-	}
+	s.node.Send(ctx, e)
 }
 
 // quiet は、時間が空いたあとの発話かを、振り分けに伝える1行で返す。空いていなければ空文字を返す。

@@ -32,11 +32,11 @@ func TestSubscribableRecordRunsMatchingJob(t *testing.T) {
 	created := time.Date(2026, 11, 15, 18, 0, 0, 0, time.UTC)
 	record := types.ConversationRecord{Source: "user_location", Title: "自宅", Text: "変わった", Metadata: map[string]any{"place": "自宅", "previous_place": "会社"}, CreatedAt: created}
 	// 購読可能でない記録や、Source の違う記録では動かない。
-	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record}}
+	s.Stage().Input.Push(types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record}})
 	other := record
 	other.Source = "web_search"
-	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: types.ConversationInput{Record: other, Subscribable: true}}
-	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, Subscribable: true}}
+	s.Stage().Input.Push(types.EventConversationInput{ConversationInput: types.ConversationInput{Record: other, Subscribable: true}})
+	s.Stage().Input.Push(types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, Subscribable: true}})
 	select {
 	case d := <-ran:
 		var payload map[string]any
@@ -71,13 +71,14 @@ func TestDeliverEmitsNonSubscribableInput(t *testing.T) {
 	if err := s.Deliver(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: "r"}, Subscribable: true, ModelShouldRespond: true}); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case e := <-s.Stage().Downstream:
+	{
+		e, queueOK := s.Stage().Output.Pop(ctx)
+		if !queueOK {
+			t.Fatal("実行結果が流れません")
+		}
 		input, ok := e.(types.EventConversationInput)
 		if !ok || input.Record.ID != "r" || input.Subscribable || !input.ModelShouldRespond {
 			t.Fatalf("流れたイベントが不正: %#v", e)
 		}
-	case <-ctx.Done():
-		t.Fatal("実行結果が流れません")
 	}
 }

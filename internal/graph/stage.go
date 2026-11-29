@@ -4,26 +4,28 @@ import (
 	"context"
 	"sync"
 
-	types "github.com/tetetratra/smart-speaker/internal/types"
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-const DefaultChannelBufferSize = 64
-
-// Stage represents an executable node in the graph with upstream/downstream channels.
-type Stage struct {
-	Name       string
-	Upstream   chan types.Event
-	Downstream chan types.Event
-	Run        func(context.Context)
-	CloseFn    func() error
-	// LatestOnly は応答出力キューで古い世代を捨てる。
-	LatestOnly bool
-	// ReceiveFilter は最後の受け渡し後、処理開始前に接続部分で適用する。
-	ReceiveFilter func(context.Context, types.Event) bool
-	closeOnce     sync.Once
+// Queue はイベントの投入と、ctx で停止できる取り出しを提供する。
+type Queue interface {
+	Push(types.Event)
+	Pop(context.Context) (types.Event, bool)
 }
 
-// Close invokes the stage's close handler once.
+// Stage はグラフが接続する入出力キューと、処理・リソース解放を持つ。
+// キューは閉じず、処理の停止には Run に渡した ctx を使う。
+type Stage struct {
+	Name      string
+	Input     Queue
+	Output    *eventqueue.Queue[types.Event]
+	Run       func(context.Context)
+	CloseFn   func() error
+	closeOnce sync.Once
+}
+
+// Close はリソース解放を一度だけ実行する。
 func (s *Stage) Close() error {
 	if s == nil {
 		return nil
@@ -32,26 +34,19 @@ func (s *Stage) Close() error {
 	s.closeOnce.Do(func() {
 		if s.CloseFn != nil {
 			err = s.CloseFn()
-		} else if s.Upstream != nil {
-			close(s.Upstream)
 		}
 	})
 	return err
 }
 
-// Receive は受信待ちの間に変わった世代も、処理へ渡す前に確認する。
-func (s *Stage) Receive(ctx context.Context) (types.Event, bool) {
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, false
-		case e, ok := <-s.Upstream:
-			if !ok {
-				return nil, false
-			}
-			if s.ReceiveFilter == nil || s.ReceiveFilter(ctx, e) {
-				return e, true
-			}
-		}
+// Receive は受信キューから直接取り出す。
+func (s *Stage) Receive(ctx context.Context) (types.Event, bool) { return s.Input.Pop(ctx) }
+
+// Send は処理待ちに巻き込まれずに出力キューへ投入する。
+func (s *Stage) Send(ctx context.Context, e types.Event) bool {
+	if ctx.Err() != nil {
+		return false
 	}
+	s.Output.Push(e)
+	return true
 }

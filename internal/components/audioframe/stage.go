@@ -3,24 +3,20 @@ package audioframe
 import (
 	"context"
 	"encoding/base64"
-	"github.com/tetetratra/smart-speaker/internal/graph"
-	"github.com/tetetratra/smart-speaker/internal/types"
 	"log"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"github.com/tetetratra/smart-speaker/internal/graph"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 // NewStage は24kHz・モノラルPCM16を20ms単位へ変換する。待機と世代判定は接続側に任せる。
 func NewStage() *graph.Stage {
-	st := &graph.Stage{Name: "audioframe", Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
+	st := &graph.Stage{Name: "audioframe", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event]()}
 	st.Run = func(ctx context.Context) {
-		defer close(st.Downstream)
 		emit := func(p types.AudioFrame) bool {
-			select {
-			case <-ctx.Done():
-				return false
-			case st.Downstream <- types.EventAudioFrame{AudioFrame: p}:
-				return true
-			}
+			return st.Send(ctx, types.EventAudioFrame{AudioFrame: p})
 		}
 		for {
 			e, ok := st.Receive(ctx)

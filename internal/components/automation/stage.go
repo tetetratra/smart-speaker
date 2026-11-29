@@ -27,8 +27,8 @@ type Stage struct {
 }
 
 func New(service *automations.Service) *Stage {
-	s := &Stage{service: service, records: eventqueue.New[types.ConversationRecord](nil), outputs: eventqueue.New[types.Event](nil)}
-	s.node = &graph.Stage{Name: "automation", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s := &Stage{service: service, records: eventqueue.New[types.ConversationRecord](), outputs: eventqueue.New[types.Event]()}
+	s.node = &graph.Stage{Name: "automation", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event](), Run: s.run}
 	return s
 }
 
@@ -56,7 +56,6 @@ type recordPayload struct {
 }
 
 func (s *Stage) run(ctx context.Context) {
-	defer close(s.node.Downstream)
 	go func() {
 		for {
 			e, ok := s.node.Receive(ctx)
@@ -85,9 +84,8 @@ func (s *Stage) run(ctx context.Context) {
 		if !ok {
 			return
 		}
-		select {
-		case s.node.Downstream <- e:
-		case <-ctx.Done():
+
+		if !s.node.Send(ctx, e) {
 			return
 		}
 	}

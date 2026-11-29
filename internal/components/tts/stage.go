@@ -6,17 +6,14 @@ import (
 	"fmt"
 	"log"
 	"strings"
-	"sync"
 
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
 type streamTTS struct {
 	synthesizer func() speechSynthesizer
-	upstream    chan types.Event
-	downstream  chan types.Event
-	once        sync.Once
 	node        *graph.Stage
 }
 
@@ -30,20 +27,16 @@ func newStageWithSynthesizer(synthesizer speechSynthesizer) (*graph.Stage, error
 func newStageWithSource(source func() speechSynthesizer) *graph.Stage {
 	t := &streamTTS{
 		synthesizer: source,
-		upstream:    make(chan types.Event),
-		downstream:  make(chan types.Event),
 	}
 	t.node = &graph.Stage{
-		Upstream:   t.upstream,
-		Downstream: t.downstream,
-		Run:        t.run,
-		CloseFn:    t.close,
+		Input:  eventqueue.New[types.Event](),
+		Output: eventqueue.New[types.Event](),
+		Run:    t.run,
 	}
 	return t.node
 }
 
 func (t *streamTTS) run(ctx context.Context) {
-	defer close(t.downstream)
 	for {
 		evt, ok := t.node.Receive(ctx)
 		if !ok {
@@ -70,10 +63,7 @@ func (t *streamTTS) run(ctx context.Context) {
 }
 
 func (t *streamTTS) emit(ctx context.Context, evt types.Event) {
-	select {
-	case <-ctx.Done():
-	case t.downstream <- evt:
-	}
+	t.node.Send(ctx, evt)
 }
 
 func (t *streamTTS) handleSpeech(ctx context.Context, item types.TimelineItem) {
@@ -96,15 +86,6 @@ func (t *streamTTS) handleSpeech(ctx context.Context, item types.TimelineItem) {
 		DurationSeconds:  duration,
 		OriginalTimeline: item,
 	}
-	select {
-	case <-ctx.Done():
-	case t.downstream <- types.EventPlayableSpeech{PlayableSpeech: playable}:
-	}
-}
 
-func (t *streamTTS) close() error {
-	t.once.Do(func() {
-		close(t.upstream)
-	})
-	return nil
+	t.node.Send(ctx, types.EventPlayableSpeech{PlayableSpeech: playable})
 }

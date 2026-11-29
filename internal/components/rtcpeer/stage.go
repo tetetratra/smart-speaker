@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"sync"
 
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -24,17 +25,9 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 	if err := validateICEAdvertiseIPs(cfg.IceAdvertiseIPs); err != nil {
 		return nil, err
 	}
-	s := &stage{
-		cfg:        cfg,
-		upstream:   make(chan types.Event, graph.DefaultChannelBufferSize),
-		downstream: make(chan types.Event, graph.DefaultChannelBufferSize),
-	}
-	return &graph.Stage{
-		Upstream:   s.upstream,
-		Downstream: s.downstream,
-		Run:        s.run,
-		CloseFn:    s.close,
-	}, nil
+	s := &stage{cfg: cfg}
+	s.node = &graph.Stage{Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event](), Run: s.run, CloseFn: s.close}
+	return s.node, nil
 }
 
 func validateICEAdvertiseIPs(values []string) error {
@@ -58,17 +51,14 @@ func validateICEAdvertiseIPs(values []string) error {
 type stage struct {
 	cfg Config
 
-	upstream   chan types.Event
-	downstream chan types.Event
+	node *graph.Stage
 
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	emitMu         sync.RWMutex
-	emittingClosed bool
-	mu             sync.Mutex
-	peers          map[string]*peerState
-	closed         bool
+	mu     sync.Mutex
+	peers  map[string]*peerState
+	closed bool
 }
 
 func (s *stage) run(parent context.Context) {
@@ -77,38 +67,19 @@ func (s *stage) run(parent context.Context) {
 }
 
 func (s *stage) consume() {
-	defer func() {
-		s.emitMu.Lock()
-		s.emittingClosed = true
-		close(s.downstream)
-		s.emitMu.Unlock()
-	}()
 	for {
-		select {
-		case <-s.ctx.Done():
+		evt, ok := s.node.Receive(s.ctx)
+		if !ok {
 			return
-		case evt, ok := <-s.upstream:
-			if !ok {
-				return
-			}
-			if event, ok := evt.(types.EventRTCSignal); ok {
-				s.handleSignal(event.RTCSignal)
-			}
+		}
+		if event, ok := evt.(types.EventRTCSignal); ok {
+			s.handleSignal(event.RTCSignal)
 		}
 	}
 }
 
 func (s *stage) emit(evt types.Event) {
-	s.emitMu.RLock()
-	defer s.emitMu.RUnlock()
-	if s.emittingClosed {
-		return
-	}
-	select {
-	case <-s.ctx.Done():
-		return
-	case s.downstream <- evt:
-	}
+	s.node.Send(s.ctx, evt)
 }
 
 func (s *stage) close() error {
@@ -122,7 +93,7 @@ func (s *stage) close() error {
 		s.cancel()
 	}
 	s.resetAllPeersLocked()
-	close(s.upstream)
+
 	return nil
 }
 

@@ -27,12 +27,12 @@ func TestRunsActionsAfterLastActive(t *testing.T) {
 	go node.Run(ctx)
 
 	first := time.Now()
-	node.Upstream <- types.EventConversationActive{}
+	node.Input.Push(types.EventConversationActive{})
 	<-now.runs
 	// 途中で合図があれば、タイマーをかけ直す。
 	time.Sleep(60 * time.Millisecond)
 	second := time.Now()
-	node.Upstream <- types.EventConversationActive{}
+	node.Input.Push(types.EventConversationActive{})
 	<-now.runs
 	select {
 	case at := <-later.runs:
@@ -49,7 +49,7 @@ func TestRunsActionsAfterLastActive(t *testing.T) {
 	case <-time.After(250 * time.Millisecond):
 	}
 	// 合図以外のイベントでは時計を進めない。
-	node.Upstream <- types.EventConversationInput{}
+	node.Input.Push(types.EventConversationInput{})
 	select {
 	case <-now.runs:
 		t.Fatal("合図以外で呼びました")

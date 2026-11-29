@@ -2,11 +2,13 @@ package realtime
 
 import (
 	"context"
-	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
-	"github.com/tetetratra/smart-speaker/internal/types"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
+	"github.com/tetetratra/smart-speaker/internal/testutil"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 func TestDozingIgnoresSpeechWithoutRecording(t *testing.T) {
@@ -57,9 +59,9 @@ func TestConversationAfterWakeUsesAudioUntilItEnds(t *testing.T) {
 	s.SetRequired(true)
 	r := newRig(t, func(c *Config) { c.WakeMode = s })
 	frame := types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PeerID: "test", PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}}
-	r.node.Upstream <- frame
+	r.node.Input.Push(frame)
 	s.Wake()
-	r.node.Upstream <- frame
+	r.node.Input.Push(frame)
 	r.wait("input_audio_buffer.append")
 	r.utterance("followup")
 	r.wait("response.create")
@@ -67,7 +69,7 @@ func TestConversationAfterWakeUsesAudioUntilItEnds(t *testing.T) {
 	if _, err := s.SetRequired(true); err != nil {
 		t.Fatal(err)
 	}
-	r.node.Upstream <- frame
+	r.node.Input.Push(frame)
 	r.wait("input_audio_buffer.clear")
 	timer := time.NewTimer(80 * time.Millisecond)
 	defer timer.Stop()
@@ -95,11 +97,11 @@ func TestDozeStopsAudio(t *testing.T) {
 	r := newRig(t, func(c *Config) { c.WakeMode = store })
 	store.Wake()
 	frame := types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PeerID: "test", PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}}
-	r.node.Upstream <- frame
+	r.node.Input.Push(frame)
 	r.wait("input_audio_buffer.append")
 	// 会話の時計が、半覚醒の継続時間だけ会話がなかったと判断して呼ぶ。
 	wakemode.DozeAction{Store: store}.Run(r.ctx)
-	r.node.Upstream <- frame
+	r.node.Input.Push(frame)
 	r.wait("input_audio_buffer.clear")
 	r.send(map[string]any{"type": "input_audio_buffer.committed", "item_id": "expired"})
 	r.wait("conversation.item.delete")
@@ -116,13 +118,13 @@ func TestWakeSendsConversationActiveOnce(t *testing.T) {
 	s.cfg.WakeMode = store
 	s.wakeModeRequired = true
 	s.noticeAwake(context.Background())
-	if len(s.transcription.Downstream) != 0 {
+	if s.transcription.Output.Len() != 0 {
 		t.Fatal("まどろみ中に合図を出しました")
 	}
 	store.Wake()
 	s.noticeAwake(context.Background())
 	s.noticeAwake(context.Background())
-	if len(s.transcription.Downstream) != 1 || !types.Is[types.EventConversationActive](<-s.transcription.Downstream) {
+	if s.transcription.Output.Len() != 1 || !types.Is[types.EventConversationActive](testutil.Receive(t, s.transcription.Output)) {
 		t.Fatal("半覚醒になった合図を1回だけ出す必要があります")
 	}
 }

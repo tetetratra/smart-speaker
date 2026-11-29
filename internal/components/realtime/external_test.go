@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/tetetratra/smart-speaker/internal/types"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 func testInput(id, text string) types.ConversationInput {
@@ -79,7 +80,7 @@ func TestDisconnectedAdditionIsRestoredAndRequestRunsWithoutPeer(t *testing.T) {
 		t.Fatal("情報追加だけで接続しました")
 	case <-time.After(50 * time.Millisecond):
 	}
-	r.node.Upstream <- types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Notice: "今の場所を伝えて", NewGeneration: true}}
+	r.node.Input.Push(types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Notice: "今の場所を伝えて", NewGeneration: true}})
 	select {
 	case r.conn = <-r.connections:
 	case <-r.ctx.Done():

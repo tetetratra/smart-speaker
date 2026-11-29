@@ -3,27 +3,22 @@ package speechsegment
 import (
 	"context"
 	"fmt"
-	"github.com/tetetratra/smart-speaker/internal/graph"
-	"github.com/tetetratra/smart-speaker/internal/types"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"github.com/tetetratra/smart-speaker/internal/graph"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 // NewStage は読み上げ単位への分割だけを担当する。未完の文字列は応答ごとに分離する。
 func NewStage() *graph.Stage {
-	st := &graph.Stage{Name: "speechsegment", Upstream: make(chan types.Event), Downstream: make(chan types.Event)}
-	st.CloseFn = func() error { return nil }
+	st := &graph.Stage{Name: "speechsegment", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event]()}
 	st.Run = func(ctx context.Context) {
-		defer close(st.Downstream)
 		var key, buffer string
 		index := 0
 		emit := func(e types.Event) bool {
-			select {
-			case <-ctx.Done():
-				return false
-			case st.Downstream <- e:
-				return true
-			}
+			return st.Send(ctx, e)
 		}
 		for {
 			e, ok := st.Receive(ctx)

@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"net/http"
 	"net/url"
-	"nhooyr.io/websocket"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"nhooyr.io/websocket"
 )
 
 // transport は一接続の送受信。送信待ちは受信側や呼び出し元へ伝えない。
@@ -45,7 +46,7 @@ func dial(ctx context.Context, cfg Config, epoch uint64) (*transport, error) {
 		return nil, fmt.Errorf("Realtime接続: %w", err)
 	}
 	conn.SetReadLimit(16 << 20)
-	return &transport{conn: conn, commands: eventqueue.New[any](nil), epoch: epoch}, nil
+	return &transport{conn: conn, commands: eventqueue.New[any](), epoch: epoch}, nil
 }
 func (t *transport) run(parent context.Context, events *eventqueue.Queue[incoming]) {
 	ctx, cancel := context.WithCancel(parent)

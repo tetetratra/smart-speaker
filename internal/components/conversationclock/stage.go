@@ -10,6 +10,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -33,7 +34,7 @@ type stage struct {
 
 func NewStage(cfg Config) *graph.Stage {
 	s := &stage{cfg: cfg}
-	s.node = &graph.Stage{Name: "conversationclock", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.node = &graph.Stage{Name: "conversationclock", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event](), Run: s.run}
 	return s.node
 }
 
@@ -44,8 +45,7 @@ type fired struct {
 }
 
 func (s *stage) run(ctx context.Context) {
-	defer close(s.node.Downstream)
-	// 入口が閉じて抜けるときも、切れたタイマーが送り先を待ち続けないよう、ctx を取り消す。
+	// 処理を抜けるときは、切れたタイマーが送り先を待ち続けないよう、ctx を取り消す。
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	active := make(chan struct{})

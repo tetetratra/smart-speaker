@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
+	"github.com/tetetratra/smart-speaker/internal/testutil"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -79,16 +81,16 @@ func TestRunReturnsDecisionForRequest(t *testing.T) {
 	s := testStage(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"answers":[{"type":"choice","choice":"respond","confidence":0.9}]}`))
 	})
-	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event)}
+	s.node = &graph.Stage{Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event]()}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	go s.run(ctx)
-	s.node.Upstream <- types.EventDecisionRequest{DecisionRequest: types.DecisionRequest{TurnID: "turn1", GenerationID: 3}}
+	s.node.Input.Push(types.EventDecisionRequest{DecisionRequest: types.DecisionRequest{TurnID: "turn1", GenerationID: 3}})
 	// 相手にする発話なので、判定結果の前に会話の時計を進める合図を出す。
-	if e := <-s.node.Downstream; !types.Is[types.EventConversationActive](e) {
+	if e := testutil.Receive(t, s.node.Output); !types.Is[types.EventConversationActive](e) {
 		t.Fatal(e)
 	}
-	got := (<-s.node.Downstream).(types.EventDecision)
+	got := (testutil.Receive(t, s.node.Output)).(types.EventDecision)
 	if got.TurnID != "turn1" || got.GenerationID != 3 || got.Choice != types.DecisionRespond {
 		t.Fatal(got)
 	}
@@ -102,12 +104,12 @@ func TestRunDoesNotSendActiveForIgnore(t *testing.T) {
 	s := testStage(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"answers":[{"type":"choice","choice":"ignore","confidence":0.9}]}`))
 	})
-	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event)}
+	s.node = &graph.Stage{Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event]()}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	go s.run(ctx)
-	s.node.Upstream <- types.EventDecisionRequest{DecisionRequest: types.DecisionRequest{TurnID: "turn1"}}
-	if got, ok := (<-s.node.Downstream).(types.EventDecision); !ok || got.Choice != types.DecisionIgnore {
+	s.node.Input.Push(types.EventDecisionRequest{DecisionRequest: types.DecisionRequest{TurnID: "turn1"}})
+	if got, ok := (testutil.Receive(t, s.node.Output)).(types.EventDecision); !ok || got.Choice != types.DecisionIgnore {
 		t.Fatal(got)
 	}
 	if !s.lastActive.IsZero() {

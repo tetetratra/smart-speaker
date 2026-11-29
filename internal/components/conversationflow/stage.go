@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/generation"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -61,12 +62,11 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 		return nil, fmt.Errorf("conversationflow: 世代のStoreが必要")
 	}
 	s := &stage{cfg: cfg, candidates: map[string]*candidates{}}
-	s.node = &graph.Stage{Name: "conversationflow", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.node = &graph.Stage{Name: "conversationflow", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event](), Run: s.run}
 	return s.node, nil
 }
 
 func (s *stage) run(ctx context.Context) {
-	defer close(s.node.Downstream)
 	for {
 		e, ok := s.node.Receive(ctx)
 		if !ok {
@@ -77,10 +77,7 @@ func (s *stage) run(ctx context.Context) {
 }
 
 func (s *stage) emit(ctx context.Context, e types.Event) {
-	select {
-	case s.node.Downstream <- e:
-	case <-ctx.Done():
-	}
+	s.node.Send(ctx, e)
 }
 
 func (s *stage) handle(ctx context.Context, e types.Event) {

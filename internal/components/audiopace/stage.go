@@ -2,17 +2,18 @@ package audiopace
 
 import (
 	"context"
+	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/types"
-	"time"
 )
 
 // NewStage は受け入れた一フレームずつ送信時刻を進める。
 // 待機音声全体の予定を積み上げず、タイマー処理の遅れも毎フレーム累積させない。
 func NewStage() *graph.Stage {
-	st := &graph.Stage{Name: "audiopace", Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
+	st := &graph.Stage{Name: "audiopace", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event]()}
 	st.Run = func(ctx context.Context) {
-		defer close(st.Downstream)
 		var next time.Time
 		for {
 			e, ok := st.Receive(ctx)
@@ -41,10 +42,9 @@ func NewStage() *graph.Stage {
 				return
 			case <-timer.C:
 			}
-			select {
-			case <-ctx.Done():
+
+			if !st.Send(ctx, e) {
 				return
-			case st.Downstream <- e:
 			}
 		}
 	}

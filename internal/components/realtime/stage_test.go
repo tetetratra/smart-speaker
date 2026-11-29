@@ -5,6 +5,15 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
 	"github.com/tetetratra/smart-speaker/internal/components/generationcontroller"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
@@ -12,15 +21,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/states/generation"
 	"github.com/tetetratra/smart-speaker/internal/types"
-	"net/http"
-	"net/http/httptest"
 	"nhooyr.io/websocket"
-	"os"
-	"path/filepath"
-	"reflect"
-	"strings"
-	"testing"
-	"time"
 )
 
 // rig は、偽の Realtime API サーバーと記録係（conversationrecorder）をつないで、文字起こしと応答生成の2つのコンポーネントを動かす。
@@ -106,31 +107,30 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 	}
 	sessionNode, transcription, response := rt.Session, rt.Transcription, rt.Response
 	// テストからは1つの入口に送り、イベントの種類で文字起こし側か応答生成側へ振り分ける。
-	node := &graph.Stage{Upstream: make(chan types.Event)}
+	node := &graph.Stage{Input: eventqueue.New[types.Event]()}
 	r.node = node
 	go func() {
 		for {
-			select {
-			case <-ctx.Done():
+			e, queueOK := node.Receive(ctx)
+			if !queueOK {
 				return
-			case e := <-node.Upstream:
-				to := transcription
-				switch e.(type) {
-				case types.EventResponseRequest, types.EventConversationInput, types.EventAudioSent:
-					to = response
-				case types.EventRTCPeerOutputSink:
-					to = sessionNode
-				}
-				select {
-				case to.Upstream <- e:
-				case <-ctx.Done():
-					return
-				}
 			}
+			to := transcription
+			switch e.(type) {
+			case types.EventResponseRequest, types.EventConversationInput, types.EventAudioSent:
+				to = response
+			case types.EventRTCPeerOutputSink:
+				to = sessionNode
+			}
+
+			if ctx.Err() != nil {
+				return
+			}
+			to.Input.Push(e)
 		}
 	}()
 	manager := conversationrecorder.NewStage(conversationrecorder.Config{History: r.history})
-	managerQueue := eventqueue.New[types.Event](nil)
+	managerQueue := eventqueue.New[types.Event]()
 	r.managerQueue = managerQueue
 	go manager.Run(ctx)
 	// 外からの入力は、gateway と同じく記録係（conversationrecorder）へイベントとして届ける。
@@ -153,32 +153,28 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 			if !ok {
 				return
 			}
-			select {
-			case manager.Upstream <- e:
-			case <-ctx.Done():
+
+			if ctx.Err() != nil {
 				return
 			}
+			manager.Input.Push(e)
 		}
 	}()
 	go func() {
 		for {
-			select {
-			case <-ctx.Done():
+			e, ok := manager.Output.Pop(ctx)
+			if !ok {
 				return
-			case e, ok := <-manager.Downstream:
-				if !ok {
-					return
-				}
-				// 会話の流れと同じく、応答を求めない記録と履歴の同期だけを応答生成側へ渡す。
-				if input, ok := e.(types.EventConversationInput); ok && (input.ModelAlreadyKnows || input.ModelShouldRespond) {
-					continue
-				}
-				select {
-				case response.Upstream <- e:
-				case <-ctx.Done():
-					return
-				}
 			}
+			// 会話の流れと同じく、応答を求めない記録と履歴の同期だけを応答生成側へ渡す。
+			if input, ok := e.(types.EventConversationInput); ok && (input.ModelAlreadyKnows || input.ModelShouldRespond) {
+				continue
+			}
+
+			if ctx.Err() != nil {
+				return
+			}
+			response.Input.Push(e)
 		}
 	}()
 	go sessionNode.Run(ctx)
@@ -187,23 +183,18 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 	for _, out := range []*graph.Stage{sessionNode, transcription, response} {
 		go func(out *graph.Stage) {
 			for {
+				e, ok := out.Output.Pop(ctx)
+				if !ok {
+					return
+				}
+				switch e.(type) {
+				case types.EventConversationInput:
+					managerQueue.Push(e)
+				}
 				select {
+				case r.events <- e:
 				case <-ctx.Done():
 					return
-				case e, ok := <-out.Downstream:
-					if !ok {
-						return
-					}
-					switch e.(type) {
-					case types.EventConversationInput:
-						managerQueue.Push(e)
-					}
-
-					select {
-					case r.events <- e:
-					case <-ctx.Done():
-						return
-					}
 				}
 			}
 		}(out)
@@ -211,7 +202,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 	if initialText == "__offline__" {
 		return r
 	}
-	node.Upstream <- types.EventRTCPeerOutputSink{RTCPeerOutputSink: types.RTCPeerOutputSink{PeerID: "test", Connected: true}}
+	node.Input.Push(types.EventRTCPeerOutputSink{RTCPeerOutputSink: types.RTCPeerOutputSink{PeerID: "test", Connected: true}})
 	select {
 	case r.conn = <-connected:
 	case <-ctx.Done():
@@ -326,7 +317,7 @@ func (r *rig) respond(before types.GenerationID, notice string) {
 	for r.gen.Current() == before && time.Now().Before(deadline) {
 		time.Sleep(2 * time.Millisecond)
 	}
-	r.node.Upstream <- types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: r.gen.Current(), Notice: notice}}
+	r.node.Input.Push(types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: r.gen.Current(), Notice: notice}})
 }
 
 // transcript は、書き起こしの応答（会話の外の応答）が text を返したことにする。
@@ -345,7 +336,7 @@ func (r *rig) response(id, item, text string, metadata any) {
 }
 func TestAudioInputAndLateTranscriptPreserveResponseGeneration(t *testing.T) {
 	r := newRig(t)
-	r.node.Upstream <- types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}}
+	r.node.Input.Push(types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}})
 	audio := r.wait("input_audio_buffer.append")
 	pcm, err := base64.StdEncoding.DecodeString(audio["audio"].(string))
 	if err != nil || len(pcm) != 960 {
@@ -367,7 +358,7 @@ func TestAudioInputAndLateTranscriptPreserveResponseGeneration(t *testing.T) {
 		}
 	}
 	// 応答は読み上げの区切りを送り終えたときに記録するので、文字起こしの後ろに並ぶ。
-	r.node.Upstream <- types.EventAudioSent{AudioFrame: types.AudioFrame{GenerationID: 1, ItemID: "assistant1", SegmentID: "s1", Final: true, Text: "こんにちは。"}}
+	r.node.Input.Push(types.EventAudioSent{AudioFrame: types.AudioFrame{GenerationID: 1, ItemID: "assistant1", SegmentID: "s1", Final: true, Text: "こんにちは。"}})
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		records := r.records()
@@ -409,7 +400,7 @@ func TestTalkActionUpdatesLastTalk(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	s := newTestStage(t)
-	s.queue = eventqueue.New[incoming](nil)
+	s.queue = eventqueue.New[incoming]()
 	s.transport = nil
 	talk := TalkAction{s: s}
 	if talk.After() != 0 {
@@ -431,33 +422,35 @@ func TestQueuedOldConnectionEventsAreIgnoredImmediatelyAfterDisconnect(t *testin
 	defer cancel()
 	gen := generation.NewStore()
 	gen.Next()
-	s := &stage{cfg: Config{Generation: gen}, controller: generationcontroller.New(gen), queue: eventqueue.New[incoming](nil), epoch: 1, ready: true, peers: map[string]bool{}, responses: map[string]*response{"old": {generation: 1}}, items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}}
-	s.session = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
-	s.transcription = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
-	s.response = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
+	s := &stage{cfg: Config{Generation: gen}, controller: generationcontroller.New(gen), queue: eventqueue.New[incoming](), epoch: 1, ready: true, peers: map[string]bool{}, responses: map[string]*response{"old": {generation: 1}}, items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}}
+	s.session = &graph.Stage{Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event]()}
+	s.transcription = &graph.Stage{Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event]()}
+	s.response = &graph.Stage{Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event]()}
 	s.queue.Push(incoming{epoch: 1, err: fmt.Errorf("接続切断")})
 	s.queue.Push(incoming{epoch: 1, data: []byte(`{"type":"response.output_text.delta","response_id":"old","item_id":"late","delta":"旧接続の後着"}`)})
 	s.queue.Push(incoming{epoch: 1, data: []byte(`{"type":"session.updated"}`)})
 	done := make(chan struct{})
 	go func() { s.run(ctx); close(done) }()
-	select {
-	case e := <-s.session.Downstream:
+	{
+		e, queueOK := s.session.Output.Pop(ctx)
+		if !queueOK {
+			t.Fatal("切断通知なし")
+		}
 		if !types.Is[types.EventRealtimeStatus](e) {
 			t.Fatal(e)
 		}
-	case <-ctx.Done():
-		t.Fatal("切断通知なし")
 	}
 
 	// タイマーイベントを後続に入れ、旧データをすべて処理した後に終了する。
 	s.queue.Push(incoming{event: time.Now()})
-	select {
-	case e := <-s.transcription.Downstream:
+	{
+		e, queueOK := s.transcription.Output.Pop(ctx)
+		if !queueOK {
+			t.Fatal("停止通知なし")
+		}
 		if !types.Is[types.EventGenerationChanged](e) {
 			t.Fatal(e)
 		}
-	case <-ctx.Done():
-		t.Fatal("停止通知なし")
 	}
 	cancel()
 	<-done
@@ -471,7 +464,7 @@ func TestFullySentParagraphsDoNotTriggerInterruptionRepair(t *testing.T) {
 	req := r.wait("response.create")
 	r.response("r1", "a1", "こんにちは。\n次の文章です。", req["response"].(map[string]any)["metadata"])
 	r.event(types.EventResponseText{})
-	r.node.Upstream <- types.EventAudioSent{AudioFrame: types.AudioFrame{GenerationID: 1, ItemID: "a1", Final: true, Text: "こんにちは。次の文章です。"}}
+	r.node.Input.Push(types.EventAudioSent{AudioFrame: types.AudioFrame{GenerationID: 1, ItemID: "a1", Final: true, Text: "こんにちは。次の文章です。"}})
 	r.utterance("user2")
 	// delete/createを待ち飛ばさず、日時の知らせの次のコマンドが直接response.createであることを確認する。
 	for {
@@ -546,7 +539,7 @@ func TestRotationWaitsForAudioSendCompletion(t *testing.T) {
 		t.Fatal("音声送信中に接続更新された")
 	case <-time.After(1100 * time.Millisecond):
 	}
-	r.node.Upstream <- types.EventAudioSent{AudioFrame: types.AudioFrame{ItemID: "a1", GenerationID: 1, End: true}}
+	r.node.Input.Push(types.EventAudioSent{AudioFrame: types.AudioFrame{ItemID: "a1", GenerationID: 1, End: true}})
 	select {
 	case r.conn = <-r.connections:
 	case <-r.ctx.Done():

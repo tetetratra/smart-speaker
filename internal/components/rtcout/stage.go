@@ -3,6 +3,7 @@ package rtcout
 import (
 	"context"
 
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/types"
 	opus "gopkg.in/hraban/opus.v2"
@@ -19,9 +20,8 @@ type Config struct{}
 // 待機音声を内部に蓄積せず、受け取り直後の世代フィルターを有効にする。
 func NewStage(cfg Config) (*graph.Stage, error) {
 	s := &stage{sinks: map[string]*peerSink{}}
-	s.node = &graph.Stage{Name: "rtcout", Upstream: make(chan types.Event), Downstream: make(chan types.Event)}
+	s.node = &graph.Stage{Name: "rtcout", Input: eventqueue.New[types.Event](), Output: eventqueue.New[types.Event]()}
 	s.node.Run = s.run
-	s.node.CloseFn = func() error { close(s.node.Upstream); return nil }
 	return s.node, nil
 }
 
@@ -37,7 +37,6 @@ type peerSink struct {
 }
 
 func (s *stage) run(ctx context.Context) {
-	defer close(s.node.Downstream)
 	for {
 		e, ok := s.node.Receive(ctx)
 		if !ok {
@@ -53,10 +52,10 @@ func (s *stage) run(ctx context.Context) {
 				continue
 			}
 			// 履歴の送信実績はWebSocket通知の成功ではなく、音声トラックへの書き込み成功で記録する。
-			select {
-			case <-ctx.Done():
-				return
-			case s.node.Downstream <- types.EventAudioSent{AudioFrame: p}:
+			{
+				if !s.node.Send(ctx, types.EventAudioSent{AudioFrame: p}) {
+					return
+				}
 			}
 		}
 	}
