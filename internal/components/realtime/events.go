@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/types"
 	"strconv"
 	"strings"
@@ -83,18 +84,15 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 	case "input_audio_buffer.speech_started":
 		s.awaitingInputCommit = e.ItemID
 		s.speaking = true
-		previous := s.cfg.Generation.Current()
-		change, ok := s.controller.Start(fmt.Sprintf("%d/%s", s.epoch, e.ItemID))
-		if !ok {
-			return
+		// 相槌かもしれないので、世代は進めずに読み上げを止めるだけにする。割り込みと判定されたら、会話の流れが世代を進める。
+		s.cfg.Pause.SpeechStarted()
+		if _, ok := s.userGenerations[e.ItemID]; !ok {
+			s.userGenerations[e.ItemID] = s.cfg.Generation.Current()
 		}
-		s.recordInterruption(ctx, previous)
-		change.ItemID = e.ItemID
-		s.userGenerations[e.ItemID] = change.GenerationID
-		s.emit(ctx, types.EventGenerationChanged{GenerationChanged: change})
 		s.emit(ctx, types.EventSpeechStart{})
 	case "input_audio_buffer.speech_stopped":
 		s.speaking = false
+		s.cfg.Pause.SpeechStopped(playbackpause.AutoResumeAfter)
 		s.emit(ctx, types.EventSpeechEnd{})
 	case "input_audio_buffer.committed":
 		if s.awaitingInputCommit == e.ItemID {
@@ -346,11 +344,11 @@ func (s *stage) outputDone(ctx context.Context, r *response, responseID, itemID,
 }
 
 // interruptedText は、モデルの発話がユーザーに遮られたことを履歴に残す記録の本文。
-const interruptedText = "[直前の発話は途中でユーザーに遮られました]"
+// 割り込みかどうかは振り分けの結果で決まるので、この記録は遮ったユーザーの発話の記録より後ろに並ぶ。
+const interruptedText = "[ユーザーが話す前のアシスタントの発話は、途中で遮られていました]"
 
 // recordInterruption は、世代 generation の応答に送り終えていない文章があれば、遮られたことを1件記録する。
-// ユーザーが話し始めて世代が切り替わった直後に呼ぶ。ユーザーの発話の記録より前に並ぶよう、ここで記録する。
-// 遮ったのはユーザー自身なので、画面には出さない。
+// 会話の流れが割り込みと判定して世代を進めた直後に呼ぶ。遮ったのはユーザー自身なので、画面には出さない。
 func (s *stage) recordInterruption(ctx context.Context, generation types.GenerationID) {
 	for _, id := range s.itemOrder {
 		item := s.items[id]

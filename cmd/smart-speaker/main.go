@@ -29,6 +29,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/automations/script"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
+	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
@@ -157,6 +158,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	var stages appStages
 	stages.chat = chatStage
 	generationStore := generation.NewStore()
+	pauseStore := playbackpause.NewStore()
 	historyStore := services.History
 	if historyStore == nil {
 		var err error
@@ -198,7 +200,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 		WakeMode: services.WakeMode,
 		APIKey:   cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint,
 		TurnDetection: cfg.RealtimeVAD, NoiseReduction: cfg.RealtimeNoiseReduction,
-		Instructions: cfg.SystemPrompt, Generation: generationStore,
+		Instructions: cfg.SystemPrompt, Generation: generationStore, Pause: pauseStore,
 	})
 	if err != nil {
 		return appStages{}, err
@@ -218,7 +220,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	if err != nil {
 		return appStages{}, err
 	}
-	stages.flow, err = conversationflow.NewStage(conversationflow.Config{Generation: generationStore})
+	stages.flow, err = conversationflow.NewStage(conversationflow.Config{Generation: generationStore, Pause: pauseStore})
 	if err != nil {
 		return appStages{}, err
 	}
@@ -251,6 +253,8 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	if err != nil {
 		return appStages{}, err
 	}
+	// ユーザーが話し始めたら、送出の直前で読み上げを止める。止めている間に世代が進んだ音声を捨てられるよう、世代のフィルタより先に付ける。
+	playbackpause.AttachHold(stages.pace, pauseStore)
 	for _, stage := range []*graph.Stage{stages.segment, stages.tts, stages.frame, stages.pace, stages.chat, stages.output} {
 		if stage != nil {
 			generation.AttachFilter(stage, generationStore)
@@ -299,7 +303,9 @@ func wireGraph(g *graph.Graph, s appStages) {
 	connect(g, decisionNode, clock, types.EventConversationActive{})
 	connect(g, transcription, clock, types.EventConversationActive{})
 	connect(g, flow, brainNode, types.EventBrainRequest{})
-	connect(g, flow, response, types.EventResponseRequest{}, types.EventConversationInput{}, types.EventResponseCandidates{})
+	connect(g, flow, response, types.EventResponseRequest{}, types.EventConversationInput{}, types.EventResponseCandidates{}, types.EventGenerationChanged{})
+	// 割り込みと判定して世代を進めたら、画面にも読み上げの停止を知らせる。
+	connect(g, flow, chat, types.EventGenerationChanged{})
 	// 発話が確定したら、判定を待たずに応答の候補を作らせ、できあがった候補を会話の流れが受け取る。
 	connect(g, transcription, flow, types.EventUtteranceCommitted{})
 	connect(g, response, flow, types.EventResponseCandidate{})

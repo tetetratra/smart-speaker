@@ -28,6 +28,13 @@ type Backend struct {
 // whiteboardPrefix で始まる発話は、振り分けで頭脳AIに任せ、頭脳AIがツール（set_whiteboard）を呼ぶ。
 const whiteboardPrefix = "ホワイトボード:"
 
+// backchannelPrefix で始まる発話は、相槌として振り分けで応答しない（ignore）と判定する。
+// 読み上げが止まって再開するのを確かめられるよう、判定は backchannelDelay だけ遅らせて返す。
+const (
+	backchannelPrefix = "相槌:"
+	backchannelDelay  = 2 * time.Second
+)
+
 func New(ctx context.Context) (*Backend, http.Handler) {
 	b := &Backend{ctx: ctx}
 	mux := http.NewServeMux()
@@ -185,7 +192,7 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 // brainAnswerPrefix は、偽の頭脳AIが返す話す内容の書き出し。
 const brainAnswerPrefix = "頭脳AIの答え: "
 
-// decisions は Decisions API の代わり。ホワイトボードの依頼だけ頭脳AIに任せ、それ以外は Realtime がそのまま返す。
+// decisions は Decisions API の代わり。ホワイトボードの依頼は頭脳AIに任せ、相槌は応答しない。それ以外は Realtime がそのまま返す。
 func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
 	var payload struct {
 		Input []struct {
@@ -208,8 +215,16 @@ func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	choice := "respond"
-	if strings.HasPrefix(last, whiteboardPrefix) {
+	switch {
+	case strings.HasPrefix(last, whiteboardPrefix):
 		choice = "delegate"
+	case strings.HasPrefix(last, backchannelPrefix):
+		choice = "ignore"
+		select {
+		case <-time.After(backchannelDelay):
+		case <-r.Context().Done():
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"answers": []any{map[string]any{"type": "choice", "name": "turn", "choice": choice, "confidence": 1}}})

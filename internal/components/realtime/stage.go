@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
+	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -19,7 +20,9 @@ type Config struct {
 	APIKey, Model, Endpoint, Instructions string
 	TurnDetection, NoiseReduction         string
 	Generation                            *generation.Store
-	RotateAfter                           time.Duration
+	// Pause は読み上げの一時停止。話し始めで止め、話し終わりで自動再開を予約する。再開するかどうかは会話の流れが決める。
+	Pause       *playbackpause.Store
+	RotateAfter time.Duration
 }
 
 type response struct {
@@ -127,6 +130,9 @@ func NewStages(cfg Config) (Stages, error) {
 	}
 	if cfg.Generation == nil {
 		return Stages{}, fmt.Errorf("realtime: 世代のStoreが必要")
+	}
+	if cfg.Pause == nil {
+		return Stages{}, fmt.Errorf("realtime: 一時停止のStoreが必要")
 	}
 	if cfg.RotateAfter <= 0 {
 		cfg.RotateAfter = 55 * time.Minute
@@ -314,6 +320,8 @@ func (s *stage) disconnect(ctx context.Context, err error) {
 	s.userGenerations = nil
 	s.itemOrder = nil
 	s.failCandidates(ctx)
+	// 話し終わりや書き起こしが届かなくなるので、止めていた読み上げを再開する。旧応答の音声は、すぐ後で世代を進めて捨てる。
+	s.cfg.Pause.Reset()
 	s.status(ctx, "error", err.Error())
 	// 接続をまたいだ旧応答を次の世代へ付け替えない。
 	if change, ok := s.controller.Start("disconnect/" + strconv.FormatUint(s.epoch, 10)); ok {
@@ -365,6 +373,9 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		s.transport.send(map[string]any{"type": "input_audio_buffer.append", "audio": base64.StdEncoding.EncodeToString(pcm)})
 	case types.EventAudioSent:
 		s.sent(ctx, e.AudioFrame)
+	case types.EventGenerationChanged:
+		// 会話の流れが、割り込みと判定して世代を進めた。世代は1ずつ進むので、遮られたのはその1つ前の世代の応答。
+		s.recordInterruption(ctx, e.GenerationID-1)
 	}
 }
 func (s *stage) tick(ctx context.Context, now time.Time) {
