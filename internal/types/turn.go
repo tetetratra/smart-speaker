@@ -66,7 +66,7 @@ type UtteranceCommitted struct {
 	GenerationID GenerationID
 }
 
-// ResponseCandidate は、作らせる候補1つ。Notice は、この候補だけへの指示（一次応答なら「答えを用意中。」）。
+// ResponseCandidate は、作らせる候補1つ。Notice は、この候補だけへの指示（一次応答なら「答えを用意中。」で始まる指示）。
 type ResponseCandidate struct {
 	Kind   CandidateKind
 	Notice string
