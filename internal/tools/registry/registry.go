@@ -95,7 +95,7 @@ func (r *Registry) Definitions() []any {
 			continue
 		}
 		def := map[string]any{}
-		for _, key := range []string{"type", "name", "description", "parameters"} {
+		for _, key := range []string{"type", "name", "description", "parameters", "strict"} {
 			if value, ok := e.def[key]; ok {
 				def[key] = value
 			}

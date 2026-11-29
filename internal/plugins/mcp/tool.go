@@ -79,6 +79,9 @@ func (t *tool) Definition() map[string]any {
 		"name":        t.name,
 		"description": t.description,
 		"parameters":  t.parameters,
+		// Responses API の自動 strict 化で、MCP の任意引数まで必須になるのを防ぐ。
+		// https://developers.openai.com/api/docs/guides/function-calling#strict-mode
+		"strict": false,
 	}
 }
 
