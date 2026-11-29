@@ -100,10 +100,11 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 		option(&cfg)
 	}
 	r.gen = cfg.Generation
-	transcription, response, _, err := NewStages(cfg)
+	rt, err := NewStages(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
+	sessionNode, transcription, response := rt.Session, rt.Transcription, rt.Response
 	// テストからは1つの入口に送り、イベントの種類で文字起こし側か応答生成側へ振り分ける。
 	node := &graph.Stage{Upstream: make(chan types.Event)}
 	r.node = node
@@ -117,6 +118,8 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 				switch e.(type) {
 				case types.EventResponseRequest, types.EventConversationInput, types.EventAudioSent:
 					to = response
+				case types.EventRTCPeerOutputSink:
+					to = sessionNode
 				}
 				select {
 				case to.Upstream <- e:
@@ -178,9 +181,10 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 			}
 		}
 	}()
+	go sessionNode.Run(ctx)
 	go transcription.Run(ctx)
 	go response.Run(ctx)
-	for _, out := range []*graph.Stage{transcription, response} {
+	for _, out := range []*graph.Stage{sessionNode, transcription, response} {
 		go func(out *graph.Stage) {
 			for {
 				select {
@@ -382,17 +386,19 @@ func TestAPIErrorLeavesPendingStateAndStopsOldPlayback(t *testing.T) {
 	r.utterance("user1")
 	r.wait("response.create")
 	r.send(map[string]any{"type": "error", "error": map[string]any{"code": "invalid_request_error", "message": "生成要求が拒否された"}})
-	for {
-		e := r.event(types.EventRealtimeStatus{})
-		p := e.(types.EventRealtimeStatus).RealtimeStatus
-		if p.Status == "error" {
-			break
-		}
-	}
-	for {
-		e := r.event(types.EventGenerationChanged{})
-		if e.(types.EventGenerationChanged).GenerationChanged.GenerationID == 2 {
-			break
+	// 接続状態は realtime-session、世代は realtime-transcription の出口から出るので、届く順は決まらない。
+	var reported, advanced bool
+	for !reported || !advanced {
+		select {
+		case e := <-r.events:
+			switch e := e.(type) {
+			case types.EventRealtimeStatus:
+				reported = reported || e.Status == "error"
+			case types.EventGenerationChanged:
+				advanced = advanced || e.GenerationID == 2
+			}
+		case <-r.ctx.Done():
+			t.Fatal("エラーの通知か世代の変更が届かない", reported, advanced)
 		}
 	}
 	// disconnectで永久待ちを解消し、次回の接続から文脈を復元できる。
@@ -426,6 +432,7 @@ func TestQueuedOldConnectionEventsAreIgnoredImmediatelyAfterDisconnect(t *testin
 	gen := generation.NewStore()
 	gen.Next()
 	s := &stage{cfg: Config{Generation: gen}, controller: generationcontroller.New(gen), queue: eventqueue.New[incoming](nil), epoch: 1, ready: true, peers: map[string]bool{}, responses: map[string]*response{"old": {generation: 1}}, items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}}
+	s.session = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
 	s.transcription = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
 	s.response = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
 	s.queue.Push(incoming{epoch: 1, err: fmt.Errorf("接続切断")})
@@ -434,10 +441,14 @@ func TestQueuedOldConnectionEventsAreIgnoredImmediatelyAfterDisconnect(t *testin
 	done := make(chan struct{})
 	go func() { s.run(ctx); close(done) }()
 	select {
-	case <-s.transcription.Downstream:
+	case e := <-s.session.Downstream:
+		if !types.Is[types.EventRealtimeStatus](e) {
+			t.Fatal(e)
+		}
 	case <-ctx.Done():
 		t.Fatal("切断通知なし")
 	}
+
 	// タイマーイベントを後続に入れ、旧データをすべて処理した後に終了する。
 	s.queue.Push(incoming{event: time.Now()})
 	select {

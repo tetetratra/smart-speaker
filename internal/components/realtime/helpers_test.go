@@ -19,6 +19,7 @@ func newTestStage(t *testing.T) *stage {
 	gen.Next()
 	return &stage{
 		cfg:           Config{Generation: gen},
+		session:       &graph.Stage{Downstream: make(chan types.Event, 100)},
 		transcription: &graph.Stage{Downstream: make(chan types.Event, 100)},
 		response:      &graph.Stage{Downstream: make(chan types.Event, 100)},
 		transport:     &transport{commands: eventqueue.New[any](nil)},

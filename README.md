@@ -60,6 +60,7 @@ docker compose up --build
 flowchart LR
     browser{{"ブラウザ<br/>web/"}}
     chat["wschat<br/>画面連携"]
+    rtSession["realtime-session<br/>Realtime連携（セッションの管理）"]
     rtIn["realtime-transcription<br/>Realtime連携（音声入力・文字起こし）"]
     rtOut["realtime-response<br/>Realtime連携（応答生成）"]
     clock["conversationclock<br/>会話の時計（下の「会話」の図）"]
@@ -88,11 +89,13 @@ flowchart LR
     browser ==>|"WebRTC<br/>マイク音声"| peer
     browser <==>|"WebSocket<br/>画面・WebRTC制御"| chat
     output ==>|"WebRTC<br/>応答音声"| browser
-    rtIn <==>|"WebSocket<br/>会話セッション（rtIn と rtOut で1本を共有）"| openaiRealtime
-    rtOut <==>|"WebSocket<br/>会話セッション（共有）"| openaiRealtime
+    rtSession <==>|"WebSocket<br/>会話セッションの接続・張り直し<br/>（rtSession・rtIn・rtOut で1本を共有）"| openaiRealtime
+    rtIn <==>|"WebSocket<br/>音声入力・書き起こし（共有の接続）"| openaiRealtime
+    rtOut <==>|"WebSocket<br/>応答生成（共有の接続）"| openaiRealtime
     chat -->|"EventRTCSignal<br/>WebRTC制御"| peer
     peer -->|"EventRTCSignal<br/>WebRTC制御"| chat
-    peer -->|"EventRTCPeerAudioFrame<br/>マイク音声フレーム<br/>EventRTCPeerOutputSink<br/>音声送信先"| rtIn
+    peer -->|"EventRTCPeerAudioFrame<br/>マイク音声フレーム"| rtIn
+    peer -->|"EventRTCPeerOutputSink<br/>端末の接続・切断（接続がなければセッションを閉じる）"| rtSession
     peer -->|"EventRTCPeerOutputSink<br/>音声送信先"| output
     rtOut -->|"EventResponseText<br/>応答テキスト"| segment
     segment -->|"EventTimelineItem<br/>発話項目<br/>EventAgentTimelineEnd<br/>応答終了"| ttsNode
@@ -101,7 +104,8 @@ flowchart LR
     pace -->|"EventAudioFrame<br/>音声フレーム"| output
     output -->|"EventAudioSent<br/>音声送信済み"| rtOut
     output -->|"EventAudioSent<br/>音声送信済み"| chat
-    rtIn -->|"EventGenerationChanged<br/>応答世代の変更<br/>EventSpeechStart<br/>発話開始<br/>EventSpeechEnd<br/>発話終了<br/>EventRealtimeStatus<br/>Realtime接続状態<br/>SessionReset<br/>セッションリセット"| chat
+    rtIn -->|"EventGenerationChanged<br/>応答世代の変更<br/>EventSpeechStart<br/>発話開始<br/>EventSpeechEnd<br/>発話終了"| chat
+    rtSession -->|"EventRealtimeStatus<br/>Realtime接続状態"| chat
     ttsNode <==>|"HTTPS<br/>音声合成"| elevenLabs
     ttsNode <==>|"HTTP<br/>音声合成"| voicevox
     rtIn <-.->|"世代の更新・判定"| generationStore
@@ -112,7 +116,8 @@ flowchart LR
     generationStore -.->|"古い世代の破棄"| pace
     generationStore -.->|"古い世代の破棄"| output
     generationStore -.->|"古い世代の破棄"| chat
-    rtIn -.->|"状態の参照"| wakeModeStore
+    rtIn -.->|"まどろみ・半覚醒の参照"| wakeModeStore
+    rtSession -.->|"まどろみモードの切り替えで張り直す"| wakeModeStore
     clock -->|"DozeAction<br/>会話が3分途切れたら、まどろみに戻す"| wakeModeStore
     ttsSelectionStore -.->|"使う音声合成"| ttsNode
     browser <-.->|"参照・切替"| ttsSelectionStore
@@ -133,6 +138,7 @@ flowchart LR
     brain["brain<br/>頭脳AI"]
     openaiDecisions{{"OpenAI Decisions API<br/>https://api.openai.com/v1/decisions"}}
     openaiResponses{{"OpenAI Responses API<br/>https://api.openai.com/v1/responses"}}
+    rtSession["realtime-session<br/>Realtime連携（セッションの管理）"]
     rtIn["realtime-transcription<br/>Realtime連携（音声入力・文字起こし）"]
     rtOut["realtime-response<br/>Realtime連携（応答生成）"]
     toolset["ツール<br/>（下の図）"]
@@ -163,7 +169,8 @@ flowchart LR
     decision -->|"EventDecision<br/>そのまま返す・頭脳AIに任せる・もう少し聞く・応答しない"| flow
     decision -->|"EventConversationActive<br/>相手にする発話があった"| clock
     rtIn -->|"EventConversationActive<br/>タップで半覚醒になった"| clock
-    clock -->|"TalkAction<br/>会話のたびに最後の会話の時刻を知らせる<br/>（張り直すかは realtime が決める）"| rtIn
+    clock -->|"TalkAction<br/>会話のたびに最後の会話の時刻を知らせる<br/>（張り直すかは realtime-session が決める）"| rtSession
+    rtSession -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>セッション開始の目印（振り分けが今のセッションの範囲を知るため）"| recorder
     clock -->|"IdleAction<br/>会話が30分途切れたら、古い会話をメモリ化させる"| memoryCreator
     flow -->|"EventBrainRequest<br/>判定で任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応"| brain
     brain -->|"ツール呼び出し"| toolset

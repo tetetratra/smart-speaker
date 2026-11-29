@@ -140,11 +140,11 @@ func closeStages(stages ...*graph.Stage) {
 }
 
 type appStages struct {
-	chat, rtcpeer, transcription, response, recorder, flow, decision, brain, clock, segment, tts, frame, pace, output, gateway, automation *graph.Stage
+	chat, rtcpeer, session, transcription, response, recorder, flow, decision, brain, clock, segment, tts, frame, pace, output, gateway, automation *graph.Stage
 }
 
 func (s appStages) all() []*graph.Stage {
-	return []*graph.Stage{s.chat, s.rtcpeer, s.transcription, s.response, s.recorder, s.flow, s.decision, s.brain, s.clock, s.segment, s.tts, s.frame, s.pace, s.output, s.gateway, s.automation}
+	return []*graph.Stage{s.chat, s.rtcpeer, s.session, s.transcription, s.response, s.recorder, s.flow, s.decision, s.brain, s.clock, s.segment, s.tts, s.frame, s.pace, s.output, s.gateway, s.automation}
 }
 
 func ttsConfig(cfg app.Config) tts.Config {
@@ -199,8 +199,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 		toolSchemas, toolHandlers = buildToolRegistry(cfg, memoryStore, services)
 	}
 	// Realtime はツールを持たず会話だけで返事をするので、ツールの使い方を含むプラグインの指示は頭脳AIにだけ渡す。
-	var talk realtime.TalkAction
-	stages.transcription, stages.response, talk, err = realtime.NewStages(realtime.Config{
+	rt, err := realtime.NewStages(realtime.Config{
 		WakeMode: services.WakeMode,
 		APIKey:   cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint,
 		TurnDetection: cfg.RealtimeVAD, NoiseReduction: cfg.RealtimeNoiseReduction,
@@ -209,6 +208,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	if err != nil {
 		return appStages{}, err
 	}
+	stages.session, stages.transcription, stages.response = rt.Session, rt.Transcription, rt.Response
 	stages.decision, err = decision.NewStage(decision.Config{APIKey: cfg.APIKey, Model: cfg.DecisionsModel, Endpoint: cfg.DecisionsEndpoint,
 		History: historyStore, QuietAfter: cfg.ConversationQuietAfter, WakeMode: services.WakeMode})
 	if err != nil {
@@ -233,7 +233,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	}
 	stages.recorder = conversationrecorder.NewStage(conversationrecorder.Config{History: historyStore})
 	// 会話の時計は、最後に相手に向けた合図があってから一定時間たったら、それぞれの処理を呼ぶ。
-	quietActions := []conversationclock.QuietAction{talk}
+	quietActions := []conversationclock.QuietAction{rt.Talk}
 	if services.WakeMode != nil {
 		quietActions = append(quietActions, wakemode.DozeAction{Store: services.WakeMode})
 	}
@@ -289,11 +289,12 @@ func wireGraph(g *graph.Graph, s appStages) {
 		return g.AddNode(st)
 	}
 	chat, peer := add(s.chat), add(s.rtcpeer)
-	// transcription と response は、Realtime API の1本の会話セッションを共有する2つのコンポーネント。
-	transcription, response := add(s.transcription), add(s.response)
+	// session・transcription・response は、Realtime API の1本の会話セッションを共有する3つのコンポーネント。
+	session, transcription, response := add(s.session), add(s.transcription), add(s.response)
 	recorder, flow, decisionNode, brainNode := add(s.recorder), add(s.flow), add(s.decision), add(s.brain)
 	// 会話の記録は、すべて記録係（recorder）が保存してから会話の流れ（flow）へ渡す。
 	connect(g, transcription, recorder, types.EventConversationInput{})
+	connect(g, session, recorder, types.EventConversationInput{})
 	connect(g, response, recorder, types.EventConversationInput{})
 	connect(g, brainNode, recorder, types.EventConversationInput{})
 	connect(g, recorder, flow, types.EventConversationInput{})
@@ -316,7 +317,8 @@ func wireGraph(g *graph.Graph, s appStages) {
 	segment, ttsNode, frame, pace := add(s.segment), add(s.tts), add(s.frame), add(s.pace)
 	connect(g, chat, peer, types.EventRTCSignal{})
 	connect(g, peer, chat, types.EventRTCSignal{})
-	connect(g, peer, transcription, types.EventRTCPeerAudioFrame{}, types.EventRTCPeerOutputSink{})
+	connect(g, peer, transcription, types.EventRTCPeerAudioFrame{})
+	connect(g, peer, session, types.EventRTCPeerOutputSink{})
 	connect(g, response, segment, types.EventResponseText{})
 	connect(g, segment, ttsNode, types.EventTimelineItem{}, types.EventAgentTimelineEnd{})
 	connect(g, ttsNode, frame, types.EventPlayableSpeech{}, types.EventAgentTimelineEnd{})
@@ -324,7 +326,8 @@ func wireGraph(g *graph.Graph, s appStages) {
 	connect(g, pace, output, types.EventAudioFrame{})
 	connect(g, output, chat, types.EventAudioSent{})
 	connect(g, output, response, types.EventAudioSent{})
-	connect(g, transcription, chat, types.EventGenerationChanged{}, types.EventSpeechStart{}, types.EventSpeechEnd{}, types.EventRealtimeStatus{})
+	connect(g, transcription, chat, types.EventGenerationChanged{}, types.EventSpeechStart{}, types.EventSpeechEnd{})
+	connect(g, session, chat, types.EventRealtimeStatus{})
 }
 
 // buildPlugins は本体に組み込むプラグインを作る。並び順はツールの並び順になる。
