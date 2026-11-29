@@ -19,7 +19,7 @@ type Config struct {
 	APIKey, Model, Endpoint, Instructions string
 	TurnDetection, NoiseReduction         string
 	Generation                            *generation.Store
-	RotateAfter, IdleTimeout              time.Duration
+	RotateAfter                           time.Duration
 }
 
 type response struct {
@@ -49,8 +49,8 @@ type assistantItem struct {
 	generated, sent string
 }
 
-// stage は Realtime API との1本の会話セッション。文字起こし（realtime-transcription）と応答生成（realtime-response）の
-// 2つのコンポーネントが、この接続と状態を共有する。状態を書き換えるのは1本のイベントループだけなので、ロックは要らない。
+// stage は Realtime API との1本の会話セッション。セッションの管理（realtime-session）・文字起こし（realtime-transcription）・
+// 応答生成（realtime-response）の3つのコンポーネントが、この接続と状態を共有する。状態を書き換えるのは1本のイベントループだけなので、ロックは要らない。
 type stage struct {
 	wakeModeRequired, wakeGated bool
 	// pendingRequests は、まだ送っていない応答依頼。生成中の応答があると次の response.create を送れないので、届いた順にためて1件ずつ送る。
@@ -63,18 +63,21 @@ type stage struct {
 	externalRecords     map[string]types.ConversationRecord
 	externalOrder       []string
 	pendingOutput       map[string]bool
-	// transcription・response は、グラフ上の2つのコンポーネント。
-	transcription, response     *graph.Stage
-	cfg                         Config
-	queue                       *eventqueue.Queue[incoming]
-	controller                  *generationcontroller.Controller
-	transport                   *transport
-	epoch                       uint64
-	connecting, ready, speaking bool
-	active                      string
-	started, lastActivity       time.Time
-	// lastTalk は、ユーザーが最後に話し始めたか、最後に応答を始めた時刻。セッションを張り直すかの判定に使う。
-	lastTalk     time.Time
+	// session・transcription・response は、グラフ上の3つのコンポーネント。
+	session, transcription, response *graph.Stage
+	cfg                              Config
+	queue                            *eventqueue.Queue[incoming]
+	controller                       *generationcontroller.Controller
+	transport                        *transport
+	epoch                            uint64
+	connecting, ready, speaking      bool
+	active                           string
+	started                          time.Time
+	// lastTalk は最後の会話の時刻。会話の時計（conversationclock）が、振り分けが相手にすると判定した発話のたびに知らせる（TalkAction）。
+	// セッションを張り直すかの判定に使う。
+	lastTalk time.Time
+	// awake は、前の見回りで半覚醒だったか。半覚醒になったことに気づいたら、会話の時計を進める。
+	awake        bool
 	peers        map[string]bool
 	pendingAudio [][]byte
 	responses    map[string]*response
@@ -86,11 +89,24 @@ type stage struct {
 	userGenerations map[string]types.GenerationID
 }
 
-// NewStages は、1本の会話セッションを共有する、文字起こし（transcription）と応答生成（response）の2つのコンポーネントを作る。
-// 接続とイベントループは transcription 側が動かし、response 側は受けたイベントをそのループへ渡す。
-func NewStages(cfg Config) (transcription, response *graph.Stage, err error) {
+// Stages は、1本の会話セッションを共有する3つのコンポーネントと、会話の時計に渡す処理。
+type Stages struct {
+	// Session は、接続・切断・張り直しと、接続状態・セッション開始の目印を受け持つ。共有のイベントループもここで動かす。
+	Session *graph.Stage
+	// Transcription は、音声入力・発話の区切り・世代・書き起こしを受け持つ。
+	Transcription *graph.Stage
+	// Response は、応答依頼・応答の文章・読み上げ済みの記録を受け持つ。
+	Response *graph.Stage
+	// Talk は、会話の時計から最後の会話の時刻を受け取る処理。張り直しの判定に使う。
+	Talk TalkAction
+}
+
+// NewStages は、1本の会話セッションを共有する、セッションの管理（session）・文字起こし（transcription）・応答生成（response）の
+// 3つのコンポーネントを作る。イベントループは session 側が動かし、ほかの2つは受けたイベントをそのループへ渡す。
+// どのコンポーネントの出入り口を通るかを分けているだけで、状態は共有している。
+func NewStages(cfg Config) (Stages, error) {
 	if cfg.APIKey == "" {
-		return nil, nil, fmt.Errorf("realtime: API key is required")
+		return Stages{}, fmt.Errorf("realtime: API key is required")
 	}
 	if cfg.Model == "" {
 		cfg.Model = "gpt-realtime-2.1"
@@ -99,34 +115,52 @@ func NewStages(cfg Config) (transcription, response *graph.Stage, err error) {
 		cfg.TurnDetection = "semantic_vad"
 	}
 	if cfg.TurnDetection != "semantic_vad" && cfg.TurnDetection != "server_vad" {
-		return nil, nil, fmt.Errorf("realtime: 発話区切りはsemantic_vadまたはserver_vadを指定してください: %s", cfg.TurnDetection)
+		return Stages{}, fmt.Errorf("realtime: 発話区切りはsemantic_vadまたはserver_vadを指定してください: %s", cfg.TurnDetection)
 	}
 	if cfg.NoiseReduction == "" {
 		cfg.NoiseReduction = "far_field"
 	}
 	if cfg.NoiseReduction != "far_field" && cfg.NoiseReduction != "near_field" {
-		return nil, nil, fmt.Errorf("realtime: ノイズ除去はfar_fieldまたはnear_fieldを指定してください: %s", cfg.NoiseReduction)
+		return Stages{}, fmt.Errorf("realtime: ノイズ除去はfar_fieldまたはnear_fieldを指定してください: %s", cfg.NoiseReduction)
 	}
 	if cfg.Generation == nil {
-		return nil, nil, fmt.Errorf("realtime: 世代のStoreが必要")
+		return Stages{}, fmt.Errorf("realtime: 世代のStoreが必要")
 	}
 	if cfg.RotateAfter <= 0 {
 		cfg.RotateAfter = 55 * time.Minute
 	}
 	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](nil), controller: generationcontroller.New(cfg.Generation), peers: map[string]bool{}}
-	s.transcription = &graph.Stage{Name: "realtime-transcription", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
-	s.response = &graph.Stage{Name: "realtime-response", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.forward, CloseFn: func() error { return nil }}
-	return s.transcription, s.response, nil
+	s.session = &graph.Stage{Name: "realtime-session", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
+	s.transcription = &graph.Stage{Name: "realtime-transcription", Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
+	s.transcription.Run = func(ctx context.Context) { s.forward(ctx, s.transcription) }
+	s.response = &graph.Stage{Name: "realtime-response", Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
+	s.response.Run = func(ctx context.Context) { s.forward(ctx, s.response) }
+	return Stages{Session: s.session, Transcription: s.transcription, Response: s.response, Talk: TalkAction{s: s}}, nil
 }
 
-// emit は、イベントの種類に応じて、文字起こし側か応答生成側のどちらかから出す。
+// TalkAction は、会話の時計（conversationclock）から、会話があるたびにすぐ呼ばれる処理。最後の会話の時刻を、イベントループで更新させる。
+// 張り直すかどうかは、イベントループの見回り（tick）が決める。
+type TalkAction struct{ s *stage }
+
+// talked は、イベントループへ渡す最後の会話の時刻。
+type talked time.Time
+
+func (a TalkAction) After() time.Duration    { return 0 }
+func (a TalkAction) Run(ctx context.Context) { a.s.queue.Push(incoming{event: talked(time.Now())}) }
+
+// emit は、イベントの種類に応じて、セッションの管理・文字起こし・応答生成のどれかの出口から出す。
 func (s *stage) emit(ctx context.Context, e types.Event) {
 	node := s.response
 	switch e := e.(type) {
-	case types.EventGenerationChanged, types.EventSpeechStart, types.EventSpeechEnd, types.EventRealtimeStatus:
+	case types.EventRealtimeStatus:
+		node = s.session
+	case types.EventGenerationChanged, types.EventSpeechStart, types.EventSpeechEnd, types.EventConversationActive:
 		node = s.transcription
 	case types.EventConversationInput:
-		if e.Record.Role == types.RoleUser {
+		switch {
+		case e.Record.Source == types.SessionStartSource:
+			node = s.session
+		case e.Record.Role == types.RoleUser:
 			node = s.transcription
 		}
 	}
@@ -136,10 +170,10 @@ func (s *stage) emit(ctx context.Context, e types.Event) {
 	}
 }
 
-// forward は応答生成側が受けたイベントを、共有のイベントループへ渡す。下流の channel はイベントループが閉じる。
-func (s *stage) forward(ctx context.Context) {
+// forward は、文字起こし側・応答生成側が受けたイベントを、共有のイベントループへ渡す。下流の channel はイベントループが閉じる。
+func (s *stage) forward(ctx context.Context, node *graph.Stage) {
 	for {
-		e, ok := s.response.Receive(ctx)
+		e, ok := node.Receive(ctx)
 		if !ok {
 			return
 		}
@@ -152,6 +186,7 @@ func (s *stage) status(ctx context.Context, status, message string) {
 func (s *stage) run(ctx context.Context) {
 	defer close(s.response.Downstream)
 	defer close(s.transcription.Downstream)
+	defer close(s.session.Downstream)
 	defer func() {
 		if s.transport != nil {
 			s.transport.close()
@@ -159,7 +194,7 @@ func (s *stage) run(ctx context.Context) {
 	}()
 	go func() {
 		for {
-			e, ok := s.transcription.Receive(ctx)
+			e, ok := s.session.Receive(ctx)
 			if !ok {
 				return
 			}
@@ -189,6 +224,8 @@ func (s *stage) run(ctx context.Context) {
 				s.handle(ctx, e)
 			case time.Time:
 				s.tick(ctx, e)
+			case talked:
+				s.lastTalk = time.Time(e)
 			}
 			continue
 		}
@@ -215,7 +252,7 @@ func (s *stage) run(ctx context.Context) {
 			s.userGenerations = map[string]types.GenerationID{}
 			instructions := s.cfg.Instructions
 			s.wakeModeRequired = s.wakeRequired()
-			s.wakeGated = s.cfg.WakeMode != nil && s.cfg.WakeMode.Snapshot(time.Now()).Gated()
+			s.wakeGated = s.cfg.WakeMode != nil && s.cfg.WakeMode.Snapshot().Gated()
 			s.transport.send(sessionUpdate(s.cfg, instructions))
 			continue
 		}
@@ -321,10 +358,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 	}
 }
 func (s *stage) tick(ctx context.Context, now time.Time) {
-	// 発話中や応答の準備・再生中は、会話が続いているので半覚醒を延長する。
-	if s.cfg.WakeMode != nil && (s.speaking || s.active != "" || len(s.pendingRequests) > 0 || s.hasPendingOutput()) {
-		s.cfg.WakeMode.Touch(now)
-	}
+	s.noticeAwake(ctx)
 	if s.refreshWakeMode(ctx) {
 		return
 	}
@@ -333,15 +367,8 @@ func (s *stage) tick(ctx context.Context, now time.Time) {
 	if s.speaking || s.active != "" || len(s.pendingRequests) > 0 || len(s.repairs) > 0 || s.hasPendingOutput() {
 		return
 	}
-
-	// 無操作が続いても会話の文脈は保ったまま、古い履歴のメモリ化だけを記録係へ頼む。
-	if s.cfg.IdleTimeout > 0 && !s.lastActivity.IsZero() && now.Sub(s.lastActivity) >= s.cfg.IdleTimeout {
-		s.emit(ctx, types.EventConversationIdle{})
-		s.lastActivity = time.Time{}
-		return
-	}
 	if s.transport == nil {
-		if len(s.peers) > 0 && !s.connecting && now.Sub(s.lastActivity) > time.Second {
+		if len(s.peers) > 0 && !s.connecting {
 			s.connect(ctx)
 		}
 		return

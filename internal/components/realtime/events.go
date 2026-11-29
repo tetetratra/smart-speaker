@@ -79,14 +79,8 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		s.flushExternal()
 		s.maybeRespond(ctx)
 	case "input_audio_buffer.speech_started":
-		// 半覚醒中は、ユーザーの発話ごとに継続時間を数え直す。
-		if s.cfg.WakeMode != nil {
-			s.cfg.WakeMode.Touch(time.Now())
-		}
 		s.awaitingInputCommit = e.ItemID
 		s.speaking = true
-		s.lastActivity = time.Now()
-		s.lastTalk = s.lastActivity
 		previous := s.cfg.Generation.Current()
 		change, ok := s.controller.Start(fmt.Sprintf("%d/%s", s.epoch, e.ItemID))
 		if !ok {
@@ -98,11 +92,7 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		s.emit(ctx, types.EventGenerationChanged{GenerationChanged: change})
 		s.emit(ctx, types.EventSpeechStart{SpeechEvent: types.SpeechEvent{Source: "realtime-vad", CapturedAt: time.Now()}})
 	case "input_audio_buffer.speech_stopped":
-		if s.cfg.WakeMode != nil {
-			s.cfg.WakeMode.Touch(time.Now())
-		}
 		s.speaking = false
-		s.lastActivity = time.Now()
 		s.emit(ctx, types.EventSpeechEnd{SpeechEvent: types.SpeechEvent{Source: "realtime-vad", CapturedAt: time.Now()}})
 	case "input_audio_buffer.committed":
 		if s.awaitingInputCommit == e.ItemID {
@@ -130,14 +120,10 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		}
 		s.responses[e.Response.ID] = &response{generation: types.GenerationID(gen64), items: map[string]bool{}}
 		s.active = e.Response.ID
-		s.lastTalk = time.Now()
-		used := []string{}
 		for id := range s.externalRequested {
-			used = append(used, id)
 			delete(s.externalPending, id)
 			delete(s.externalRecords, id)
 		}
-		s.emit(ctx, types.EventConversationRecordsUsed{IDs: used})
 		s.externalRequested = nil
 		order := s.externalOrder[:0]
 		for _, id := range s.externalOrder {
@@ -302,9 +288,6 @@ func (s *stage) sent(ctx context.Context, frame types.AudioFrame) {
 	item := s.items[frame.ItemID]
 	if item == nil || frame.GenerationID != item.generation {
 		return
-	}
-	if frame.Final && s.cfg.WakeMode != nil {
-		s.cfg.WakeMode.Touch(time.Now())
 	}
 	if frame.Final {
 		item.sent += frame.Text

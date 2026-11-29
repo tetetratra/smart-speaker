@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestWakeModeAPIControlsPersistentSettings(t *testing.T) {
@@ -31,7 +30,7 @@ func TestWakeModeAPIControlsPersistentSettings(t *testing.T) {
 		t.Fatal(rec.Code, rec.Body)
 	}
 	restored, err := NewStore(path, DefaultSettings())
-	if err != nil || !restored.Snapshot(time.Now()).Required {
+	if err != nil || !restored.Snapshot().Required {
 		t.Fatal(err, restored)
 	}
 	if rec := request("DELETE", ""); rec.Code != 405 {
@@ -41,7 +40,7 @@ func TestWakeModeAPIControlsPersistentSettings(t *testing.T) {
 
 func TestWakeModeAPIWakesWithoutWakeWord(t *testing.T) {
 	store, _ := NewStore(filepath.Join(t.TempDir(), "mode.json"), DefaultSettings())
-	if _, err := store.SetRequired(true, time.Now()); err != nil {
+	if _, err := store.SetRequired(true); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
@@ -51,7 +50,7 @@ func TestWakeModeAPIWakesWithoutWakeWord(t *testing.T) {
 	if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Body.String(), `"awake":true`) {
 		t.Fatal(rec.Code, rec.Body)
 	}
-	if store.Snapshot(time.Now()).Gated() {
+	if store.Snapshot().Gated() {
 		t.Fatal("半覚醒になっていません")
 	}
 	rec = httptest.NewRecorder()

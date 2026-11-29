@@ -490,7 +490,7 @@ func TestMemorizeOldExtractsChunksOlderThanMemorizeAfter(t *testing.T) {
 	creator := &fakeOperationCreator{onCreate: func() { close(done) }}
 	creator.operations = []Operation{{Action: OperationAdd, Content: "ユーザーは寿司が好き"}, {Action: OperationAdd, Content: "ユーザーは猫を飼っている"}}
 	hook := newMemorizeHook(t, creator, 0)
-	hook.MemorizeOld(context.Background(), history, nil)
+	hook.MemorizeOld(context.Background(), history)
 	<-done
 	if got := recordIDs(creator.records); !slices.Equal(got, []string{"a1", "a2"}) {
 		t.Fatalf("extracted = %v, want [a1 a2]", got)
@@ -524,7 +524,7 @@ func TestMemorizeOldExtractsNewerChunksWhileHistoryIsTooLarge(t *testing.T) {
 	creator := &fakeOperationCreator{onCreate: func() { close(done) }}
 	// 塊Aを除けば収まる大きさにする。
 	hook := newMemorizeHook(t, creator, size)
-	hook.MemorizeOld(context.Background(), history, nil)
+	hook.MemorizeOld(context.Background(), history)
 	<-done
 	if got := recordIDs(creator.records); !slices.Equal(got, []string{"a1", "a2"}) {
 		t.Fatalf("extracted = %v, want [a1 a2]", got)
@@ -538,7 +538,7 @@ func TestMemorizeOldExtractsLastChunkWhenItAloneIsTooLarge(t *testing.T) {
 	done := make(chan struct{})
 	creator := &fakeOperationCreator{onCreate: func() { close(done) }}
 	hook := newMemorizeHook(t, creator, 1)
-	hook.MemorizeOld(context.Background(), history, nil)
+	hook.MemorizeOld(context.Background(), history)
 	<-done
 	if got := recordIDs(creator.records); !slices.Equal(got, []string{"a1", "a2", "a3"}) {
 		t.Fatalf("extracted = %v, want all", got)
@@ -546,13 +546,13 @@ func TestMemorizeOldExtractsLastChunkWhenItAloneIsTooLarge(t *testing.T) {
 	hook.waitNotice(t)
 }
 
-// まだ応答に使っていない外部記録は対象にしない。抽出の最中に届いた記録も、完了後の削除で消さない。
-func TestMemorizeOldSkipsUnusedRecordsAndKeepsRecordsAddedDuringExtraction(t *testing.T) {
-	history := newTestHistory(t, at("unused", 49*time.Hour), at("old", 48*time.Hour), at("recent", time.Hour))
+// 抽出の最中に届いた記録は、完了後の削除で消さない。
+func TestMemorizeOldKeepsRecordsAddedDuringExtraction(t *testing.T) {
+	history := newTestHistory(t, at("old", 48*time.Hour), at("recent", time.Hour))
 	entered, release := make(chan struct{}), make(chan struct{})
 	creator := &fakeOperationCreator{onCreate: func() { close(entered); <-release }}
 	hook := newMemorizeHook(t, creator, 0)
-	hook.MemorizeOld(context.Background(), history, map[string]bool{"unused": true})
+	hook.MemorizeOld(context.Background(), history)
 	<-entered
 	if got := recordIDs(creator.records); !slices.Equal(got, []string{"old"}) {
 		close(release)
@@ -563,7 +563,7 @@ func TestMemorizeOldSkipsUnusedRecordsAndKeepsRecordsAddedDuringExtraction(t *te
 	}
 	close(release)
 	hook.waitNotice(t)
-	if got := historyIDs(history); !slices.Equal(got, []string{"unused", "recent", "new"}) {
+	if got := historyIDs(history); !slices.Equal(got, []string{"recent", "new"}) {
 		t.Fatalf("history = %v", got)
 	}
 }
@@ -575,7 +575,7 @@ func TestMemorizeOldRemovesOldNoticesWithoutExtractingThem(t *testing.T) {
 	history := newTestHistory(t, notice, at("recent", time.Hour))
 	creator := &fakeOperationCreator{}
 	hook := newMemorizeHook(t, creator, 0)
-	hook.MemorizeOld(context.Background(), history, nil)
+	hook.MemorizeOld(context.Background(), history)
 	waitHistory(t, history, "recent")
 	time.Sleep(50 * time.Millisecond)
 	if creator.called {
@@ -590,7 +590,7 @@ func TestMemorizeOldKeepsRecordsWhenExtractionFails(t *testing.T) {
 	history := newTestHistory(t, at("old", 48*time.Hour), at("recent", time.Hour))
 	done := make(chan struct{})
 	creator := &fakeOperationCreator{err: errors.New("抽出失敗"), onCreate: func() { close(done) }}
-	newMemorizeHook(t, creator, 0).MemorizeOld(context.Background(), history, nil)
+	newMemorizeHook(t, creator, 0).MemorizeOld(context.Background(), history)
 	<-done
 	// 失敗後に消されないことを、少し待ってから確かめる。
 	time.Sleep(50 * time.Millisecond)
@@ -602,7 +602,7 @@ func TestMemorizeOldRemovesRecordsWhenOperationsArePartiallyApplied(t *testing.T
 	history := newTestHistory(t, at("old", 48*time.Hour), at("recent", time.Hour))
 	creator := &fakeOperationCreator{operations: []Operation{{Action: OperationDelete, TargetID: "9"}, {Action: OperationAdd, Content: "ユーザーは寿司が好き"}}}
 	hook := newMemorizeHook(t, creator, 0)
-	hook.MemorizeOld(context.Background(), history, nil)
+	hook.MemorizeOld(context.Background(), history)
 	// 件数は反映できた操作だけを数える。
 	if got, want := hook.waitNotice(t).Record.Text, "（追加1件・更新0件・削除0件）"; !strings.Contains(got, want) {
 		t.Fatalf("notice text = %q, want it to contain %q", got, want)
@@ -616,7 +616,7 @@ func TestMemorizeOldDoesNothingWhenRecordsAreRecentAndSmall(t *testing.T) {
 	history := newTestHistory(t, at("a", 23*time.Hour), at("b", time.Hour))
 	creator := &fakeOperationCreator{}
 	// 対象がなければゴルーチンを起動せずに同期で返る。
-	newMemorizeHook(t, creator, 0).MemorizeOld(context.Background(), history, nil)
+	newMemorizeHook(t, creator, 0).MemorizeOld(context.Background(), history)
 	if creator.called {
 		t.Fatal("新しい記録をメモリ化しました")
 	}

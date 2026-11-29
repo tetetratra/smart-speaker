@@ -16,8 +16,6 @@ import (
 
 type Config struct {
 	History *conversationhistory.Store
-	// OnIdle は無操作が続いたときに呼ぶ。まだ応答に使っていない外部記録のIDを渡す。
-	OnIdle func(context.Context, map[string]bool)
 }
 
 type stage struct {
@@ -25,11 +23,10 @@ type stage struct {
 	cfg     Config
 	history *conversationhistory.Store
 	seen    map[string]bool
-	unused  map[string]bool
 }
 
 func NewStage(cfg Config) *graph.Stage {
-	s := &stage{cfg: cfg, history: cfg.History, seen: map[string]bool{}, unused: map[string]bool{}}
+	s := &stage{cfg: cfg, history: cfg.History, seen: map[string]bool{}}
 	s.node = &graph.Stage{Name: "conversationrecorder", Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s.node
 }
@@ -74,16 +71,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 			input.Record.CreatedAt = time.Now()
 		}
 		s.save(ctx, input)
-		s.unused[input.Record.ID] = true
 		s.emit(ctx, types.EventConversationInput{ConversationInput: input})
-	case types.EventConversationRecordsUsed:
-		for _, id := range e.IDs {
-			delete(s.unused, id)
-		}
-	case types.EventConversationIdle:
-		if s.cfg.OnIdle != nil {
-			s.cfg.OnIdle(ctx, s.unused)
-		}
 	}
 }
 

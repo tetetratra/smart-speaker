@@ -11,13 +11,13 @@ import (
 
 func TestDozingIgnoresSpeechWithoutRecording(t *testing.T) {
 	store, _ := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
-	store.SetRequired(true, time.Now())
+	store.SetRequired(true)
 	r := newRig(t, func(c *Config) { c.WakeMode = store })
 	for _, kind := range []string{"input_audio_buffer.speech_started", "input_audio_buffer.speech_stopped", "input_audio_buffer.committed"} {
 		r.send(map[string]any{"type": kind, "item_id": "meeting"})
 	}
 	r.wait("conversation.item.delete")
-	if len(r.records()) != 0 || !store.Snapshot(time.Now()).Gated() {
+	if len(r.records()) != 0 || !store.Snapshot().Gated() {
 		t.Fatal("まどろみ中の音声に反応しました")
 	}
 }
@@ -28,11 +28,11 @@ func TestRequiredModeChangedOutsideIsAppliedToSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.SetRequired(true, time.Now()); err != nil {
+	if _, err = store.SetRequired(true); err != nil {
 		t.Fatal(err)
 	}
 	r := newRig(t, func(c *Config) { c.WakeMode = store })
-	if _, err = store.SetRequired(false, time.Now()); err != nil {
+	if _, err = store.SetRequired(false); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -54,22 +54,17 @@ func TestRequiredModeChangedOutsideIsAppliedToSession(t *testing.T) {
 // 半覚醒中は、接続を作り直さずに音声とクラウドの発話検出を使い、終了時に未確定の音声を捨てる。
 func TestConversationAfterWakeUsesAudioUntilItEnds(t *testing.T) {
 	s, _ := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
-	s.SetRequired(true, time.Now())
+	s.SetRequired(true)
 	r := newRig(t, func(c *Config) { c.WakeMode = s })
 	frame := types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PeerID: "test", PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}}
 	r.node.Upstream <- frame
-	s.Wake(time.Now())
+	s.Wake()
 	r.node.Upstream <- frame
 	r.wait("input_audio_buffer.append")
-	before := s.Snapshot(time.Now()).AwakeUntil
-	time.Sleep(10 * time.Millisecond)
 	r.utterance("followup")
 	r.wait("response.create")
-	if after := s.Snapshot(time.Now()).AwakeUntil; after == nil || !after.After(*before) {
-		t.Fatal("会話中の発話で時間を数え直していません", before, after)
-	}
 	// 会話中が終わると接続は維持したまま、未確定の音声を捨てて音声を送らなくなる。
-	if _, err := s.SetRequired(true, time.Now()); err != nil {
+	if _, err := s.SetRequired(true); err != nil {
 		t.Fatal(err)
 	}
 	r.node.Upstream <- frame
@@ -90,21 +85,20 @@ func TestConversationAfterWakeUsesAudioUntilItEnds(t *testing.T) {
 	}
 }
 
-// 期限切れ後はクラウドに音声を送らず、残った音声も捨てる。
-func TestAwakeExpiryStopsAudio(t *testing.T) {
-	settings := wakemode.DefaultSettings()
-	settings.ConversationTimeout = 500 * time.Millisecond
-	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), settings)
+// まどろみに戻ったら、クラウドに音声を送らず、残った音声も捨てる。
+func TestDozeStopsAudio(t *testing.T) {
+	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}
-	store.SetRequired(true, time.Now())
+	store.SetRequired(true)
 	r := newRig(t, func(c *Config) { c.WakeMode = store })
-	deadline := *store.Wake(time.Now()).AwakeUntil
+	store.Wake()
 	frame := types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PeerID: "test", PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}}
 	r.node.Upstream <- frame
 	r.wait("input_audio_buffer.append")
-	time.Sleep(time.Until(deadline) + 10*time.Millisecond)
+	// 会話の時計が、半覚醒の継続時間だけ会話がなかったと判断して呼ぶ。
+	wakemode.DozeAction{Store: store}.Run(r.ctx)
 	r.node.Upstream <- frame
 	r.wait("input_audio_buffer.clear")
 	r.send(map[string]any{"type": "input_audio_buffer.committed", "item_id": "expired"})
@@ -114,31 +108,21 @@ func TestAwakeExpiryStopsAudio(t *testing.T) {
 	}
 }
 
-// 長い発話や応答の途中で、まどろみに戻らない。
-func TestOngoingConversationExtendsAwake(t *testing.T) {
-	for _, activity := range []string{"speech", "response", "playback"} {
-		t.Run(activity, func(t *testing.T) {
-			store, _ := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
-			now := time.Now()
-			store.SetRequired(true, now)
-			store.Wake(now)
-			s := newTestStage(t)
-			s.cfg.WakeMode = store
-			s.wakeModeRequired = true
-			switch activity {
-			case "speech":
-				s.speaking = true
-			case "response":
-				s.active = "response"
-			case "playback":
-				s.pendingOutput = map[string]bool{"item": true}
-				s.items = map[string]*assistantItem{"item": {generation: s.cfg.Generation.Current()}}
-			}
-			s.tick(context.Background(), now.Add(59*time.Second))
-			until := store.Snapshot(now.Add(60 * time.Second)).AwakeUntil
-			if until == nil || !until.Equal(now.Add(119*time.Second)) {
-				t.Fatal("会話中に半覚醒が延長されません", until)
-			}
-		})
+// タップなどで半覚醒になったら、会話の時計を進める合図を1回だけ出す。話さなくても、時計がまどろみに戻せるようにするため。
+func TestWakeSendsConversationActiveOnce(t *testing.T) {
+	store, _ := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+	store.SetRequired(true)
+	s := newTestStage(t)
+	s.cfg.WakeMode = store
+	s.wakeModeRequired = true
+	s.noticeAwake(context.Background())
+	if len(s.transcription.Downstream) != 0 {
+		t.Fatal("まどろみ中に合図を出しました")
+	}
+	store.Wake()
+	s.noticeAwake(context.Background())
+	s.noticeAwake(context.Background())
+	if len(s.transcription.Downstream) != 1 || !types.Is[types.EventConversationActive](<-s.transcription.Downstream) {
+		t.Fatal("半覚醒になった合図を1回だけ出す必要があります")
 	}
 }

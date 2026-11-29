@@ -92,6 +92,9 @@ func TestBuildConfigDefaults(t *testing.T) {
 	if cfg.ConversationIdleTimeout != 30*time.Minute {
 		t.Errorf("ConversationIdleTimeout = %s", cfg.ConversationIdleTimeout)
 	}
+	if cfg.ConversationQuietAfter != 5*time.Minute {
+		t.Errorf("ConversationQuietAfter = %s", cfg.ConversationQuietAfter)
+	}
 	if cfg.Memory.MemorizeAfter != 24*time.Hour || cfg.Memory.HistoryMaxBytes != 40000 {
 		t.Errorf("Memory = %+v", cfg.Memory)
 	}
@@ -115,6 +118,7 @@ openai:
     endpoint: ws://127.0.0.1:1234
 conversation:
   idle_timeout_seconds: 0
+  quiet_after_seconds: 120
 memory:
   model: gpt-memory
   store_path: /app/data/memories.json
@@ -170,6 +174,9 @@ wake:
 	}
 	if cfg.ConversationIdleTimeout != 0 {
 		t.Errorf("ConversationIdleTimeout = %s, want 0", cfg.ConversationIdleTimeout)
+	}
+	if cfg.ConversationQuietAfter != 2*time.Minute {
+		t.Errorf("ConversationQuietAfter = %s, want 2m", cfg.ConversationQuietAfter)
 	}
 	if cfg.Memory.MemorizeAfter != 48*time.Hour || cfg.Memory.HistoryMaxBytes != 60000 {
 		t.Errorf("Memory = %+v", cfg.Memory)

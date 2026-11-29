@@ -13,7 +13,7 @@
 - 外部サービスの操作：Google Calendar の予定の確認・登録、SwitchBot での家電操作、Web 検索、設定ファイルに登録した MCP サーバーのツール
 - 長期メモリ：会話から覚えておくことを抽出し、次の会話で使います。「覚えて」「忘れて」と頼むか、AIの提案に了承すると、その場で追加・変更・削除します（画面からも確認・編集できます）
 - 予約ジョブ：「10分後に起こして」「平日8時に〜して」などと会話から登録できます
-- まどろみモード：発話には反応せず、キャラクターエリアのタップで半覚醒になります。最後の会話から1分でまどろみに戻ります
+- まどろみモード：発話には反応せず、キャラクターエリアのタップで半覚醒になり、会話が途切れるとまどろみに戻ります
 - 手元の Mac の Claude Code に、調べものや文章作成などの作業を頼めます
 - 現在地：ショートカットなどから送った場所を、会話で使えます
 
@@ -60,8 +60,10 @@ docker compose up --build
 flowchart LR
     browser{{"ブラウザ<br/>web/"}}
     chat["wschat<br/>画面連携"]
+    rtSession["realtime-session<br/>Realtime連携（セッションの管理）"]
     rtIn["realtime-transcription<br/>Realtime連携（音声入力・文字起こし）"]
     rtOut["realtime-response<br/>Realtime連携（応答生成）"]
+    clock["conversationclock<br/>会話の時計（下の「会話」の図）"]
     openaiRealtime{{"OpenAI Realtime API<br/>wss://api.openai.com/v1/realtime"}}
     elevenLabs{{"ElevenLabs API<br/>https://api.elevenlabs.io"}}
     voicevox{{"VOICEVOX<br/>http://voicevox:50021"}}
@@ -87,11 +89,13 @@ flowchart LR
     browser ==>|"WebRTC<br/>マイク音声"| peer
     browser <==>|"WebSocket<br/>画面・WebRTC制御"| chat
     output ==>|"WebRTC<br/>応答音声"| browser
-    rtIn <==>|"WebSocket<br/>会話セッション（rtIn と rtOut で1本を共有）"| openaiRealtime
-    rtOut <==>|"WebSocket<br/>会話セッション（共有）"| openaiRealtime
+    rtSession <==>|"WebSocket<br/>会話セッションの接続・張り直し<br/>（rtSession・rtIn・rtOut で1本を共有）"| openaiRealtime
+    rtIn <==>|"WebSocket<br/>音声入力・書き起こし（共有の接続）"| openaiRealtime
+    rtOut <==>|"WebSocket<br/>応答生成（共有の接続）"| openaiRealtime
     chat -->|"EventRTCSignal<br/>WebRTC制御"| peer
     peer -->|"EventRTCSignal<br/>WebRTC制御"| chat
-    peer -->|"EventRTCPeerAudioFrame<br/>マイク音声フレーム<br/>EventRTCPeerOutputSink<br/>音声送信先"| rtIn
+    peer -->|"EventRTCPeerAudioFrame<br/>マイク音声フレーム"| rtIn
+    peer -->|"EventRTCPeerOutputSink<br/>端末の接続・切断（接続がなければセッションを閉じる）"| rtSession
     peer -->|"EventRTCPeerOutputSink<br/>音声送信先"| output
     rtOut -->|"EventResponseText<br/>応答テキスト"| segment
     segment -->|"EventTimelineItem<br/>発話項目<br/>EventAgentTimelineEnd<br/>応答終了"| ttsNode
@@ -100,7 +104,8 @@ flowchart LR
     pace -->|"EventAudioFrame<br/>音声フレーム"| output
     output -->|"EventAudioSent<br/>音声送信済み"| rtOut
     output -->|"EventAudioSent<br/>音声送信済み"| chat
-    rtIn -->|"EventGenerationChanged<br/>応答世代の変更<br/>EventSpeechStart<br/>発話開始<br/>EventSpeechEnd<br/>発話終了<br/>EventRealtimeStatus<br/>Realtime接続状態<br/>SessionReset<br/>セッションリセット"| chat
+    rtIn -->|"EventGenerationChanged<br/>応答世代の変更<br/>EventSpeechStart<br/>発話開始<br/>EventSpeechEnd<br/>発話終了"| chat
+    rtSession -->|"EventRealtimeStatus<br/>Realtime接続状態"| chat
     ttsNode <==>|"HTTPS<br/>音声合成"| elevenLabs
     ttsNode <==>|"HTTP<br/>音声合成"| voicevox
     rtIn <-.->|"世代の更新・判定"| generationStore
@@ -111,7 +116,9 @@ flowchart LR
     generationStore -.->|"古い世代の破棄"| pace
     generationStore -.->|"古い世代の破棄"| output
     generationStore -.->|"古い世代の破棄"| chat
-    rtIn <-.->|"状態の参照、会話中の延長"| wakeModeStore
+    rtIn -.->|"まどろみ・半覚醒の参照"| wakeModeStore
+    rtSession -.->|"まどろみモードの切り替えで張り直す"| wakeModeStore
+    clock -->|"DozeAction<br/>会話が途切れたら、まどろみに戻す"| wakeModeStore
     ttsSelectionStore -.->|"使う音声合成"| ttsNode
     browser <-.->|"参照・切替"| ttsSelectionStore
 ```
@@ -120,15 +127,18 @@ flowchart LR
 
 ユーザーの発話ごとに、会話の流れ（conversationflow）が振り分け（decision）を頼み、その判定で、Realtime がそのまま返すか、頭脳AI（brain）に任せるかを決めます。
 記録はすべて記録係（conversationrecorder）が保存してから会話の流れへ渡すので、振り分けと頭脳AIが読む履歴には、今回の発話や頭脳AIの話す内容が入っています。
+会話が続いているかは、会話の時計（conversationclock）の1か所で測ります。時計が進むのは、振り分けが相手にすると判定した発話（独り言・物音などの ignore 以外）と、タップで半覚醒になったときだけです。最後に進んでから一定時間たったら、時計がセッションの張り直し・まどろみに戻す・メモリ化を呼びます。
 
 ```mermaid
 flowchart LR
     recorder["conversationrecorder<br/>会話の記録"]
     flow["conversationflow<br/>会話の流れ"]
     decision["decision<br/>振り分け"]
+    clock["conversationclock<br/>会話の時計"]
     brain["brain<br/>頭脳AI"]
     openaiDecisions{{"OpenAI Decisions API<br/>https://api.openai.com/v1/decisions"}}
     openaiResponses{{"OpenAI Responses API<br/>https://api.openai.com/v1/responses"}}
+    rtSession["realtime-session<br/>Realtime連携（セッションの管理）"]
     rtIn["realtime-transcription<br/>Realtime連携（音声入力・文字起こし）"]
     rtOut["realtime-response<br/>Realtime連携（応答生成）"]
     toolset["ツール<br/>（下の図）"]
@@ -152,11 +162,16 @@ flowchart LR
     decision <==>|"HTTPS<br/>発話の振り分け"| openaiDecisions
     brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの Web 検索"| openaiResponses
     rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話（Realtime が会話の外の応答で書き起こしたもの）"| recorder
-    rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録<br/><br/>EventConversationIdle<br/>無操作の継続<br/>EventConversationRecordsUsed<br/>参照済みの外部記録"| recorder
+    rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録"| recorder
     brain -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録・話す内容"| recorder
     recorder -->|"EventConversationInput<br/>保存した記録（すべて）"| flow
     flow -->|"EventDecisionRequest<br/>ユーザーの発話の判定依頼"| decision
     decision -->|"EventDecision<br/>そのまま返す・頭脳AIに任せる・もう少し聞く・応答しない"| flow
+    decision -->|"EventConversationActive<br/>相手にする発話があった"| clock
+    rtIn -->|"EventConversationActive<br/>タップで半覚醒になった"| clock
+    clock -->|"TalkAction<br/>会話のたびに最後の会話の時刻を知らせる<br/>（張り直すかは realtime-session が決める）"| rtSession
+    rtSession -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>セッション開始の目印（振り分けが今のセッションの範囲を知るため）"| recorder
+    clock -->|"IdleAction<br/>会話が途切れたら、古い会話をメモリ化させる"| memoryCreator
     flow -->|"EventBrainRequest<br/>判定で任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応"| brain
     brain -->|"ツール呼び出し"| toolset
     flow -->|"EventResponseRequest<br/>応答依頼（一次応答・頭脳AIの話す内容・そのまま返す）<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
@@ -169,7 +184,6 @@ flowchart LR
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
     hub2Watcher -->|"Deliver<br/>温度・湿度・明るさの段階の変化"| gateway
     gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化"| recorder
-    recorder -->|"OnIdle<br/>無操作が続いたときに呼び出し<br/>未使用の外部記録は対象から除外"| memoryCreator
     memoryCreator -->|"Deliver<br/>メモリ化したことの通知"| gateway
     recorder -.->|"記録の保存"| historyStore
     memoryCreator <-.->|"時間がたった古い会話や<br/>大きくなりすぎた履歴の読み出し<br/>メモリ化した記録の削除"| historyStore
@@ -331,6 +345,7 @@ sequenceDiagram
     participant flow as conversationflow
     participant decision as decision
     participant dapi as Decisions API
+    participant clock as conversationclock
     participant brain as brain
     participant rapi as Responses API
     participant cal as google_calendar_list
@@ -347,6 +362,7 @@ sequenceDiagram
     flow->>decision: EventDecisionRequest<br/>Realtime だけで答えられるかを判定させる
     decision->>dapi: 今のセッションの会話<br/>返す・任せる・待つ・応答しないから選ばせる
     dapi-->>decision: delegate<br/>調べものが要るので頭脳AIに任せる
+    decision->>clock: EventConversationActive<br/>相手にする発話なので、会話の時計を進める
     decision-->>flow: EventDecision<br/>判定の結果を返す
 
     par 同時に進む①：一次応答（頭脳AIの答えを待つ間に話す）

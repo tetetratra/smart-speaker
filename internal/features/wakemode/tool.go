@@ -3,7 +3,6 @@ package wakemode
 import (
 	"context"
 	"fmt"
-	"time"
 )
 
 type Tool struct {
@@ -22,7 +21,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 		if len(args) > 0 {
 			return nil, fmt.Errorf("引数は指定しません")
 		}
-		return map[string]any{"mode": t.Store.Snapshot(time.Now())}, nil
+		return map[string]any{"mode": t.Store.Snapshot()}, nil
 	}
 	// まどろみモードのオン・オフだけを切り替える。
 	for key := range args {
@@ -34,7 +33,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	if !ok {
 		return nil, fmt.Errorf("requiredにtrueまたはfalseを指定してください")
 	}
-	mode, err := t.Store.SetRequired(required, time.Now())
+	mode, err := t.Store.SetRequired(required)
 	return map[string]any{"mode": mode}, err
 }
 func (t *Tool) Definition() map[string]any {
@@ -42,7 +41,7 @@ func (t *Tool) Definition() map[string]any {
 	required := []string{}
 	description := "まどろみモードのオン・オフと、タップ後の半覚醒状態を確認します。"
 	if !t.ReadOnly {
-		description = "ユーザーの依頼または登録済み予約ジョブに従って、まどろみモードを切り替えます。required=trueではユーザーの発話に反応せず、画面のキャラクターエリアをタップすると半覚醒になり、通常どおり会話できます。最後の会話から1分でまどろみに戻ります。falseは通常モードです。発話しないよう指示された予約では、変更の前後とも話さないでください。"
+		description = "ユーザーの依頼または登録済み予約ジョブに従って、まどろみモードを切り替えます。required=trueではユーザーの発話に反応せず、画面のキャラクターエリアをタップすると半覚醒になり、通常どおり会話できます。最後の会話から3分でまどろみに戻ります。falseは通常モードです。発話しないよう指示された予約では、変更の前後とも話さないでください。"
 		props = map[string]any{"required": map[string]any{"type": "boolean"}}
 		required = []string{"required"}
 	}

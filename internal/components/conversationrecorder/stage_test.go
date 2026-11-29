@@ -18,7 +18,7 @@ func testStage(t *testing.T) *stage {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &stage{node: &graph.Stage{Downstream: make(chan types.Event, 20)}, history: history, seen: map[string]bool{}, unused: map[string]bool{}}
+	return &stage{node: &graph.Stage{Downstream: make(chan types.Event, 20)}, history: history, seen: map[string]bool{}}
 }
 
 func TestKnownRecordsAreSavedThenForwardedToFlow(t *testing.T) {
@@ -67,25 +67,6 @@ func TestInputIsSavedBeforeForwardingAndDeliveryIsNotStored(t *testing.T) {
 				t.Fatal("再送を二度配信しました", e)
 			}
 		}
-	}
-}
-
-func TestIdlePassesOnlyUnusedRecordIDsAndKeepsHistory(t *testing.T) {
-	s := testStage(t)
-	var keep map[string]bool
-	s.cfg.OnIdle = func(_ context.Context, unused map[string]bool) { keep = unused }
-	for _, id := range []string{"used", "unused"} {
-		s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ExternalInput(types.ConversationRecord{ID: id, Text: id}, nil)})
-		<-s.node.Downstream
-	}
-	s.handle(context.Background(), types.EventConversationRecordsUsed{IDs: []string{"used"}})
-	s.handle(context.Background(), types.EventConversationIdle{})
-	if len(keep) != 1 || !keep["unused"] {
-		t.Fatal(keep)
-	}
-	// 無操作の通知だけでは履歴を消さない。
-	if records := s.history.Snapshot(); len(records) != 2 {
-		t.Fatal(records)
 	}
 }
 

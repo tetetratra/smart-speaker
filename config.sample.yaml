@@ -64,6 +64,10 @@ conversation:
   # 古い会話履歴を長期メモリ化する無操作時間（秒）。この時間黙ったときに、memory.memorize_after_hours・memory.history_max_bytes の条件に当たる会話をメモリ化します。0 で無効。既定: 1800
   # idle_timeout_seconds: 1800
 
+  # 前にアシスタントが相手にした発話からこの時間（秒）空いたら、短くて呼びかけらしくない発話を独り言とみなしやすくします。
+  # 振り分けに時間が空いたことを伝え、迷ったときは応答しません。まどろみモードの半覚醒中は当てはめません。既定: 300
+  # quiet_after_seconds: 300
+
 memory:
   # メモリの追加・更新・削除の判断に使う Responses API のモデル。既定: "gpt-5.6-luna"
   # model: "gpt-5.6-luna"
