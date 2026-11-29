@@ -106,7 +106,7 @@ func (s *stage) committed(ctx context.Context, u types.UtteranceCommitted) {
 	}
 	s.candidates[u.UtteranceID] = &candidates{generation: u.GenerationID, texts: map[types.CandidateKind]string{}, done: map[types.CandidateKind]bool{}}
 	s.emit(ctx, types.EventResponseCandidates{ResponseCandidatesRequest: types.ResponseCandidatesRequest{UtteranceID: u.UtteranceID, GenerationID: u.GenerationID,
-		Candidates: []types.ResponseCandidate{{Kind: types.CandidateRespond}, {Kind: types.CandidateFirst, Notice: firstResponseNotice}}}})
+		Candidates: []types.ResponseCandidate{{Kind: types.CandidateRespond, Notice: respondNotice}, {Kind: types.CandidateFirst, Notice: firstResponseNotice}}}})
 }
 
 // candidateReady は、できあがった候補を覚え、判定が出てその候補を待っていたターンを進める。
@@ -196,6 +196,8 @@ func (s *stage) proceed(ctx context.Context, t *turn) {
 		req.Text = c.texts[t.waiting]
 	} else if t.waiting == types.CandidateFirst {
 		req.Notice = firstResponseNotice
+	} else {
+		req.Notice = respondNotice
 	}
 	s.emit(ctx, types.EventResponseRequest{ResponseRequest: req})
 	if t.waiting == types.CandidateRespond {
@@ -265,10 +267,8 @@ func (s *stage) endTurn(ctx context.Context) {
 	}
 }
 
-// firstResponseNotice と brainNotice は、応答のたびに Realtime の会話に足す知らせ。
+// brainNotice は、頭脳AIの答えを伝えさせるときに Realtime の会話に足す知らせ。
 // 伝え方の指示は Realtime のシステムプロンプト（「頭脳AIとの分担」）に1回だけ書き、ここには毎回変わる中身だけを入れる。
-const firstResponseNotice = "答えを用意中。"
-
 func brainNotice(text string) string {
 	return "## 用意した内容\n" + text
 }
