@@ -13,7 +13,7 @@
 - 外部サービスの操作：Google Calendar の予定の確認・登録、SwitchBot での家電操作、Web 検索、設定ファイルに登録した MCP サーバーのツール
 - 長期メモリ：会話から覚えておくことを抽出し、次の会話で使います。「覚えて」「忘れて」と頼むか、AIの提案に了承すると、その場で追加・変更・削除します（画面からも確認・編集できます）
 - 予約ジョブ：「10分後に起こして」「平日8時に〜して」などと会話から登録できます
-- まどろみモード：発話には反応せず、キャラクターエリアのタップで半覚醒になります。最後の会話から3分でまどろみに戻ります
+- まどろみモード：発話には反応せず、キャラクターエリアのタップで半覚醒になり、会話が途切れるとまどろみに戻ります
 - 手元の Mac の Claude Code に、調べものや文章作成などの作業を頼めます
 - 現在地：ショートカットなどから送った場所を、会話で使えます
 
@@ -118,7 +118,7 @@ flowchart LR
     generationStore -.->|"古い世代の破棄"| chat
     rtIn -.->|"まどろみ・半覚醒の参照"| wakeModeStore
     rtSession -.->|"まどろみモードの切り替えで張り直す"| wakeModeStore
-    clock -->|"DozeAction<br/>会話が3分途切れたら、まどろみに戻す"| wakeModeStore
+    clock -->|"DozeAction<br/>会話が途切れたら、まどろみに戻す"| wakeModeStore
     ttsSelectionStore -.->|"使う音声合成"| ttsNode
     browser <-.->|"参照・切替"| ttsSelectionStore
 ```
@@ -171,7 +171,7 @@ flowchart LR
     rtIn -->|"EventConversationActive<br/>タップで半覚醒になった"| clock
     clock -->|"TalkAction<br/>会話のたびに最後の会話の時刻を知らせる<br/>（張り直すかは realtime-session が決める）"| rtSession
     rtSession -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>セッション開始の目印（振り分けが今のセッションの範囲を知るため）"| recorder
-    clock -->|"IdleAction<br/>会話が30分途切れたら、古い会話をメモリ化させる"| memoryCreator
+    clock -->|"IdleAction<br/>会話が途切れたら、古い会話をメモリ化させる"| memoryCreator
     flow -->|"EventBrainRequest<br/>判定で任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応"| brain
     brain -->|"ツール呼び出し"| toolset
     flow -->|"EventResponseRequest<br/>応答依頼（一次応答・頭脳AIの話す内容・そのまま返す）<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
