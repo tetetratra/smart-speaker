@@ -14,6 +14,7 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/tools"
+	"github.com/tetetratra/smart-speaker/internal/tools/registry"
 )
 
 // stdioEnv がある場合、テストのバイナリは stdio の MCP サーバーとして動く。stdio のサーバーのテストで子プロセスとして起動する。
@@ -203,6 +204,53 @@ func TestToolParameters(t *testing.T) {
 	if params["properties"] == nil {
 		t.Fatalf("properties がありません: %#v", params)
 	}
+}
+
+// GitHub の Issue 更新のように、不要な引数を省略するツール定義を頭脳AIまで保つ。
+func TestOptionalArgumentsDefinition(t *testing.T) {
+	h, err := newTool(&server{name: "github"}, &sdk.Tool{
+		Name: "issue_write",
+		InputSchema: json.RawMessage(`{
+			"type":"object",
+			"properties":{
+				"method":{"type":"string","enum":["create","update"]},
+				"parent_issue_number":{"type":"number","minimum":1}
+			},
+			"required":["method"]
+		}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := registry.New(registry.Config{PluginTools: []tools.Handler{h}})
+	// API に送る JSON でも false が省略されず、任意引数が必須にならないことを確認する。
+	data, err := json.Marshal(reg.Definitions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var defs []map[string]any
+	if err := json.Unmarshal(data, &defs); err != nil {
+		t.Fatal(err)
+	}
+	for _, def := range defs {
+		if def["name"] != "github__issue_write" {
+			continue
+		}
+		if strict, ok := def["strict"].(bool); !ok || strict {
+			t.Fatalf("strict: false が保持されていません: %#v", def)
+		}
+		params := def["parameters"].(map[string]any)
+		required := params["required"].([]any)
+		if len(required) != 1 || required[0] != "method" {
+			t.Fatalf("任意引数が必須になっています: %#v", params)
+		}
+		parent := params["properties"].(map[string]any)["parent_issue_number"].(map[string]any)
+		if parent["type"] != "number" || parent["minimum"] != float64(1) {
+			t.Fatalf("任意引数の制約が変わっています: %#v", parent)
+		}
+		return
+	}
+	t.Fatal("MCP ツールの定義がありません")
 }
 
 func TestResultTextTruncates(t *testing.T) {
