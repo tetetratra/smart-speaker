@@ -51,6 +51,7 @@
   justify-content: center;
 }
 .live-volume-control {
+  appearance: none;
   border: 1px solid var(--live-line);
   background: var(--live-panel-soft);
   border-radius: 10px;
@@ -60,6 +61,15 @@
   min-height: 0;
   flex: 1;
   transition: background-color 0.3s;
+}
+/* 選択中の端末だけ太枠にする。内側へ描き、切り替えで領域の大きさを変えない。 */
+.live-volume-control.live-character-active {
+  --live-character-active-line: #a3a3a3;
+  border-color: var(--live-character-active-line);
+  box-shadow:
+    inset 0 0 0 3px var(--live-character-active-line),
+    0 0 0 2px color-mix(in srgb, var(--live-character-active-line) 35%, transparent),
+    0 0 12px color-mix(in srgb, var(--live-character-active-line) 45%, transparent);
 }
 /* 背景色だけで電源と会話の受け付け状態を見分けられるよう、4状態に分ける。 */
 .live-volume-control.live-character-normal {

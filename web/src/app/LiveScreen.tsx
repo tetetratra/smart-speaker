@@ -12,10 +12,11 @@ export function LiveScreen(props: {
   session: SessionState
   connect: () => void
   disconnect: () => void
+  selectDisplay: (name: string) => void
   wakeMode: WakeModeState
   navigate: (screen: Screen) => void
 }) {
-  const { session, connect, disconnect, wakeMode, navigate } = props
+  const { session, connect, disconnect, selectDisplay, wakeMode, navigate } = props
   const tools = useMemo(() => historyEntries(session.records.values()), [session.records])
   const bubble = bubbleOf(session)
   const connected = session.connection === 'online'
@@ -30,8 +31,12 @@ export function LiveScreen(props: {
     : !wakeMode.mode?.required ? 'normal'
     : wakeMode.mode.awake ? 'awake' : 'dozing'
   const canWake = characterMode === 'off' || characterMode === 'dozing'
+  const self = session.displays.find((display) => display.self)
+  const active = connected && self?.active === true
+  const canSelect = connected && self !== undefined && !self.active
   // 電源OFF時もタップで接続し、半覚醒にする。音声接続と状態更新は独立している。
   const handleCharacterTap = () => {
+    if (canSelect) selectDisplay(self.name)
     if (!canWake) return
     if (offline) connect()
     void wakeMode.wake()
@@ -55,11 +60,11 @@ export function LiveScreen(props: {
             </div>
           </div>
           <div className="live-character-area">
-            <div
-              className={`live-volume-control live-character-${characterMode}`}
+            <button
+              type="button"
+              className={`live-volume-control live-character-${characterMode}${active ? ' live-character-active' : ''}`}
               aria-label="キャラクターエリア"
-              role="button"
-              aria-disabled={!canWake}
+              disabled={!canWake && !canSelect}
               onClick={handleCharacterTap}
             />
           </div>
