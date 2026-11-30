@@ -32,6 +32,9 @@ export type SessionState = {
   speech?: PlaybackSpeech
   // 読み上げ中かどうか。吹き出しを光らせるのに使う。
   speaking: boolean
+  // 返答待ちの間は、前の読み上げ終了による吹き出しの非表示を抑止する。
+  waitingForResponse: boolean
+  bubbleDismissed: boolean
   // ホワイトボードに出す記録。接続し直しても消さない（再接続時にサーバーが送り直し、同じ ID は上書きされる）。
   records: Map<string, ConversationRecord>
   // 接続中の端末の一覧。接続していない間は空。
@@ -52,6 +55,7 @@ export type SessionEvent =
   | { type: 'closed' }
   // 手動で切断した。
   | { type: 'disconnected' }
+  | { type: 'bubble_timeout' }
   | { type: 'message'; message: any }
 
 export function initialSessionState(): SessionState {
@@ -63,6 +67,8 @@ export function initialSessionState(): SessionState {
     utterances: [],
     speech: undefined,
     speaking: false,
+    waitingForResponse: false,
+    bubbleDismissed: false,
     records: new Map(),
     displays: [],
   }
@@ -71,7 +77,7 @@ export function initialSessionState(): SessionState {
 export function sessionReducer(state: SessionState, event: SessionEvent): SessionState {
   switch (event.type) {
     case 'connecting':
-      return { ...state, connection: 'connecting', generation: 0, utterances: [], speech: undefined, speaking: false }
+      return { ...state, connection: 'connecting', generation: 0, utterances: [], speech: undefined, speaking: false, waitingForResponse: false, bubbleDismissed: false }
     case 'open':
       return { ...state, connection: 'online' }
     case 'mic_ready':
@@ -84,6 +90,9 @@ export function sessionReducer(state: SessionState, event: SessionEvent): Sessio
       return { ...state, connection: 'offline', mic: 'idle', recognition: 'stopped', utterances: [], speech: undefined, speaking: false, displays: [] }
     case 'message':
       return reduceMessage(state, event.message)
+    case 'bubble_timeout':
+      if (state.speaking || state.waitingForResponse || !state.speech) return state
+      return { ...state, bubbleDismissed: true }
   }
 }
 
@@ -99,7 +108,7 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
       // 送り始めの知らせで表示する。実際の再生とは受信バッファの分だけずれる。
       if (speaking && message.text) {
         const speech = { generationId: generation, segmentId: String(message.segment_id ?? ''), text: String(message.text), durationMs: message.duration_ms }
-        return { ...state, speaking, speech }
+        return { ...state, speaking, speech, waitingForResponse: false, bubbleDismissed: false }
       }
       return { ...state, speaking }
     }
@@ -113,7 +122,7 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
       return { ...state, recognition }
     }
     case 'speech_start':
-      return { ...state, speaking: false, mic: 'detecting', recognition: 'recognizing' }
+      return { ...state, speaking: false, mic: 'detecting', recognition: 'recognizing', waitingForResponse: true, bubbleDismissed: false }
     case 'speech_end':
       return { ...state, mic: 'idle', recognition: 'finalizing' }
     case 'conversation_records': {
@@ -141,7 +150,7 @@ function reduceRecords(state: SessionState, records: ConversationRecord[]): Sess
       ...next,
       generation,
       utterances: [...next.utterances, utterance],
-      ...(current ? { speaking: false, recognition: 'done' as const, mic: 'idle' as const } : {}),
+      ...(current ? { speaking: false, recognition: 'done' as const, mic: 'idle' as const, waitingForResponse: true, bubbleDismissed: false } : {}),
     }
   }
   if (others.length > 0) {
@@ -177,7 +186,7 @@ export type Bubble = {
   visible: boolean
 }
 
-// 吹き出しは、ユーザーの発話と読み上げを、それぞれ次の文章が届くまで残す。
+// 発話と読み上げの内容は保持し、読み上げ終了後の期限が来たら吹き出し全体を隠す。
 // 発話は振り分け前の世代で記録され、応答時に世代が進むので、表示を今の世代に限定しない。
 export function bubbleOf(state: SessionState): Bubble {
   // 遅れて届いた古い世代の文字起こしで上書きせず、同じ世代なら最後に届いた発話を使う。
@@ -186,5 +195,5 @@ export function bubbleOf(state: SessionState): Bubble {
   const user = latest?.text ?? ''
   const speech = state.speech
   const assistant = speech?.text ?? ''
-  return { user, assistant, speech, visible: Boolean(user || assistant) }
+  return { user, assistant, speech, visible: !state.bubbleDismissed && Boolean(user || assistant) }
 }

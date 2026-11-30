@@ -9,9 +9,9 @@ export function SpeechBubble({ bubble, speaking }: { bubble: Bubble; speaking: b
   const contentRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const element = contentRef.current
-    if (!element || !bubble.speech) return
+    if (!element || !bubble.speech || !bubble.visible) return
     return startBubbleAutoScroll(element, bubble.speech.durationMs)
-  }, [bubble.speech])
+  }, [bubble.speech, bubble.visible])
   return (
     <div className="live-bubble-slot">
       {bubble.visible && (

@@ -169,3 +169,33 @@ test('接続中の端末の一覧は届くたびに置き換え、接続が切�
   assert.deepEqual(sessionReducer(state, { type: 'closed' }).displays, [])
   assert.deepEqual(sessionReducer(state, { type: 'disconnected' }).displays, [])
 })
+
+test('吹き出しの期限が来たら表示だけ消し、履歴と読み上げの情報は残す', () => {
+  let state = run(userRecords(['質問', 1]), progress(1, '返答'), progress(1, undefined, true))
+  const speech = state.speech
+  state = sessionReducer(state, { type: 'bubble_timeout' })
+  assert.equal(bubbleOf(state).visible, false)
+  assert.equal(state.speech, speech)
+  assert.equal(bubbleOf(state).user, '質問')
+  state = sessionReducer(state, progress(1, '続き'))
+  assert.equal(bubbleOf(state).visible, true)
+})
+
+test('読み上げ中や新しい発話の返答待ちでは、古い期限通知で吹き出しを消さない', () => {
+  let state = run(progress(1, '返答'))
+  assert.equal(bubbleOf(sessionReducer(state, { type: 'bubble_timeout' })).visible, true)
+  state = sessionReducer(state, progress(1, undefined, true))
+  state = sessionReducer(state, message({ type: 'speech_start' }))
+  assert.equal(bubbleOf(sessionReducer(state, { type: 'bubble_timeout' })).visible, true)
+  state = sessionReducer(state, userRecords(['次の質問', 2]))
+  assert.equal(state.waitingForResponse, true)
+  assert.equal(bubbleOf(sessionReducer(state, { type: 'bubble_timeout' })).visible, true)
+})
+
+test('消した吹き出しは新しい発話で再表示し、遅れた古い発話では再表示しない', () => {
+  let state = run(userRecords(['質問', 2]), progress(2, '返答'), progress(2, undefined, true), { type: 'bubble_timeout' })
+  state = sessionReducer(state, userRecords(['古い質問', 1]))
+  assert.equal(bubbleOf(state).visible, false)
+  state = sessionReducer(state, userRecords(['次の質問', 3]))
+  assert.equal(bubbleOf(state).visible, true)
+})

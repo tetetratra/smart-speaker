@@ -22,6 +22,7 @@ const recognitionLabels: Record<RecognitionStatus, string> = {
 // 状態は会話の状態（sessionReducer）の値で受け取り、日本語の表示名にはここで直す。
 export function SettingsScreen(props: {
   connection: ConnectionStatus
+  onToggleConnection: () => void
   mic: MicStatus
   recognition: RecognitionStatus
   wakeMode: WakeModeState
@@ -33,10 +34,16 @@ export function SettingsScreen(props: {
   onBack: () => void
   navigate: (screen: Screen) => void
 }) {
-  const { connection, mic, recognition, wakeMode, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack, navigate } = props
+  const { connection, onToggleConnection, mic, recognition, wakeMode, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack, navigate } = props
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
+        <SettingsSection title="接続">
+          <button onClick={onToggleConnection} className="live-control-btn" aria-label="接続切替" disabled={connection === 'connecting'}>
+            <span className={`live-toggle-switch ${connection === 'online' ? 'on' : ''}`}></span>
+            接続
+          </button>
+        </SettingsSection>
         <SettingsSection title="画面を開く">
           <nav className="settings-navigation" aria-label="各画面への移動">
             <button onClick={() => navigate('scenes')} className="live-admin-btn">リモコン</button>
