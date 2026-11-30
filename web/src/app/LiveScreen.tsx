@@ -32,6 +32,7 @@ export function LiveScreen(props: {
     : wakeMode.mode.awake ? 'awake' : 'dozing'
   const canWake = characterMode === 'off' || characterMode === 'dozing'
   const self = session.displays.find((display) => display.self)
+  const active = connected && self?.active === true
   const canSelect = connected && self !== undefined && !self.active
   // 電源OFF時もタップで接続し、半覚醒にする。音声接続と状態更新は独立している。
   const handleCharacterTap = () => {
@@ -61,7 +62,7 @@ export function LiveScreen(props: {
           <div className="live-character-area">
             <button
               type="button"
-              className={`live-volume-control live-character-${characterMode}`}
+              className={`live-volume-control live-character-${characterMode}${active ? ' live-character-active' : ''}`}
               aria-label="キャラクターエリア"
               disabled={!canWake && !canSelect}
               onClick={handleCharacterTap}

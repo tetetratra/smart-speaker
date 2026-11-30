@@ -13,7 +13,6 @@
   --ui-danger-line: #fecaca;
   --ui-danger-text: #991b1b;
   --live-bg: #f6f6f4;
-  --live-inactive-bg: #e5e5e5;
   --live-panel: #ffffff;
   --live-panel-soft: #fafafa;
   --live-panel-raised: #ffffff;
@@ -52,7 +51,6 @@ body {
     --ui-danger-line: #864354;
     --ui-danger-text: #fecdd3;
     --live-bg: #050608;
-    --live-inactive-bg: #252525;
     --live-panel: #101217;
     --live-panel-soft: #171a21;
     --live-panel-raised: #1b1f28;

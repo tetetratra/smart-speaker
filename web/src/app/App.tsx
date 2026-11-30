@@ -8,7 +8,6 @@ import { SceneScreen } from '../plugins/switchbot/SceneScreen'
 import { screenFromMessage, useScreen } from './routes'
 import { LiveScreen } from './LiveScreen'
 import { SettingsScreen } from './SettingsScreen'
-import './App.css'
 
 // App は画面をまたいで生きる状態（音声接続・まどろみ・再生音量）を持ち、機能どうしをつなぐ。
 // 再生音量を音声接続の音量へ、受信メッセージを画面の切り替えへつなぐ。
@@ -22,9 +21,8 @@ export function App() {
   }, [navigate])
   const voice = useVoiceSession(playbackVolumeGains[playbackVolumeLevel], onMessage)
   const goLive = useCallback(() => navigate('live'), [navigate])
-  const active = voice.state.displays.some((display) => display.self && display.active)
   return (
-    <div className={`app${active ? '' : ' app-inactive'}`}>
+    <>
       {/* メイン画面は、ホワイトボードのスクロール位置を保つために常にマウントしておき、ほかの画面を開いている間は隠す。 */}
       <div hidden={screen !== 'live'}>
         <LiveScreen session={voice.state} connect={voice.connect} disconnect={voice.disconnect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} />
@@ -47,6 +45,6 @@ export function App() {
           onBack={goLive}
         />
       )}
-    </div>
+    </>
   )
 }
