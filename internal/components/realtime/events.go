@@ -284,6 +284,10 @@ func (s *stage) makeCandidates(ctx context.Context, req types.ResponseCandidates
 	for _, c := range req.Candidates {
 		response := map[string]any{"conversation": "none", "output_modalities": []string{"text"},
 			"metadata": map[string]string{candidateKindKey: string(c.Kind), candidateUtteranceKey: req.UtteranceID}}
+		if c.Kind == types.CandidateFirst {
+			// 一次応答だけを制限する。文字数は会話の流れ側でも確認し、打ち切られた候補は使わない。
+			response["max_output_tokens"] = 40
+		}
 		// ほかの候補も同じ会話を読むので、この候補だけへの指示は会話に足さず、instructions に足して渡す。
 		if notice := strings.TrimSpace(c.Notice); notice != "" {
 			response["instructions"] = s.cfg.Instructions + "\n\n## この応答だけへの指示\n" + notice
