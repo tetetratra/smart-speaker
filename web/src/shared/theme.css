@@ -25,7 +25,8 @@
   --live-toggle-bg: #e9e9e9;
   --live-toggle-on: #2f6fde;
   --live-toggle-knob: #ffffff;
-  --live-character-dim: #e5e5e5;
+  --live-character-inactive: #e5e5e5;
+  --live-character-dim: #7d9fbc;
   --live-character-off: #a3a3a3;
   --live-character-awake: #dce6ed;
 }
@@ -63,7 +64,8 @@ body {
     --live-toggle-bg: #303643;
     --live-toggle-on: #4f8cff;
     --live-toggle-knob: #f4f7fb;
-    --live-character-dim: #0f1115;
+    --live-character-inactive: #303030;
+    --live-character-dim: #14283a;
     --live-character-off: #08090b;
     --live-character-awake: #263441;
   }

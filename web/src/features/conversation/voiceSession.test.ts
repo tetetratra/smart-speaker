@@ -153,3 +153,38 @@ test('接続を試みるたびに beforeConnect を呼び、端末の選択と�
     session.disconnect()
   } finally { env.restore() }
 })
+
+test('自分が端末一覧に載ったとき一度だけ選び、後から他端末へ切り替えられても奪い返さない', () => {
+  const env = setup()
+  try {
+    const session = createVoiceSession({ initialVolume: 1, onEvent: () => {}, onRawMessage: () => {} })
+    session.connect()
+    const socket = env.sockets[0]
+    socket.open()
+    socket.receive({ type: 'displays', displays: [{ name: '先客', self: false, active: true }] })
+    assert.deepEqual(socket.sent, [])
+    const own = { type: 'displays', displays: [{ name: 'この端末', self: true, active: false }] }
+    socket.receive(own)
+    socket.receive(own)
+    assert.deepEqual(socket.sent, [{ type: 'select_display', name: 'この端末' }])
+    socket.close()
+    env.timers[0].fn()
+    env.sockets[1].open()
+    env.sockets[1].receive(own)
+    assert.deepEqual(env.sockets[1].sent, [{ type: 'select_display', name: 'この端末' }])
+    session.disconnect()
+  } finally { env.restore() }
+})
+
+test('接続時に自分が選択済みなら余分な選択要求を送らない', () => {
+  const env = setup()
+  try {
+    const session = createVoiceSession({ initialVolume: 1, onEvent: () => {}, onRawMessage: () => {} })
+    session.connect()
+    env.sockets[0].open()
+    env.sockets[0].receive({ type: 'displays', displays: [{ name: 'この端末', self: true, active: true }] })
+    env.sockets[0].receive({ type: 'displays', displays: [{ name: 'この端末', self: true, active: false }] })
+    assert.deepEqual(env.sockets[0].sent, [])
+    session.disconnect()
+  } finally { env.restore() }
+})
