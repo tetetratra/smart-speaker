@@ -60,7 +60,7 @@ func TestTTSAPIThroughHTTPServer(t *testing.T) {
 	}
 }
 
-func TestTTSAPIUnavailableAndUnconfigured(t *testing.T) {
+func TestTTSAPIUnavailableAndUnknown(t *testing.T) {
 	selector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "voicevox", URL: "http://tts-voicevox:8080/tts"}}})
 	if err != nil {
 		t.Fatal(err)

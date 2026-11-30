@@ -120,7 +120,7 @@ var legacyEnvVars = map[string]string{
 	"MEMORY_STORE_PATH":                 "memory.store_path",
 	"AUTOMATIONS_STORE_PATH":            "automations.store_path",
 	"CONVERSATION_IDLE_TIMEOUT_SECONDS": "conversation.idle_timeout_seconds",
-	"TTS_PROVIDER":                      "tts.providers",
+	"TTS_PROVIDER":                      "tts.provider",
 	"VOICEVOX_ENDPOINT":                 "tts.providers",
 	"VOICEVOX_SPEAKER_ID":               "tts.providers",
 	"VOICEVOX_SPEED_SCALE":              "tts.providers",
@@ -265,7 +265,7 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 	}
 	dataDir := filepath.Dir(memoryCfg.StorePath)
 
-	ttsCfg := tts.Config{Provider: strings.TrimSpace(file.TTS.Provider)}
+	ttsCfg := tts.Config{Provider: file.TTS.Provider}
 	for _, p := range file.TTS.Providers {
 		ttsCfg.Providers = append(ttsCfg.Providers, tts.ProviderConfig{ID: p.ID, Label: p.Label, URL: p.URL, Credit: p.Credit})
 	}
