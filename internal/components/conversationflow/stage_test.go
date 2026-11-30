@@ -80,7 +80,7 @@ func TestDelegateDecisionAsksBrainAndSendsFirstResponseThenAnswer(t *testing.T) 
 		t.Fatal(brain)
 	}
 	first := s.next(t).(types.EventResponseRequest)
-	if first.Notice != firstResponseNotice || first.GenerationID != gen {
+	if first.Text != firstResponseFallback || first.Notice != "" || first.GenerationID != gen {
 		t.Fatal(first)
 	}
 	s.brainAnswered(brain.RequestID, "明後日がよい", false)
