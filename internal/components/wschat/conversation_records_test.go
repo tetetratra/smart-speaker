@@ -27,7 +27,7 @@ func TestConversationRecordsOnlySendDiff(t *testing.T) {
 	defer cancel()
 	long := strings.Repeat("長い日本語", 3000)
 	mux := http.NewServeMux()
-	stage := NewStage(mux)
+	stage := NewStage(mux, nil)
 	stage.Run(ctx)
 	defer stage.CloseFn()
 	server := httptest.NewServer(mux)

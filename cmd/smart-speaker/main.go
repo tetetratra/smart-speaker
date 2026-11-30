@@ -27,6 +27,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
 	"github.com/tetetratra/smart-speaker/internal/features/automations"
 	"github.com/tetetratra/smart-speaker/internal/features/automations/script"
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
@@ -93,6 +94,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	services.Displays = display.NewStore()
 	services.Tools = buildToolRegistry(memoryStore, services)
 	executor := execution.NewDynamic(services.Tools.Handlers)
 	services.Runner = script.New(executor.Execute, services.AutomationStage.Deliver).WithTitle(executor.Title)
@@ -189,8 +191,8 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	}
 	// Realtime はツールを持たず会話だけで返事をするので、ツールの使い方を含むプラグインの指示は頭脳AIにだけ渡す。
 	rt, err := realtime.NewStages(realtime.Config{
-		WakeMode: services.WakeMode,
-		APIKey:   cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint,
+		WakeMode: services.WakeMode, Display: services.Displays,
+		APIKey: cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint,
 		TurnDetection: cfg.RealtimeVAD, NoiseReduction: cfg.RealtimeNoiseReduction,
 		Instructions: cfg.SystemPrompt, Generation: generationStore, Pause: pauseStore,
 	})
@@ -239,7 +241,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	stages.segment = speechsegment.NewStage()
 	stages.frame = audioframe.NewStage()
 	stages.pace = audiopace.NewStage()
-	stages.output, err = rtcout.NewStage(rtcout.Config{})
+	stages.output, err = rtcout.NewStage(rtcout.Config{Display: services.Displays})
 	if err != nil {
 		return appStages{}, err
 	}
@@ -262,6 +264,7 @@ func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *reg
 	plugins := services.Plugins
 	return registry.New(registry.Config{AppContext: services.AppContext,
 		WakeMode:    services.WakeMode,
+		Displays:    services.Displays,
 		Automations: services.Automations,
 		Memory:      memoryStore,
 		// MCP の認可の直後に増えたツールも使えるよう、プラグインのツールは呼ぶたびに集め直す。

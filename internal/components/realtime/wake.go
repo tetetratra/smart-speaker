@@ -35,14 +35,7 @@ func (s *stage) refreshWakeConversation() bool {
 	}
 	s.wakeGated = gated
 	if gated {
-		if s.ready && s.transport != nil {
-			s.transport.send(map[string]any{"type": "input_audio_buffer.clear"})
-		}
-		s.pendingAudio = nil
-		s.speaking = false
-		// 話し終わりや書き起こしが届かなくなるので、止めていた読み上げも再開する。
-		s.cfg.Pause.Reset()
-		s.awaitingInputCommit = ""
+		s.discardInput()
 	}
 	return gated
 }

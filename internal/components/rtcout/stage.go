@@ -3,6 +3,7 @@ package rtcout
 import (
 	"context"
 
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/types"
 	opus "gopkg.in/hraban/opus.v2"
@@ -13,12 +14,15 @@ const (
 	opusFrameMs      = 20
 )
 
-type Config struct{}
+type Config struct {
+	// Display は、会話の音声を受け持つ端末。その端末にだけ送る。nil なら全端末に送る。
+	Display *display.Store
+}
 
 // NewStage は送信時刻の調整を終えた一フレームだけを圧縮・送信する。
 // 待機音声を内部に蓄積せず、受け取り直後の世代フィルターを有効にする。
 func NewStage(cfg Config) (*graph.Stage, error) {
-	s := &stage{sinks: map[string]*peerSink{}}
+	s := &stage{sinks: map[string]*peerSink{}, display: cfg.Display}
 	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event)}
 	s.node.Run = s.run
 	s.node.CloseFn = func() error { close(s.node.Upstream); return nil }
@@ -26,8 +30,9 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 }
 
 type stage struct {
-	node  *graph.Stage
-	sinks map[string]*peerSink
+	node    *graph.Stage
+	sinks   map[string]*peerSink
+	display *display.Store
 }
 
 type peerSink struct {

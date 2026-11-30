@@ -159,3 +159,13 @@ test('世代が進んだ後に届く判定前の文字起こしも表示する',
   const state = run(progress(2, '新しい応答'), userRecords(['直前の質問', 1]), userRecords(['遅れた古い質問', 0]))
   assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant], ['直前の質問', '新しい応答'])
 })
+
+test('接続中の端末の一覧は届くたびに置き換え、接続が切れたら空にする', () => {
+  const displays = [{ name: 'SE', active: true, self: true }, { name: '16e', active: false, self: false }]
+  let state = run({ type: 'open' }, message({ type: 'displays', displays }))
+  assert.deepEqual(state.displays, displays)
+  state = sessionReducer(state, message({ type: 'displays', displays: 'broken' }))
+  assert.deepEqual(state.displays, displays)
+  assert.deepEqual(sessionReducer(state, { type: 'closed' }).displays, [])
+  assert.deepEqual(sessionReducer(state, { type: 'disconnected' }).displays, [])
+})

@@ -16,16 +16,22 @@ export type VoiceSession = {
   disconnect(): void
   // 再生音量（倍率）を変える。接続し直しても引き継ぐ。
   setVolume(gain: number): void
+  // 会話の音声（マイク入力と読み上げ）を受け持つ端末を選ぶ。接続していなければ何もしない。
+  selectDisplay(name: string): void
+  // 接続中のこの端末の名前を変える。空ならサーバーが User-Agent から作った名前に戻す。接続していなければ何もしない。
+  setDisplayName(name: string): void
 }
 
 // createVoiceSession は音声接続の I/O 全体（/ws/chat のソケット・WebRTC・音声の再生）を持つ。React には依存しない。
 // 画面の状態に関わる出来事とメッセージは onEvent に、受け取ったメッセージはすべて加工前のまま onRawMessage にも渡す（ログに出すため）。
+// beforeConnect は、接続を試みる直前（自動でつなぎ直すときも）に呼ぶ。接続時に送る cookie を書き直すのに使う。
 export function createVoiceSession(options: {
   initialVolume: number
   onEvent: (event: SessionEvent) => void
   onRawMessage: (message: unknown) => void
+  beforeConnect?: () => void
 }): VoiceSession {
-  const { onEvent, onRawMessage } = options
+  const { onEvent, onRawMessage, beforeConnect } = options
   let volume = options.initialVolume
   let socket: Socket | null = null
   let peer: Peer | null = null
@@ -59,7 +65,10 @@ export function createVoiceSession(options: {
       socket?.close()
       stopPeer()
       const current: Socket = createSocket(wsURL('/ws/chat'), {
-        onConnecting: () => onEvent({ type: 'connecting' }),
+        onConnecting: () => {
+          beforeConnect?.()
+          onEvent({ type: 'connecting' })
+        },
         onOpen: () => {
           onEvent({ type: 'open' })
           startPeer(current)
@@ -94,6 +103,12 @@ export function createVoiceSession(options: {
     setVolume(gain) {
       volume = gain
       player?.volume(gain)
+    },
+    selectDisplay(name) {
+      socket?.send({ type: 'select_display', name })
+    },
+    setDisplayName(name) {
+      socket?.send({ type: 'set_display_name', name })
     },
   }
 }

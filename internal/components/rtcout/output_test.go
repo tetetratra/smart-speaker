@@ -9,6 +9,7 @@ import (
 
 	"github.com/pion/webrtc/v4/pkg/media"
 
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -101,6 +102,35 @@ func TestSendFrameEncodesOnePacketPerPeerWithoutBuffering(t *testing.T) {
 		if !s.sendFrame(frame) || len(writer.samples) != 2 {
 			t.Fatal("末尾の音声を送れなかった")
 		}
+	}
+}
+
+// 会話の音声を受け持つ端末にだけ送り、受け持つ端末が替わったら次のフレームから新しい端末へ送る。
+func TestSendFrameOnlyToActiveDisplay(t *testing.T) {
+	displays := display.NewStore()
+	displays.Join("se", "SE")
+	displays.Join("e16", "16e")
+	s := &stage{sinks: map[string]*peerSink{}, display: displays}
+	se, e16 := &sampleWriter{}, &sampleWriter{}
+	s.handlePeerOutputSink(types.RTCPeerOutputSink{PeerID: "se", Writer: se, Connected: true})
+	frame := types.AudioFrame{SampleRate: 24000, Audio: base64.StdEncoding.EncodeToString(make([]byte, 960))}
+	// 受け持つ 16e の出力先がまだなければ、ほかの端末に出力先があっても送らない。
+	if s.sendFrame(frame) || len(se.samples) != 0 {
+		t.Fatal("受け持っていない端末に送りました")
+	}
+	// 終わりの印は送り先がなくても送った扱いにし、読み上げ待ちを残さない。
+	if !s.sendFrame(types.AudioFrame{End: true}) {
+		t.Fatal("終わりの印を送った扱いにしていません")
+	}
+	s.handlePeerOutputSink(types.RTCPeerOutputSink{PeerID: "e16", Writer: e16, Connected: true})
+	if !s.sendFrame(frame) || len(e16.samples) != 1 || len(se.samples) != 0 {
+		t.Fatal("受け持つ端末にだけ送れていません")
+	}
+	if err := displays.Select("SE"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.sendFrame(frame) || len(e16.samples) != 1 || len(se.samples) != 1 {
+		t.Fatal("切り替えた端末へ送れていません")
 	}
 }
 

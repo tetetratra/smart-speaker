@@ -1,4 +1,4 @@
-import type { ConversationRecord } from './protocol.ts'
+import type { ConversationRecord, Display } from './protocol.ts'
 
 // 画面に出す会話の状態を、受信メッセージと接続の出来事から作る純粋関数。
 // 世代番号（サーバーが応答ごとに振る番号。割り込まれると次の番号になる）の新旧は、ここ 1 か所で判定する。
@@ -34,6 +34,8 @@ export type SessionState = {
   speaking: boolean
   // ホワイトボードに出す記録。接続し直しても消さない（再接続時にサーバーが送り直し、同じ ID は上書きされる）。
   records: Map<string, ConversationRecord>
+  // 接続中の端末の一覧。接続していない間は空。
+  displays: Display[]
 }
 
 // SessionEvent は接続の出来事と、受け取ったメッセージ。
@@ -62,6 +64,7 @@ export function initialSessionState(): SessionState {
     speech: undefined,
     speaking: false,
     records: new Map(),
+    displays: [],
   }
 }
 
@@ -76,9 +79,9 @@ export function sessionReducer(state: SessionState, event: SessionEvent): Sessio
     case 'mic_failed':
       return { ...state, mic: 'idle', recognition: 'stopped', speaking: false }
     case 'closed':
-      return { ...state, connection: 'offline', mic: 'idle', recognition: 'stopped', speaking: false }
+      return { ...state, connection: 'offline', mic: 'idle', recognition: 'stopped', speaking: false, displays: [] }
     case 'disconnected':
-      return { ...state, connection: 'offline', mic: 'idle', recognition: 'stopped', utterances: [], speech: undefined, speaking: false }
+      return { ...state, connection: 'offline', mic: 'idle', recognition: 'stopped', utterances: [], speech: undefined, speaking: false, displays: [] }
     case 'message':
       return reduceMessage(state, event.message)
   }
@@ -116,6 +119,10 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
     case 'conversation_records': {
       if (!Array.isArray(message.records)) return state
       return reduceRecords(state, message.records as ConversationRecord[])
+    }
+    case 'displays': {
+      if (!Array.isArray(message.displays)) return state
+      return { ...state, displays: message.displays as Display[] }
     }
     default:
       return state

@@ -125,6 +125,8 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 		switch m["type"] {
 		case "session.update":
 			b.send(map[string]any{"type": "session.updated"})
+		case "input_audio_buffer.clear":
+			b.send(map[string]any{"type": "input_audio_buffer.cleared"})
 		case "conversation.item.delete":
 			b.send(map[string]any{"type": "conversation.item.deleted", "item_id": m["item_id"]})
 		case "conversation.item.create":

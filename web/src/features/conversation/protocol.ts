@@ -38,6 +38,11 @@ export type SpeechStartMessage = { type: 'speech_start' }
 export type SpeechEndMessage = { type: 'speech_end' }
 export type ConversationRecordsMessage = { type: 'conversation_records'; records: ConversationRecord[] }
 
+// Display は /ws/chat に接続中の端末。active は会話の音声（マイク入力と読み上げ）を受け持っている端末、self はこの端末。
+export type Display = { name: string; active: boolean; self: boolean }
+// 接続中の端末の一覧。接続した直後と、一覧や受け持つ端末が変わるたびに届く。
+export type DisplaysMessage = { type: 'displays'; displays: Display[] }
+
 // WebRTC の接続に使うメッセージ。画面の状態には関わらず、peer に渡す。
 export type WebRTCSignalMessage =
   | { type: 'webrtc.answer'; sdp?: string }
@@ -50,6 +55,7 @@ export type ServerMessage =
   | SpeechStartMessage
   | SpeechEndMessage
   | ConversationRecordsMessage
+  | DisplaysMessage
   | WebRTCSignalMessage
 
 export function isWebRTCSignal(message: { type?: unknown }): message is WebRTCSignalMessage {
