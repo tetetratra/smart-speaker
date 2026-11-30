@@ -51,6 +51,7 @@
   justify-content: center;
 }
 .live-volume-control {
+  appearance: none;
   border: 1px solid var(--live-line);
   background: var(--live-panel-soft);
   border-radius: 10px;
