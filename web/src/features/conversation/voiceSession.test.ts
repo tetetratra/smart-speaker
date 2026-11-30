@@ -133,3 +133,23 @@ test('接続し直した後に、前の接続のマイクが取れても無視�
     session.disconnect()
   } finally { env.restore() }
 })
+
+test('接続を試みるたびに beforeConnect を呼び、端末の選択と名前の変更は開いているソケットに送る', () => {
+  const env = setup()
+  let refreshed = 0
+  try {
+    const session = createVoiceSession({ initialVolume: 1, onEvent: () => {}, onRawMessage: () => {}, beforeConnect: () => refreshed++ })
+    session.connect()
+    // 開く前の操作は送らずに捨てる。
+    session.selectDisplay('SE')
+    env.sockets[0].open()
+    session.selectDisplay('16e')
+    session.setDisplayName('寝室')
+    assert.deepEqual(env.sockets[0].sent, [{ type: 'select_display', name: '16e' }, { type: 'set_display_name', name: '寝室' }])
+    // 自動でつなぎ直すときも呼ぶ。
+    env.sockets[0].close()
+    env.timers[0].fn()
+    assert.equal(refreshed, 2)
+    session.disconnect()
+  } finally { env.restore() }
+})

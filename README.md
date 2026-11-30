@@ -14,6 +14,7 @@
 - 長期メモリ：会話から覚えておくことを抽出し、次の会話で使います。「覚えて」「忘れて」と頼むか、AIの提案に了承すると、その場で追加・変更・削除します（画面からも確認・編集できます）
 - 予約ジョブ：「10分後に起こして」「平日8時に〜して」などと会話から登録できます
 - まどろみモード：発話には反応せず、キャラクターエリアのタップで半覚醒になり、会話が途切れるとまどろみに戻ります
+- 複数の端末：つないだまま、会話の音声（マイクと読み上げ）を受け持つ端末を1台選びます。設定画面か会話で切り替えられ、選ばなければ最後に接続した端末が受け持ちます
 - 手元の Mac の Claude Code に、調べものや文章作成などの作業を頼めます
 - 現在地：ショートカットなどから送った場所を、会話で使えます
 
@@ -86,6 +87,7 @@ flowchart LR
         pauseStore[("playbackpause<br/>読み上げの一時停止")]
         wakeModeStore[("wakemode<br/>まどろみモード")]
         ttsSelectionStore[("tts.Selector<br/>使う音声合成")]
+        displayStore[("display<br/>接続中の端末・会話する端末（メモリのみ）")]
     end
 
     generationFilter("generation.AttachFilter<br/>古い世代の応答を捨てるフック")
@@ -133,6 +135,9 @@ flowchart LR
     clock -->|"DozeAction<br/>会話が途切れたら、まどろみに戻す"| wakeModeStore
     ttsSelectionStore -.->|"使う音声合成"| ttsNode
     browser <-.->|"参照・切替"| ttsSelectionStore
+    chat <-.->|"端末の登録・一覧の配信・画面からの選択"| displayStore
+    rtIn -.->|"会話する端末の音声だけ送る<br/>替わったら未確定の音声を捨てる"| displayStore
+    output -.->|"会話する端末にだけ送る"| displayStore
 ```
 
 ### 会話
@@ -229,6 +234,7 @@ flowchart LR
         switchBotTool["【SwitchBot】<br/>switchbot_execute_scene"]
         memoryTool["list_memories<br/>add_memory<br/>update_memory<br/>delete_memory<br/>長期メモリ"]
         wakeModeTool["get_wake_mode<br/>set_wake_mode<br/>まどろみモード"]
+        displayTool["list_display<br/>select_display<br/>会話する端末"]
         volumeTool["【再生音量】<br/>set_playback_volume"]
         automationTool["register_job<br/>list_jobs<br/>update_job<br/>delete_job<br/>予約"]
         navigationTool["navigate_screen<br/>画面切替"]
@@ -245,6 +251,7 @@ flowchart LR
     switchBot{{"SwitchBot API<br/>https://api.switch-bot.com"}}
     memoryStore[("memory<br/>長期メモリ")]
     wakeModeStore[("wakemode<br/>まどろみモード")]
+    displayStore[("display<br/>接続中の端末・会話する端末（メモリのみ）")]
     volumeStore[("【再生音量】<br/>playbackvolume<br/>全端末の再生音量（メモリのみ）")]
     automationStore[("automations<br/>予約ジョブ")]
     locationStore[("【現在地】<br/>userlocation<br/>ユーザーの居場所")]
@@ -264,6 +271,7 @@ flowchart LR
     switchBotTool <==>|"HTTPS<br/>シーン実行"| switchBot
     memoryTool <-.->|"一覧・追加・更新・削除"| memoryStore
     wakeModeTool <-.->|"参照・切替"| wakeModeStore
+    displayTool <-.->|"参照・切替"| displayStore
     volumeTool <-.->|"切替"| volumeStore
     volumeStore <==>|"WebSocket<br/>/ws/playback-volume<br/>接続時・変更時の配信、画面からの変更"| browser
     automationTool <-.->|"登録・一覧・更新・削除"| automationStore
@@ -301,7 +309,7 @@ flowchart LR
             bubble["SpeechBubble<br/>吹き出し"]
         end
         subgraph settings["SettingsScreen 設定画面"]
-            parts["状態表示・まどろみ・読み上げ音声<br/>再生音量・MCP サーバー<br/>リモコン・メモリ・予約へのボタン"]
+            parts["状態表示・会話する端末・まどろみ<br/>読み上げ音声・再生音量・MCP サーバー<br/>リモコン・メモリ・予約へのボタン"]
         end
         pages["ほかの画面<br/>メモリ・予約・リモコン"]
     end
@@ -315,7 +323,7 @@ flowchart LR
         oauthMCP{{"/oauth/mcp/*<br/>MCP サーバーの認可"}}
     end
 
-    voice -->|"VoiceSession<br/>接続・切断・音量"| session
+    voice -->|"VoiceSession<br/>接続・切断・音量・端末の選択と名前"| session
     session -->|"SessionEvent<br/>出来事"| voice
     session -->|"createPeer・stop<br/>開いたら作り、閉じたら止める"| peer
     session -->|"createAudioPlayer・close<br/>開いたら作り、閉じたら止める"| player
@@ -327,7 +335,7 @@ flowchart LR
     volume -->|"PlaybackVolumeLevel<br/>再生音量の段階"| settings
     volume -->|"playbackVolumeGains<br/>再生音量の倍率"| voice
 
-    socket <==>|"ServerMessage<br/>会話の記録・読み上げの進み・音声接続の取り決め"| chat
+    socket <==>|"ServerMessage<br/>会話の記録・読み上げの進み・音声接続の取り決め<br/>displays・select_display・set_display_name<br/>端末の一覧・会話する端末の選択・この端末の名前<br/>（名前は cookie に保存し、接続時にも送る）"| chat
     peer <==>|"マイク音声・応答音声"| rtc
     wake <==>|"wake_mode・set_wake_mode<br/>まどろみ設定の配信・切替"| wsWake
     wake ==>|"requestJSON<br/>/api/wake-mode・/api/wake-mode/wake<br/>半覚醒にする"| httpAPI

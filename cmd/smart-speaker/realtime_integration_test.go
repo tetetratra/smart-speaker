@@ -36,7 +36,7 @@ func TestRealtimeConversationLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	chat := wschat.NewStage(mux)
+	chat := wschat.NewStage(mux, nil)
 	stages, err := buildStages(cfg, chat, memoryStore, runtimeServices{})
 	if err != nil {
 		t.Fatal(err)

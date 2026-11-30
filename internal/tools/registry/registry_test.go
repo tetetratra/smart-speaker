@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"path/filepath"
 	"testing"
@@ -21,6 +22,12 @@ func TestRegistryRegistersCoreTools(t *testing.T) {
 	if _, ok := definitionByName(reg, "set_whiteboard"); !ok {
 		t.Fatal("set_whiteboard should be registered")
 	}
+}
+
+func TestRegistryRegistersDisplayTools(t *testing.T) {
+	reg := New(Config{Displays: display.NewStore()})
+	assertRegistered(t, reg, "list_display")
+	assertRegistered(t, reg, "select_display")
 }
 
 func TestRegistryDefinitionsIncludesSetWhiteboard(t *testing.T) {

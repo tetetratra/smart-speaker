@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
@@ -16,7 +17,9 @@ import (
 )
 
 type Config struct {
-	WakeMode                              *wakemode.Store
+	WakeMode *wakemode.Store
+	// Display は、会話の音声を受け持つ端末。受け持つ端末の音声だけを Realtime に送る。nil なら全端末の音声を送る。
+	Display                               *display.Store
 	APIKey, Model, Endpoint, Instructions string
 	TurnDetection, NoiseReduction         string
 	Generation                            *generation.Store
@@ -80,8 +83,13 @@ type stage struct {
 	// セッションを張り直すかの判定に使う。
 	lastTalk time.Time
 	// awake は、前の見回りで半覚醒だったか。半覚醒になったことに気づいたら、会話の時計を進める。
-	awake        bool
-	peers        map[string]bool
+	awake bool
+	peers map[string]bool
+	// inputPeer は、最後に音声が届いた時点で受け持っていた端末。替わったら、前の端末の未確定の音声を捨てる。
+	inputPeer string
+	// clearing は、送った input_audio_buffer.clear のうち、input_audio_buffer.cleared がまだ届いていない数。
+	// 0 より大きい間に届く発話の始まり・終わり・確定は捨てた音声のものなので受け付けない。続けて2回捨てても、2つ目の cleared まで待つ。
+	clearing     int
 	pendingAudio [][]byte
 	responses    map[string]*response
 	items        map[string]*assistantItem
@@ -266,6 +274,7 @@ func (s *stage) run(ctx context.Context) {
 			s.commentary = map[string]bool{}
 			s.userGenerations = map[string]types.GenerationID{}
 			s.pausedSpeech = map[string]bool{}
+			s.clearing = 0
 			instructions := s.cfg.Instructions
 			s.wakeModeRequired = s.wakeRequired()
 			s.wakeGated = s.cfg.WakeMode != nil && s.cfg.WakeMode.Snapshot().Gated()
@@ -363,6 +372,19 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		if s.refreshWakeConversation() {
 			return
 		}
+		if s.cfg.Display != nil {
+			// 受け持つ端末が替わったかは、どの端末の音声が届いたときにも確かめる。新しい端末が黙っていても、前の端末の音声を捨てられるように。
+			// 前に受け持っていた端末がなければ（起動直後や全端末の切断後）、その後に送った音声はないので捨てない。
+			if active := s.cfg.Display.Active(); active != s.inputPeer {
+				if s.inputPeer != "" {
+					s.discardInput()
+				}
+				s.inputPeer = active
+			}
+			if p.PeerID != s.inputPeer {
+				return
+			}
+		}
 		pcm := normalizePCM16(p.PCM, p.SampleRate, p.Channels)
 		if len(pcm) == 0 {
 			return
@@ -382,6 +404,20 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		s.recordInterruption(ctx, e.GenerationID-1)
 	}
 }
+
+// discardInput は、まだ確定していない音声を捨てる。まどろみに入るときと、会話の音声を受け持つ端末が替わったときに呼ぶ。
+func (s *stage) discardInput() {
+	if s.ready && s.transport != nil {
+		s.transport.send(map[string]any{"type": "input_audio_buffer.clear"})
+		s.clearing++
+	}
+	s.pendingAudio = nil
+	s.speaking = false
+	// 話し終わりや書き起こしが届かなくなるので、止めていた読み上げも再開する。
+	s.cfg.Pause.Reset()
+	s.awaitingInputCommit = ""
+}
+
 func (s *stage) tick(ctx context.Context, now time.Time) {
 	s.noticeAwake(ctx)
 	if s.refreshWakeMode(ctx) {

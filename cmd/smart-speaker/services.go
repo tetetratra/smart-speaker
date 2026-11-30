@@ -8,6 +8,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
 	"github.com/tetetratra/smart-speaker/internal/features/automations"
 	"github.com/tetetratra/smart-speaker/internal/features/automations/script"
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
@@ -22,8 +23,10 @@ type runtimeServices struct {
 	AppContext context.Context
 	Runner     *script.Runner
 	// Tools はツールの定義とハンドラ。MCP の認可の直後などに増えるツールも、呼ぶたびに取り直して返す。nil なら buildStages で作る。
-	Tools       *registry.Registry
-	WakeMode    *wakemode.Store
+	Tools    *registry.Registry
+	WakeMode *wakemode.Store
+	// Displays は接続中の端末と、会話の音声を受け持つ端末。nil なら全端末で音声をやりとりする。
+	Displays    *display.Store
 	Automations *automations.Service
 	// AutomationStage は予約ジョブのコンポーネント。nil ならグラフに載せない。
 	AutomationStage *automation.Stage

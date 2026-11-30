@@ -3,6 +3,8 @@ import { PageLayout } from '../shared/ui/PageLayout'
 import { WakeModeToggle } from '../features/wakemode/WakeModeToggle'
 import type { WakeModeState } from '../features/wakemode/useWakeMode'
 import { TTSSelect } from '../features/tts/TTSSelect'
+import { DisplaySelect } from '../features/display/DisplaySelect'
+import type { Display } from '../features/conversation/protocol'
 import type { ConnectionStatus, MicStatus, RecognitionStatus } from '../features/conversation/sessionReducer'
 import { PlaybackVolumeSlider } from '../plugins/playbackvolume/PlaybackVolumeSlider'
 import { MCPServerList } from '../plugins/mcp/MCPServerList'
@@ -23,12 +25,15 @@ export function SettingsScreen(props: {
   mic: MicStatus
   recognition: RecognitionStatus
   wakeMode: WakeModeState
+  displays: Display[]
+  onSelectDisplay: (name: string) => void
+  onRenameDisplay: (name: string) => void
   playbackVolumeLevel: PlaybackVolumeLevel
   onPlaybackVolumeChange: (level: PlaybackVolumeLevel) => void
   onBack: () => void
   navigate: (screen: Screen) => void
 }) {
-  const { connection, mic, recognition, wakeMode, playbackVolumeLevel, onPlaybackVolumeChange, onBack, navigate } = props
+  const { connection, mic, recognition, wakeMode, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack, navigate } = props
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
@@ -54,6 +59,9 @@ export function SettingsScreen(props: {
               <div className="live-status-value">{recognitionLabels[recognition]}</div>
             </div>
           </div>
+        </SettingsSection>
+        <SettingsSection title="会話する端末">
+          <DisplaySelect displays={displays} onSelect={onSelectDisplay} onRename={onRenameDisplay} />
         </SettingsSection>
         <SettingsSection title="まどろみ">
           <div className="settings-wake-mode">
