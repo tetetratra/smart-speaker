@@ -7,6 +7,7 @@ package userlocation
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/tools"
@@ -16,15 +17,23 @@ import (
 // Source は、場所の変化の記録の Source。予約ジョブの schedule.source に指定できる。
 const Source = "user_location"
 
-// Plugin は現在地のプラグイン。居場所はメモリ上だけに持つ。
+// Plugin は現在地のプラグイン。居場所はデータの置き場所（Deps.DataDir）の user-location.json に保存し、再起動後も引き継ぐ。
 type Plugin struct {
 	store   *Store
 	deliver func(context.Context, types.ConversationInput) error
 }
 
 // New は現在地のプラグインを作る。deps.Deliver が nil なら、場所の変化を会話へ入れない。
-func New(deps plugin.Deps) *Plugin {
-	return &Plugin{store: &Store{}, deliver: deps.Deliver}
+// deps.DataDir が空なら、居場所をファイルに保存しない。
+func New(deps plugin.Deps) (*Plugin, error) {
+	store := &Store{}
+	if deps.DataDir != "" {
+		var err error
+		if store, err = NewStore(filepath.Join(deps.DataDir, "user-location.json")); err != nil {
+			return nil, err
+		}
+	}
+	return &Plugin{store: store, deliver: deps.Deliver}, nil
 }
 
 func (p *Plugin) Name() string { return "userlocation" }
@@ -48,6 +57,6 @@ func (p *Plugin) RegisterHTTP(mux *http.ServeMux) {
 
 func (p *Plugin) SubscribableSources() map[string]string {
 	return map[string]string{
-		Source: "位置情報APIで受け取った場所が変わった（event.metadata.place に新しい場所、event.metadata.previous_place に前の場所。サーバー起動後の最初の1件は null）",
+		Source: "位置情報APIで受け取った場所が変わった（event.metadata.place に新しい場所、event.metadata.previous_place に前の場所。初めて受け取ったときは null）",
 	}
 }

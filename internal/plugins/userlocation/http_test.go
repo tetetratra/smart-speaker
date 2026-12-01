@@ -16,7 +16,7 @@ import (
 func TestLocationAPI(t *testing.T) {
 	newServer := func() *http.ServeMux {
 		mux := http.NewServeMux()
-		New(plugin.Deps{}).RegisterHTTP(mux)
+		mustNew(t, plugin.Deps{}).RegisterHTTP(mux)
 		return mux
 	}
 	server := newServer()
@@ -125,7 +125,7 @@ func TestLocationAPIRejectsUnsupportedMethods(t *testing.T) {
 }
 
 func TestLocationToolReadsHTTPUpdates(t *testing.T) {
-	p := New(plugin.Deps{})
+	p := mustNew(t, plugin.Deps{})
 	mux := http.NewServeMux()
 	p.RegisterHTTP(mux)
 	tools := p.Tools()
@@ -158,11 +158,11 @@ func TestLocationToolReadsHTTPUpdates(t *testing.T) {
 	}
 }
 
-// 場所が変わったときだけ、購読可能な記録として会話へ届ける。起動後の最初の1件は前の場所がないので変化として扱う。
+// 場所が変わったときだけ、購読可能な記録として会話へ届ける。初めての1件は前の場所がないので変化として扱う。
 func TestLocationAPIDeliversOnlyChanges(t *testing.T) {
 	var got []types.ConversationInput
 	mux := http.NewServeMux()
-	New(plugin.Deps{Deliver: func(_ context.Context, input types.ConversationInput) error {
+	mustNew(t, plugin.Deps{Deliver: func(_ context.Context, input types.ConversationInput) error {
 		got = append(got, input)
 		return nil
 	}}).RegisterHTTP(mux)
@@ -199,7 +199,46 @@ func TestLocationAPIDeliversOnlyChanges(t *testing.T) {
 
 // 位置情報APIが送る記録の Source は、購読できる記録として宣言している。
 func TestLocationSourceIsSubscribable(t *testing.T) {
-	if _, ok := New(plugin.Deps{}).SubscribableSources()[Source]; !ok {
+	if _, ok := mustNew(t, plugin.Deps{}).SubscribableSources()[Source]; !ok {
 		t.Fatalf("%s が購読できる記録にありません", Source)
+	}
+}
+
+func mustNew(t *testing.T, deps plugin.Deps) *Plugin {
+	t.Helper()
+	p, err := New(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// 再起動しても居場所を引き継ぎ、同じ場所の受信は変化として届けない。
+func TestLocationSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	var got []types.ConversationInput
+	deps := plugin.Deps{DataDir: dir, Deliver: func(_ context.Context, input types.ConversationInput) error {
+		got = append(got, input)
+		return nil
+	}}
+	post := func(p *Plugin, place string) {
+		t.Helper()
+		mux := http.NewServeMux()
+		p.RegisterHTTP(mux)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/location", strings.NewReader(`{"place":"`+place+`"}`)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("保存失敗: %s", rec.Body.String())
+		}
+	}
+	post(mustNew(t, deps), "自宅")
+	restarted := mustNew(t, deps)
+	if got := restarted.store.Snapshot(); got == nil || got.Place != "自宅" {
+		t.Fatalf("再起動後の現在地 = %#v", got)
+	}
+	post(restarted, "自宅")
+	post(restarted, "会社")
+	if len(got) != 2 || got[1].Record.Metadata["previous_place"] != "自宅" {
+		t.Fatalf("届いた記録が不正: %#v", got)
 	}
 }

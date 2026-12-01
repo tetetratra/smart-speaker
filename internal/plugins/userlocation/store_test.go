@@ -2,6 +2,8 @@ package userlocation
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -50,4 +52,29 @@ func TestStoreConcurrentAccess(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestStorePersistsToFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "user-location.json")
+	store, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Snapshot(); got != nil {
+		t.Fatalf("ファイルが無いときの初期値 = %#v、期待値はnil", got)
+	}
+	record, _ := store.Update("自宅")
+	loaded, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Snapshot(); got == nil || got.Place != record.Place || !got.UpdatedAt.Equal(record.UpdatedAt) {
+		t.Fatalf("読み込んだ現在地 = %#v、期待値 = %#v", got, record)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewStore(path); err == nil {
+		t.Fatal("壊れたファイルを読み込めてしまった")
+	}
 }
