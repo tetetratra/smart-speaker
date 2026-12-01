@@ -60,7 +60,7 @@ func main() {
 		log.Fatalf("failed to init memory store: %v", err)
 	}
 
-	ttsSelector, err := tts.NewSelector(ttsConfig(cfg))
+	ttsSelector, err := tts.NewSelector(cfg.TTS)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -146,14 +146,6 @@ type appStages struct {
 
 func (s appStages) all() []*graph.Stage {
 	return []*graph.Stage{s.chat, s.rtcpeer, s.session, s.transcription, s.response, s.recorder, s.flow, s.decision, s.brain, s.clock, s.segment, s.tts, s.frame, s.pace, s.output, s.gateway, s.automation}
-}
-
-func ttsConfig(cfg app.Config) tts.Config {
-	return tts.Config{
-		Provider:   cfg.TTSProvider,
-		ElevenLabs: tts.ElevenLabsConfig{APIKey: cfg.ElevenLabs.APIKey, Voice: cfg.ElevenLabs.VoiceID, Model: cfg.ElevenLabs.Model},
-		Voicevox:   tts.VoicevoxConfig{Endpoint: cfg.Voicevox.Endpoint, SpeakerID: cfg.Voicevox.SpeakerID, SpeakerName: cfg.Voicevox.SpeakerName, SpeedScale: cfg.Voicevox.SpeedScale},
-	}
 }
 
 func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Store, services runtimeServices) (appStages, error) {
@@ -242,9 +234,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	}
 	stages.clock = conversationclock.NewStage(conversationclock.Config{Actions: quietActions})
 
-	ttsCfg := ttsConfig(cfg)
-	ttsCfg.Selector = services.TTS
-	stages.tts, err = tts.NewStage(ttsCfg)
+	stages.tts, err = tts.NewStage(services.TTS)
 	if err != nil {
 		return appStages{}, err
 	}

@@ -12,7 +12,7 @@ import (
 )
 
 func TestTTSAPIThroughHTTPServer(t *testing.T) {
-	selector, err := tts.NewSelector(tts.Config{Voicevox: tts.VoicevoxConfig{Endpoint: "http://localhost:50021"}, ElevenLabs: tts.ElevenLabsConfig{APIKey: "test-secret", Voice: "test-voice"}})
+	selector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "voicevox", URL: "http://tts-voicevox:8080/tts"}, {ID: "elevenlabs", URL: "http://tts-elevenlabs:8080/tts"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,11 +45,8 @@ func TestTTSAPIThroughHTTPServer(t *testing.T) {
 		if rec.Header().Get("Cache-Control") != "no-store" {
 			t.Fatal("選択状態のキャッシュが無効ではありません")
 		}
-		if strings.Contains(rec.Body.String(), "test-secret") || strings.Contains(rec.Body.String(), "test-voice") {
-			t.Fatal("資格情報が応答に含まれています")
-		}
 	}
-	if selector.Snapshot().Provider != tts.ProviderElevenLabs {
+	if selector.Snapshot().Provider != "elevenlabs" {
 		t.Fatal("HTTP APIと生成側の選択が共有されていません")
 	}
 	rec := httptest.NewRecorder()
@@ -58,13 +55,13 @@ func TestTTSAPIThroughHTTPServer(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &selection); err != nil {
 		t.Fatal(err)
 	}
-	if selection.Provider != tts.ProviderElevenLabs {
+	if selection.Provider != "elevenlabs" {
 		t.Fatal("再取得時に選択が保持されていません")
 	}
 }
 
-func TestTTSAPIUnavailableAndUnconfigured(t *testing.T) {
-	selector, err := tts.NewSelector(tts.Config{Voicevox: tts.VoicevoxConfig{Endpoint: "http://localhost:50021"}})
+func TestTTSAPIUnavailableAndUnknown(t *testing.T) {
+	selector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "voicevox", URL: "http://tts-voicevox:8080/tts"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

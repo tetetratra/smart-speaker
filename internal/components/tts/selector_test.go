@@ -3,6 +3,7 @@ package tts
 import (
 	"context"
 	"encoding/base64"
+	"reflect"
 	"testing"
 	"time"
 
@@ -14,7 +15,7 @@ type blockingSynthesizer struct {
 	release chan struct{}
 }
 
-func (s *blockingSynthesizer) Name() string { return ProviderVoicevox }
+func (s *blockingSynthesizer) Name() string { return "first" }
 func (s *blockingSynthesizer) SynthesizeSpeech(ctx context.Context, _ string) (synthesizedSpeech, error) {
 	close(s.started)
 	select {
@@ -28,8 +29,8 @@ func (s *blockingSynthesizer) SynthesizeSpeech(ctx context.Context, _ string) (s
 func TestSelectorSwitchDuringSpeechPreservesCurrentAndChangesNext(t *testing.T) {
 	first := &blockingSynthesizer{started: make(chan struct{}), release: make(chan struct{})}
 	next := &fakeSynthesizer{pcm: []byte{3, 4}}
-	selector := &Selector{selected: ProviderVoicevox, synthesizers: map[string]speechSynthesizer{ProviderVoicevox: first, ProviderElevenLabs: next}}
-	stage, err := NewStage(Config{Selector: selector})
+	selector := &Selector{selected: "first", synthesizers: map[string]speechSynthesizer{"first": first, "next": next}}
+	stage, err := NewStage(selector)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +45,7 @@ func TestSelectorSwitchDuringSpeechPreservesCurrentAndChangesNext(t *testing.T) 
 		t.Fatal("最初の音声生成が開始されませんでした")
 	}
 	switched := make(chan error, 1)
-	go func() { _, err := selector.Select(ProviderElevenLabs); switched <- err }()
+	go func() { _, err := selector.Select("next"); switched <- err }()
 	select {
 	case err := <-switched:
 		if err != nil {
@@ -63,46 +64,66 @@ func TestSelectorSwitchDuringSpeechPreservesCurrentAndChangesNext(t *testing.T) 
 	}
 }
 
-func TestSelectorRejectsUnconfiguredProviderWithoutChangingSelection(t *testing.T) {
-	s, err := NewSelector(Config{Voicevox: VoicevoxConfig{Endpoint: "http://localhost:50021"}})
+func TestNewSelectorBuildsOptionsFromProviders(t *testing.T) {
+	s, err := NewSelector(Config{Providers: []ProviderConfig{
+		{ID: "zundamon", Label: "VOICEVOX（ずんだもん）", URL: "http://tts-voicevox:8080/tts?speaker=1", Credit: " VOICEVOX:ずんだもん "},
+		{ID: "eleven", URL: "https://tts.example.test/tts"},
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Snapshot().Providers[1].Available {
-		t.Fatal("未設定のElevenLabsが選択可能です")
-	}
-	for _, provider := range []string{ProviderElevenLabs, "unknown", ""} {
-		if _, err := s.Select(provider); err == nil {
-			t.Fatalf("%qが受理されました", provider)
-		}
-		if s.Snapshot().Provider != ProviderVoicevox {
-			t.Fatal("エラー時に選択が変わりました")
-		}
+	got := s.Snapshot()
+	want := Selection{Provider: "zundamon", Providers: []ProviderOption{
+		{ID: "zundamon", Label: "VOICEVOX（ずんだもん）", Credit: "VOICEVOX:ずんだもん"},
+		{ID: "eleven", Label: "eleven"},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Snapshot() = %+v, want %+v", got, want)
 	}
 }
 
-func TestSelectorSnapshotIncludesVoicevoxCredit(t *testing.T) {
-	cases := []struct {
-		speakerName string
-		want        string
-	}{
-		{"ずんだもん", "VOICEVOX:ずんだもん"},
-		{" 四国めたん ", "VOICEVOX:四国めたん"},
-		{"", "VOICEVOX"},
+func TestNewSelectorSelectsConfiguredProvider(t *testing.T) {
+	s, err := NewSelector(Config{Provider: "b", Providers: []ProviderConfig{{ID: "a", URL: "http://a.test/tts"}, {ID: "b", URL: "http://b.test/tts"}}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, c := range cases {
-		selector, err := NewSelector(Config{Voicevox: VoicevoxConfig{Endpoint: "http://localhost:50021", SpeakerName: c.speakerName}})
-		if err != nil {
-			t.Fatal(err)
+	if s.Snapshot().Provider != "b" {
+		t.Fatalf("Provider = %q, want b", s.Snapshot().Provider)
+	}
+}
+
+func TestNewSelectorRejectsInvalidConfig(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  Config
+	}{
+		{name: "no providers", cfg: Config{}},
+		{name: "empty id", cfg: Config{Providers: []ProviderConfig{{URL: "http://a.test/tts"}}}},
+		{name: "duplicated id", cfg: Config{Providers: []ProviderConfig{{ID: "a", URL: "http://a.test/tts"}, {ID: "a", URL: "http://b.test/tts"}}}},
+		{name: "relative url", cfg: Config{Providers: []ProviderConfig{{ID: "a", URL: "/tts"}}}},
+		{name: "non http url", cfg: Config{Providers: []ProviderConfig{{ID: "a", URL: "ftp://a.test/tts"}}}},
+		{name: "unknown selected provider", cfg: Config{Provider: "b", Providers: []ProviderConfig{{ID: "a", URL: "http://a.test/tts"}}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := NewSelector(tt.cfg); err == nil {
+				t.Fatal("expected error")
+			}
+		})
+	}
+}
+
+func TestSelectorRejectsUnknownProviderWithoutChangingSelection(t *testing.T) {
+	s, err := NewSelector(Config{Providers: []ProviderConfig{{ID: "a", URL: "http://a.test/tts"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range []string{"unknown", ""} {
+		if _, err := s.Select(provider); err == nil {
+			t.Fatalf("%qが受理されました", provider)
 		}
-		for _, option := range selector.Snapshot().Providers {
-			want := ""
-			if option.ID == ProviderVoicevox {
-				want = c.want
-			}
-			if option.Credit != want {
-				t.Errorf("speakerName=%q: %s credit = %q, want %q", c.speakerName, option.ID, option.Credit, want)
-			}
+		if s.Snapshot().Provider != "a" {
+			t.Fatal("エラー時に選択が変わりました")
 		}
 	}
 }

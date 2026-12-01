@@ -59,17 +59,16 @@ conversation:
 memory:
   store_path: %q
 tts:
-  provider: voicevox
-  voicevox:
-    endpoint: %q
-`, *addr, "ws://"+*fixtureAddr+"/realtime", base+"/decisions", base+"/responses", filepath.Join(dir, "memories.json"), base)
+  providers:
+    - id: local
+      url: %q
+`, *addr, "ws://"+*fixtureAddr+"/realtime", base+"/decisions", base+"/responses", filepath.Join(dir, "memories.json"), base+"/tts")
 	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
 		log.Fatal(err)
 	}
 	overrides := map[string]string{
 		"OPENAI_API_KEY": "local-verification-only", app.ConfigPathEnv: configPath,
 		"SWITCHBOT_TOKEN": "", "SWITCHBOT_SECRET": "", "RTC_ICE_ADVERTISE_IPS": "",
-		"ELEVENLABS_API_KEY": "",
 	}
 	var env []string
 	for _, entry := range os.Environ() {

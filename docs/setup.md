@@ -25,7 +25,7 @@ cp .env.sample .env
 `config.yaml` には変えたい項目だけを書きます。全項目と既定値は [config.sample.yaml](../config.sample.yaml) を参照してください。
 
 - リポジトリ直下の `config.yaml` を読みます。環境変数 `SMART_SPEAKER_CONFIG` で別の場所も指定できます。
-- ファイルが無い場合や項目が無い場合は、既定値を使います。
+- 項目が無い場合は、既定値を使います。ただし `tts.providers`（読み上げに使うアダプタ）は既定値が無いため必須で、`config.yaml` が無いと起動できません。
 - `config.yaml` は Git の管理外です。
 
 シークレットは、リポジトリ直下の `.env`（Git 管理外のファイル）に `名前=値` の形で書きます。項目は [.env.sample](../.env.sample) を参照してください。
@@ -42,7 +42,7 @@ docker compose up --build
 ```
 
 `http://localhost:5173` を開きます（マイクの許可が必要です）。
-`docker compose up` は `docker-compose.override.yml` も自動で読むため、サーバーは `go run` で、画面は Vite の開発サーバーで動きます。VOICEVOX も一緒に起動します。
+`docker compose up` は `docker-compose.override.yml` も自動で読むため、サーバーは `go run` で、画面は Vite の開発サーバーで動きます。音声合成のアダプタ（VOICEVOX・ElevenLabs）も一緒に起動します。
 
 スマートフォンなど別の端末から開く場合は、`config.yaml` の `rtc.ice_advertise_ips` に開発 PC の LAN IP を書きます。
 
@@ -57,7 +57,7 @@ go test -race ./...
 
 ## 外部 API を使わないローカル確認
 
-偽の Realtime API・Decisions API・Responses API と VOICEVOX 互換のサービスにつないで、アプリを起動します。本物の API キーや家電の操作は使いません。
+偽の Realtime API・Decisions API・Responses API と音声合成のアダプタにつないで、アプリを起動します。本物の API キーや家電の操作は使いません。
 
 ```sh
 npm ci
@@ -104,8 +104,26 @@ SwitchBot アプリでトークンとシークレットを発行し、`SWITCHBOT
 
 ### 読み上げの声
 
-- VOICEVOX の声は `tts.voicevox.speaker_id` で選びます。
-- ElevenLabs を使う場合は、`ELEVENLABS_API_KEY` と `tts.elevenlabs.voice_id` を設定します。
+読み上げは、音声合成ごとに別のコンテナで動くアダプタが行います。
+サーバーは `config.yaml` の `tts.providers` に書いた URL へ読み上げを頼み、設定画面ではその中から選べます。
+`tts.providers` には既定値が無いので、必ず書きます（`config.sample.yaml` には VOICEVOX のずんだもんの1件を書いてあります）。
+
+- VOICEVOX：[tts-voicevox](../services/tts-voicevox/README.md)。URL のクエリ `speaker` で声（スタイルID）を選びます
+- ElevenLabs：[tts-elevenlabs](../services/tts-elevenlabs/README.md)。`.env` に `ELEVENLABS_API_KEY` を書き、URL のクエリ `voice_id` で声を選びます
+
+ほかの音声合成を使うときは、次の約束を満たすアダプタを用意して、その URL を `tts.providers` に書きます。
+
+```mermaid
+sequenceDiagram
+    participant S as smart-speaker
+    participant A as アダプタ（tts.providers の url）
+    S->>A: POST url（Content-Type: application/json）<br/>{"text": "こんにちは"}
+    A-->>S: 200 audio/wav（リニアPCM・24000Hz・16bit・モノラル）
+    Note over S,A: 失敗したら 2xx 以外を返す（本文はサーバーのログに出る）
+```
+
+- URL のパスとクエリは、サーバーが解釈せずにそのまま使います。声や話速などの指定は、アダプタがクエリから読みます
+- サーバーは認証情報を送りません。外部サービスのキーはアダプタが持ち、アダプタは外に公開しない場所（同じ Docker のネットワークなど）に置きます
 
 ### Claude Code / Codex
 

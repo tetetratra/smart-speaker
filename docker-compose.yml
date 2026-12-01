@@ -4,7 +4,8 @@ services:
       context: .
       target: runtime
     depends_on:
-      - voicevox
+      - tts-voicevox
+      - tts-elevenlabs
     # コンテナが落ちたら自動で再起動する
     # Dockerデーモン再起動後も自動起動する
     # Ctrl+C や docker stop で手動停止した場合は再起動せずに停止する
@@ -24,6 +25,20 @@ services:
       # デプロイスクリプトが本番サーバーのIPを取得して渡す。config.yaml の rtc.ice_advertise_ips より優先する
       RTC_ICE_ADVERTISE_IPS: ${RTC_ICE_ADVERTISE_IPS:-}
 
-  voicevox:
-    image: voicevox/voicevox_engine:cpu-0.26.0
+  # 音声合成のアダプタ。サーバーは config.yaml の tts.providers の URL へ読み上げを頼む（services/tts-* の README を参照）。
+  # VOICEVOX Engine とアダプタを同じコンテナで動かす
+  tts-voicevox:
+    build:
+      context: .
+      dockerfile: services/tts-voicevox/Dockerfile
     restart: unless-stopped
+
+  # ElevenLabs を使わない環境でも起動する（APIキーが無ければ、読み上げを頼まれたときにエラーを返すだけ）
+  tts-elevenlabs:
+    build:
+      context: .
+      dockerfile: services/tts-elevenlabs/Dockerfile
+    restart: unless-stopped
+    # .env の値はすべて渡さず、ElevenLabs の APIキーだけを渡す
+    environment:
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}

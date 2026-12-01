@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/pion/webrtc/v4"
 	"github.com/tetetratra/smart-speaker/internal/app"
+	"github.com/tetetratra/smart-speaker/internal/components/tts"
 	"github.com/tetetratra/smart-speaker/internal/components/wschat"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/graph"
@@ -27,7 +28,7 @@ func TestRealtimeConversationLocal(t *testing.T) {
 	backend, handler := localverify.New(ctx)
 	fake := httptest.NewServer(handler)
 	defer fake.Close()
-	cfg := app.Config{APIKey: "local", RealtimeEndpoint: strings.Replace(fake.URL, "http", "ws", 1) + "/realtime", TTSProvider: "voicevox", Voicevox: app.VoicevoxConfig{Endpoint: fake.URL}, Memory: app.MemoryConfig{Model: "local"},
+	cfg := app.Config{APIKey: "local", RealtimeEndpoint: strings.Replace(fake.URL, "http", "ws", 1) + "/realtime", Memory: app.MemoryConfig{Model: "local"},
 		DecisionsEndpoint:       fake.URL + "/decisions",
 		Brain:                   app.BrainConfig{Endpoint: fake.URL + "/responses", Model: "local"},
 		ConversationHistoryPath: filepath.Join(t.TempDir(), "conversation-history.json")}
@@ -37,7 +38,11 @@ func TestRealtimeConversationLocal(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	chat := wschat.NewStage(mux, nil)
-	stages, err := buildStages(cfg, chat, memoryStore, runtimeServices{})
+	ttsSelector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "local", URL: fake.URL + "/tts"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stages, err := buildStages(cfg, chat, memoryStore, runtimeServices{TTS: ttsSelector})
 	if err != nil {
 		t.Fatal(err)
 	}

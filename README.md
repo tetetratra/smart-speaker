@@ -4,7 +4,7 @@
 
 ブラウザのマイク音声を WebRTC で Go サーバーへ送り、サーバーが OpenAI の Realtime API と会話します。
 発話ごとに Decisions API で振り分け、ツールや判断が要る依頼は頭脳AI（Responses API）に任せて、その内容を Realtime が話し言葉にして伝えます。
-返答のテキストは VOICEVOX（または ElevenLabs）で音声にして、WebRTC でブラウザへ返して再生します。
+返答のテキストは、別のコンテナで動く音声合成のアダプタ（VOICEVOX・ElevenLabs）で音声にして、WebRTC でブラウザへ返して再生します。
 
 ## 主な機能
 
@@ -34,6 +34,7 @@ docker compose up --build
 - [セットアップとローカル起動](docs/setup.md)：設定、起動、テスト、外部サービス連携の設定
 - [本番環境へのデプロイ](docs/deploy.md)
 - [agent-bridge](services/agent-bridge/README.md)：Claude Code・Codex 連携のために Mac で常駐させるブリッジ
+- [tts-voicevox](services/tts-voicevox/README.md)・[tts-elevenlabs](services/tts-elevenlabs/README.md)：音声合成のアダプタ
 
 設定の全項目と既定値は [config.sample.yaml](config.sample.yaml) にあります。
 
@@ -48,6 +49,7 @@ docker compose up --build
 | `internal/plugin`、`internal/plugins/<名前>` | プラグインの受け口と、各プラグイン（config で有効にし、Plugin interface だけで本体とつながる機能） |
 | `web/` | ブラウザの画面（React）。`web/src` を、画面の切り替えと配線（`app/`）、本体の機能（`features/<名前>`）、任意機能（`plugins/<名前>`）、機能に依存しない土台（`shared/`）に分ける。依存は `app/` → `features/`・`plugins/` → `shared/` の一方向にする |
 | `services/agent-bridge` | Claude Code・Codex 連携のブリッジ |
+| `services/tts-voicevox`、`services/tts-elevenlabs` | 音声合成のアダプタ（それぞれ別のコンテナで動く） |
 | `scripts/` | デプロイなどのスクリプト |
 
 ## コンポーネントとデータの流れ
@@ -67,8 +69,7 @@ flowchart LR
     clock["conversationclock<br/>会話の時計（下の「会話」の図）"]
     flow["conversationflow<br/>会話の流れ（下の「会話」の図）"]
     openaiRealtime{{"OpenAI Realtime API<br/>wss://api.openai.com/v1/realtime"}}
-    elevenLabs{{"ElevenLabs API<br/>https://api.elevenlabs.io"}}
-    voicevox{{"VOICEVOX<br/>http://voicevox:50021"}}
+    ttsAdapter{{"音声合成のアダプタ<br/>tts.providers の URL<br/>（tts-voicevox・tts-elevenlabs）"}}
 
     subgraph g0["音声入力"]
         peer["rtcpeer<br/>WebRTC接続"]
@@ -114,8 +115,7 @@ flowchart LR
     rtIn -->|"EventGenerationChanged<br/>応答世代の変更<br/>EventSpeechStart<br/>発話開始<br/>EventSpeechEnd<br/>発話終了"| chat
     flow -->|"EventGenerationChanged<br/>割り込みと判定して世代を進めた"| chat
     rtSession -->|"EventRealtimeStatus<br/>Realtime接続状態"| chat
-    ttsNode <==>|"HTTPS<br/>音声合成"| elevenLabs
-    ttsNode <==>|"HTTP<br/>音声合成"| voicevox
+    ttsNode <==>|"HTTP<br/>音声合成（テキスト → WAV）"| ttsAdapter
     generationStore -.->|"現在の世代"| generationFilter
     rtIn <-.->|"世代の更新・判定"| generationStore
     rtOut <-.->|"世代の更新・判定"| generationStore

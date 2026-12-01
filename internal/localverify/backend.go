@@ -41,11 +41,8 @@ func New(ctx context.Context) (*Backend, http.Handler) {
 	mux.HandleFunc("/realtime", b.realtime)
 	mux.HandleFunc("/decisions", b.decisions)
 	mux.HandleFunc("/responses", b.responses)
-	mux.HandleFunc("/audio_query", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"speedScale":1,"outputSamplingRate":24000,"outputStereo":false}`))
-	})
-	mux.HandleFunc("/synthesis", func(w http.ResponseWriter, r *http.Request) {
+	// TTSのアダプタの代わり。どの文でも同じ合成音のWAVを返す。
+	mux.HandleFunc("/tts", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "audio/wav")
 		w.Write(toneWAV())
 	})
@@ -255,7 +252,7 @@ func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
 }
 
 func toneWAV() []byte {
-	// 一文につき約1秒の合成音。実際のVOICEVOX品質はこの検証の対象外。
+	// 一文につき約1秒の合成音。実際の音声合成の品質はこの検証の対象外。
 	pcm := make([]byte, 48000)
 	for i := 0; i < len(pcm)/2; i++ {
 		sample := int16(math.Sin(float64(i)*2*math.Pi*440/24000) * 1500)
