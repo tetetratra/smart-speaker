@@ -3,9 +3,14 @@ package automations
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/tetetratra/smart-speaker/internal/features/automations/script"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -54,6 +59,174 @@ func TestScriptExamplesRunWithDocumentedToolResults(t *testing.T) {
 			if !reflect.DeepEqual(called, tt.tools) || reminders != tt.reminders {
 				t.Fatalf("呼出し=%v 通知=%d", called, reminders)
 			}
+		})
+	}
+}
+
+// スキーマが混在した指定を拒否し、受理した指定を保存形式へ変換できることを確認する。
+func TestToolScheduleSchemaAndPersistence(t *testing.T) {
+	for _, operation := range []string{"register_job", "update_job"} {
+		t.Run(operation, func(t *testing.T) {
+			for _, tt := range []struct {
+				name, schedule string
+				want           Schedule
+				valid          bool
+			}{
+				{"指定秒後", `{"type":"after","seconds":60}`, Schedule{AfterSeconds: 60}, true},
+				{"指定日時", `{"type":"at","datetime":"2099-12-02T08:00:00+09:00"}`, Schedule{At: stamp("2099-12-02T08:00:00+09:00")}, true},
+				{"繰り返し", `{"type":"cron","expression":"0 8 * * *","timezone":"Asia/Tokyo"}`, Schedule{Cron: "0 8 * * *", Timezone: "Asia/Tokyo"}, true},
+				{"記録受信", `{"type":"event","source":"user_location"}`, Schedule{Source: "user_location"}, true},
+				{"日時の混在", `{"type":"cron","expression":"0 8 * * *","timezone":"Asia/Tokyo","datetime":""}`, Schedule{}, false},
+				{"秒数の混在", `{"type":"cron","expression":"0 8 * * *","timezone":"Asia/Tokyo","seconds":1}`, Schedule{}, false},
+				{"記録の混在", `{"type":"cron","expression":"0 8 * * *","timezone":"Asia/Tokyo","source":"user_location"}`, Schedule{}, false},
+				{"値なし", `{"type":"after"}`, Schedule{}, false},
+				{"null", `{"type":"after","seconds":null}`, Schedule{}, false},
+				{"種別なし", `{"seconds":60}`, Schedule{}, false},
+				{"未知の種別", `{"type":"unknown","seconds":60}`, Schedule{}, false},
+				{"未知の記録", `{"type":"event","source":"unknown"}`, Schedule{}, false},
+				{"範囲外", `{"type":"after","seconds":0}`, Schedule{}, false},
+				{"型不正", `{"type":"after","seconds":"60"}`, Schedule{}, false},
+			} {
+				t.Run(tt.name, func(t *testing.T) {
+					path := filepath.Join(t.TempDir(), "jobs.json")
+					service, err := New(path, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					service.SetSources(map[string]string{"user_location": "居場所"})
+					tool := &Tool{Service: service, Operation: operation}
+					args := map[string]any{"name": "変更後", "script": directScriptExample}
+					if operation == "update_job" {
+						job, err := service.Create(Spec{Name: "変更前", Script: remindScriptExample, Schedule: Schedule{AfterSeconds: 120}}, time.Now())
+						if err != nil {
+							t.Fatal(err)
+						}
+						args["id"] = job.ID
+					}
+					var schedule any
+					if err := json.Unmarshal([]byte(tt.schedule), &schedule); err != nil {
+						t.Fatal(err)
+					}
+					args["schedule"] = schedule
+					definition := tool.Definition()
+					if definition["strict"] != true {
+						t.Fatal("strictが有効ではありません")
+					}
+					raw, _ := json.Marshal(definition["parameters"])
+					var schema jsonschema.Schema
+					if err := json.Unmarshal(raw, &schema); err != nil {
+						t.Fatal(err)
+					}
+					resolved, err := schema.Resolve(nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := resolved.Validate(args); (err == nil) != tt.valid {
+						t.Fatalf("スキーマ検証=%v 有効=%v", err, tt.valid)
+					}
+					before := service.List()
+					started := time.Now()
+					_, err = tool.Run(context.Background(), args)
+					finished := time.Now()
+					if !tt.valid {
+						if err == nil {
+							t.Fatal("不正な引数を受理しました")
+						}
+						if !reflect.DeepEqual(before, service.List()) {
+							t.Fatal("失敗した操作が予約を変更しました")
+						}
+						return
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					restored, err := New(path, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					jobs := restored.List()
+					if len(jobs) != 1 || jobs[0].Name != "変更後" {
+						t.Fatalf("保存結果=%+v", jobs)
+					}
+					want := tt.want
+					if want.Timezone == "" {
+						want.Timezone = "Asia/Tokyo"
+					}
+					if want.AfterSeconds != 0 {
+						delay := time.Duration(want.AfterSeconds) * time.Second
+						if jobs[0].Schedule.At.Before(started.Add(delay)) || jobs[0].Schedule.At.After(finished.Add(delay)) {
+							t.Fatalf("指定秒後の日時が不正です: %v", jobs[0].Schedule.At)
+						}
+						want.AfterSeconds = 0
+						want.At = jobs[0].Schedule.At
+					}
+					if !jobs[0].Schedule.At.Equal(want.At) {
+						t.Fatalf("指定日時=%v 期待=%v", jobs[0].Schedule.At, want.At)
+					}
+					want.At = jobs[0].Schedule.At
+					if !reflect.DeepEqual(jobs[0].Schedule, want) {
+						t.Fatalf("保存結果=%+v", jobs)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestToolScheduleEventRequiresAvailableSources(t *testing.T) {
+	definition := (&Tool{Operation: "register_job"}).Definition()
+	raw, _ := json.Marshal(definition["parameters"])
+	var schema jsonschema.Schema
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"name": "予約", "script": directScriptExample, "schedule": map[string]any{"type": "event", "source": "user_location"}}
+	if err := resolved.Validate(args); err == nil {
+		t.Fatal("購読元がないのにeventを受理しました")
+	}
+}
+
+func TestJobToolsMeetStrictSchemaRequirements(t *testing.T) {
+	service, err := New(filepath.Join(t.TempDir(), "jobs.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SetSources(map[string]string{"user_location": "居場所"})
+	var check func(*testing.T, map[string]any)
+	check = func(t *testing.T, schema map[string]any) {
+		t.Helper()
+		if schema["type"] == "object" {
+			if schema["additionalProperties"] != false {
+				t.Fatal("追加のプロパティを許可しています")
+			}
+			props := schema["properties"].(map[string]any)
+			required := schema["required"].([]string)
+			keys := append([]string(nil), required...)
+			sort.Strings(keys)
+			if !reflect.DeepEqual(keys, sortedKeys(props)) && len(props) != 0 {
+				t.Fatal("全項目が必須ではありません", required, props)
+			}
+			for _, prop := range props {
+				check(t, prop.(map[string]any))
+			}
+		}
+		if variants, ok := schema["anyOf"].([]any); ok {
+			for _, variant := range variants {
+				check(t, variant.(map[string]any))
+			}
+		}
+	}
+	for _, operation := range []string{"register_job", "update_job", "list_jobs", "delete_job"} {
+		t.Run(operation, func(t *testing.T) {
+			definition := (&Tool{Operation: operation, Service: service}).Definition()
+			if definition["strict"] != true {
+				t.Fatal("strictが有効ではありません")
+			}
+			check(t, definition["parameters"].(map[string]any))
 		})
 	}
 }

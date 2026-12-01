@@ -27,13 +27,66 @@ type Tool struct {
 	Operation string
 }
 
+// toolSchedule はツールの入力だけを変換し、保存データとHTTP APIのScheduleは変えない。
+type toolSchedule struct{ Schedule }
+
+func (s *toolSchedule) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	var kind string
+	if err := json.Unmarshal(fields["type"], &kind); err != nil {
+		return fmt.Errorf("schedule.typeを指定してください")
+	}
+	var mapping map[string]string
+	switch kind {
+	case "after":
+		mapping = map[string]string{"seconds": "after_seconds"}
+	case "at":
+		mapping = map[string]string{"datetime": "at"}
+	case "cron":
+		mapping = map[string]string{"expression": "cron", "timezone": "timezone"}
+	case "event":
+		mapping = map[string]string{"source": "source"}
+	default:
+		return fmt.Errorf("未対応のschedule.type: %s", kind)
+	}
+	for key := range fields {
+		if _, ok := mapping[key]; key != "type" && !ok {
+			return fmt.Errorf("schedule.type=%sでは%sは指定できません", kind, key)
+		}
+	}
+	normalized := make(map[string]json.RawMessage, len(mapping))
+	for key, target := range mapping {
+		value, ok := fields[key]
+		if !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return fmt.Errorf("schedule.%sを指定してください", key)
+		}
+		normalized[target] = value
+	}
+	raw, err := json.Marshal(normalized)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, &s.Schedule)
+}
+
+// 各分岐の全項目を必須にし、strictモードでも不要な項目を要求しない。
+// https://developers.openai.com/api/docs/guides/structured-outputs#supported-schemas
+func scheduleVariant(kind string, properties map[string]any) map[string]any {
+	required := append([]string{"type"}, sortedKeys(properties)...)
+	properties["type"] = map[string]any{"type": "string", "enum": []string{kind}}
+	return map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
+}
+
 func (t *Tool) Name() string { return t.Operation }
 func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, error) {
 	var req struct {
-		ID       string   `json:"id"`
-		Name     string   `json:"name"`
-		Script   string   `json:"script"`
-		Schedule Schedule `json:"schedule"`
+		ID       string       `json:"id"`
+		Name     string       `json:"name"`
+		Script   string       `json:"script"`
+		Schedule toolSchedule `json:"schedule"`
 	}
 	data, err := json.Marshal(args)
 	if err != nil {
@@ -44,7 +97,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	if err = decoder.Decode(&req); err != nil {
 		return nil, err
 	}
-	spec := Spec{Name: req.Name, Script: req.Script, Schedule: req.Schedule}
+	spec := Spec{Name: req.Name, Script: req.Script, Schedule: req.Schedule.Schedule}
 	switch t.Operation {
 	case "list_jobs":
 		return map[string]any{"jobs": t.Service.List()}, nil
@@ -67,21 +120,24 @@ func (t *Tool) Definition() map[string]any {
 	description := ""
 	switch t.Operation {
 	case "register_job", "update_job":
-		description = "ユーザーが依頼した処理をJavaScriptの予約ジョブとして永続化します。JSへ公開されるアプリの関数はtoolcallとremindだけです。switchbot_execute_sceneなどのツール名そのものはJSの関数ではありません。必ずtoolcallへツール名の文字列と引数オブジェクトを渡します。toolcall(name, args)は登録済みツールを同期で直接実行して結果を返します。失敗はerror付きオブジェクトで返します。非同期ツールは受付結果だけを返し、後続結果も履歴に記録するだけで発話しません。remind(text)はAIに応答させたいときだけ使います。Node.jsのAPIやPromiseによる非同期処理は使えません。scheduleはafter_seconds（指定秒後）、at（時差付きRFC3339日時）、cron（分・時・日・月・曜日の5項目）の1つを指定します。タイムゾーンの既定はAsia/Tokyo。ユーザーに知らせる必要がない処理はtoolcallだけを使い、remindは呼びません。現在日時から予定を計算し、登録後に次回日時を確認してください。いつ実行するか（「1分後に」「毎朝8時に」など）はscheduleだけで表し、nameとscriptには含めないでください。日時指定の予約は実行後に自動で削除されます。"
-		description += fmt.Sprintf("\n\nscriptの記述例（時刻と頻度はscheduleに指定）:\n例1: ツールを直接呼び、発話せず画面へ残す。\n%s\n\n例2: AIに応答させるリマインダー。\n%s\n\n例3: scheduleのsourceにswitchbot_temperatureを指定できる場合、届いた室温の記録を読み、28℃以上のときだけ画面に出してリマインダーで知らせる。\n%s", directScriptExample, remindScriptExample, temperatureScriptExample)
+		description = "ユーザーが依頼した処理をJavaScriptの予約ジョブとして永続化します。JSへ公開されるアプリの関数はtoolcallとremindだけです。switchbot_execute_sceneなどのツール名そのものはJSの関数ではありません。必ずtoolcallへツール名の文字列と引数オブジェクトを渡します。toolcall(name, args)は登録済みツールを同期で直接実行して結果を返します。失敗はerror付きオブジェクトで返します。非同期ツールは受付結果だけを返し、後続結果も履歴に記録するだけで発話しません。remind(text)はAIに応答させたいときだけ使います。Node.jsのAPIやPromiseによる非同期処理は使えません。scheduleはtypeで指定方法を選び、その種類の項目だけを渡します。afterはseconds（指定秒後）、atはdatetime（時差付きRFC3339日時）、cronはexpression（分・時・日・月・曜日の5項目）とtimezone（通常Asia/Tokyo）を指定します。ユーザーに知らせる必要がない処理はtoolcallだけを使い、remindは呼びません。現在日時から予定を計算し、登録後に次回日時を確認してください。いつ実行するか（「1分後に」「毎朝8時に」など）はscheduleだけで表し、nameとscriptには含めないでください。日時指定の予約は実行後に自動で削除されます。"
+		description += fmt.Sprintf("\n\nscriptの記述例（時刻と頻度はscheduleに指定）:\n例1: ツールを直接呼び、発話せず画面へ残す。\n%s\n\n例2: AIに応答させるリマインダー。\n%s\n\n例3: scheduleのtypeをevent、sourceをswitchbot_temperatureに指定できる場合、届いた室温の記録を読み、28℃以上のときだけ画面に出してリマインダーで知らせる。\n%s", directScriptExample, remindScriptExample, temperatureScriptExample)
 
-		scheduleProps := map[string]any{"after_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 31536000}, "at": map[string]any{"type": "string", "description": "例: 2026-11-10T08:00:00+09:00"}, "cron": map[string]any{"type": "string", "description": "例: 平日8時は0 8 * * 1-5"}, "timezone": map[string]any{"type": "string"}}
+		variants := []any{
+			scheduleVariant("after", map[string]any{"seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 31536000}}),
+			scheduleVariant("at", map[string]any{"datetime": map[string]any{"type": "string", "format": "date-time"}}),
+			scheduleVariant("cron", map[string]any{"expression": map[string]any{"type": "string", "description": "例: 平日8時は0 8 * * 1-5"}, "timezone": map[string]any{"type": "string"}}),
+		}
 		if sources := t.sources(); len(sources) > 0 {
-			names := make([]string, 0, len(sources))
+			names := sortedKeys(sources)
 			lines := make([]string, 0, len(sources))
-			for _, name := range sortedKeys(sources) {
-				names = append(names, name)
+			for _, name := range names {
 				lines = append(lines, name+": "+sources[name])
 			}
-			scheduleProps["source"] = map[string]any{"type": "string", "enum": names}
-			description += "\n\nscheduleにsourceを指定すると、時刻ではなくその種類の記録が会話に届くたびに実行され、実行後も削除されません。スクリプトではevent変数で届いた記録（source・title・text・metadata・created_atを持つオブジェクト）を読めるので、条件の絞り込みはスクリプトの中で書きます。指定できるsource:\n" + strings.Join(lines, "\n")
+			variants = append(variants, scheduleVariant("event", map[string]any{"source": map[string]any{"type": "string", "enum": names}}))
+			description += "\n\nscheduleのtypeにeventとsourceを指定すると、時刻ではなくその種類の記録が会話に届くたびに実行され、実行後も削除されません。スクリプトではevent変数で届いた記録（source・title・text・metadata・created_atを持つオブジェクト）を読めるので、条件の絞り込みはスクリプトの中で書きます。指定できるsource:\n" + strings.Join(lines, "\n")
 		}
-		props = map[string]any{"name": map[string]any{"type": "string", "description": "予約の内容を表す短い名前。時刻・頻度は含めない。例: 室温を知らせる"}, "script": map[string]any{"type": "string", "description": "予定時刻に実行するJavaScript。ツール説明の3例を参考にtoolcallとremindを使う。ツール名を直接JSの関数として呼ばない。時刻や頻度はscheduleに指定する。"}, "schedule": map[string]any{"type": "object", "properties": scheduleProps, "additionalProperties": false}}
+		props = map[string]any{"name": map[string]any{"type": "string", "description": "予約の内容を表す短い名前。時刻・頻度は含めない。例: 室温を知らせる"}, "script": map[string]any{"type": "string", "description": "予定時刻に実行するJavaScript。ツール説明の3例を参考にtoolcallとremindを使う。ツール名を直接JSの関数として呼ばない。時刻や頻度はscheduleに指定する。"}, "schedule": map[string]any{"anyOf": variants}}
 		required = []string{"name", "script", "schedule"}
 		if t.Operation == "update_job" {
 			props["id"] = map[string]any{"type": "string"}
@@ -94,7 +150,7 @@ func (t *Tool) Definition() map[string]any {
 		props = map[string]any{"id": map[string]any{"type": "string"}}
 		required = []string{"id"}
 	}
-	return map[string]any{"type": "function", "name": t.Name(), "description": description, "parameters": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}}
+	return map[string]any{"type": "function", "name": t.Name(), "description": description, "strict": true, "parameters": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}}
 }
 
 var _ tools.Handler = (*Tool)(nil)
@@ -106,7 +162,7 @@ func (t *Tool) sources() map[string]string {
 	return t.Service.Sources()
 }
 
-func sortedKeys(m map[string]string) []string {
+func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for key := range m {
 		keys = append(keys, key)
