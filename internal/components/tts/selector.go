@@ -32,7 +32,7 @@ type Selection struct {
 // 設定の誤りに起動時に気づけるよう、ID や URL がおかしければエラーにする。
 func NewSelector(cfg Config) (*Selector, error) {
 	if len(cfg.Providers) == 0 {
-		return nil, fmt.Errorf("tts: providers is empty")
+		return nil, fmt.Errorf("tts: providers is empty; set tts.providers in config.yaml")
 	}
 	s := &Selector{synthesizers: map[string]speechSynthesizer{}}
 	client := &http.Client{}

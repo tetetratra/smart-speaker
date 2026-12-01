@@ -85,9 +85,9 @@ func TestBuildConfigDefaults(t *testing.T) {
 			t.Errorf("%s = %q, want %q", name, c[0], c[1])
 		}
 	}
-	wantTTS := tts.Config{Providers: []tts.ProviderConfig{{ID: "voicevox", Label: "VOICEVOX", URL: "http://tts-voicevox:8080/tts?speaker=1", Credit: "VOICEVOX:ずんだもん"}}}
-	if !reflect.DeepEqual(cfg.TTS, wantTTS) {
-		t.Errorf("TTS = %+v, want %+v", cfg.TTS, wantTTS)
+	// 音声合成には既定値を設けない（使うアダプタの URL は config.yaml に必ず書く）。
+	if !reflect.DeepEqual(cfg.TTS, tts.Config{}) {
+		t.Errorf("TTS = %+v, want empty", cfg.TTS)
 	}
 	if cfg.ConversationIdleTimeout != 30*time.Minute {
 		t.Errorf("ConversationIdleTimeout = %s", cfg.ConversationIdleTimeout)

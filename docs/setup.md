@@ -25,7 +25,7 @@ cp .env.sample .env
 `config.yaml` には変えたい項目だけを書きます。全項目と既定値は [config.sample.yaml](../config.sample.yaml) を参照してください。
 
 - リポジトリ直下の `config.yaml` を読みます。環境変数 `SMART_SPEAKER_CONFIG` で別の場所も指定できます。
-- ファイルが無い場合や項目が無い場合は、既定値を使います。
+- 項目が無い場合は、既定値を使います。ただし `tts.providers`（読み上げに使うアダプタ）は既定値が無いため必須で、`config.yaml` が無いと起動できません。
 - `config.yaml` は Git の管理外です。
 
 シークレットは、リポジトリ直下の `.env`（Git 管理外のファイル）に `名前=値` の形で書きます。項目は [.env.sample](../.env.sample) を参照してください。
@@ -106,7 +106,7 @@ SwitchBot アプリでトークンとシークレットを発行し、`SWITCHBOT
 
 読み上げは、音声合成ごとに別のコンテナで動くアダプタが行います。
 サーバーは `config.yaml` の `tts.providers` に書いた URL へ読み上げを頼み、設定画面ではその中から選べます。
-何も書かなければ、VOICEVOX のずんだもんで読み上げます。
+`tts.providers` には既定値が無いので、必ず書きます（`config.sample.yaml` には VOICEVOX のずんだもんの1件を書いてあります）。
 
 - VOICEVOX：[tts-voicevox](../services/tts-voicevox/README.md)。URL のクエリ `speaker` で声（スタイルID）を選びます
 - ElevenLabs：[tts-elevenlabs](../services/tts-elevenlabs/README.md)。`.env` に `ELEVENLABS_API_KEY` を書き、URL のクエリ `voice_id` で声を選びます

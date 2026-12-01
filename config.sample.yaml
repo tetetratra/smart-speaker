@@ -94,17 +94,17 @@ tts:
   # 選べる音声合成の一覧。それぞれ別のコンテナで動くアダプタ（services/tts-*）の URL を書きます。
   # サーバーは url へ JSON {"text": "..."} を POST し、24kHz・16bit・モノラルの WAV を受け取ります。
   # 話者や話速はアダプタごとに url のクエリで指定します（各アダプタの README を参照）。
-  # 既定: 下の VOICEVOX（ずんだもん）の1件だけ
-  # providers:
-  #   - id: "voicevox"
-  #     # 設定画面に出す名前。既定: id
-  #     label: "VOICEVOX"
-  #     # speaker は VOICEVOX Engine の GET /speakers が返すスタイルの id。speed（話速）も指定できます。
-  #     url: "http://tts-voicevox:8080/tts?speaker=1"
-  #     # 設定画面に出すクレジット表記。既定: なし
-  #     # VOICEVOX と各キャラクターの利用規約がクレジット表記を求めるため、「VOICEVOX:話者名」を speaker の話者と一致させて書きます。
-  #     credit: "VOICEVOX:ずんだもん"
-  #   # ElevenLabs。APIキーは環境変数 ELEVENLABS_API_KEY で tts-elevenlabs コンテナに渡します。
+  # 必須です。既定値は無く、1件も書かないと起動時にエラーになります。
+  providers:
+    - id: "voicevox"
+      # 設定画面に出す名前。既定: id
+      label: "VOICEVOX"
+      # speaker は VOICEVOX Engine の GET /speakers が返すスタイルの id。speed（話速）も指定できます。
+      url: "http://tts-voicevox:8080/tts?speaker=1"
+      # 設定画面に出すクレジット表記。既定: なし
+      # VOICEVOX と各キャラクターの利用規約がクレジット表記を求めるため、「VOICEVOX:話者名」を speaker の話者と一致させて書きます。
+      credit: "VOICEVOX:ずんだもん"
+  # ElevenLabs も選べるようにする場合。APIキーは環境変数 ELEVENLABS_API_KEY で tts-elevenlabs コンテナに渡します。
   #   - id: "elevenlabs"
   #     label: "ElevenLabs"
   #     url: "http://tts-elevenlabs:8080/tts?voice_id=<voice ID>"

@@ -49,7 +49,7 @@ WORKDIR /app
 
 COPY --from=build /app/bin/smart-speaker /app/bin/smart-speaker
 COPY --from=frontend /app/web/dist /app/web/dist
-# config.yaml は任意。無い場合はアプリケーション側の既定値を使う
+# config.yaml は tts.providers が必須のため、無いとサーバーは起動時にエラーになる
 # （ワイルドカードにすると、他に一致するファイルがあればCOPYが失敗しないため、config.sample.yaml と一緒にコピーする）
 COPY config.sample.yaml config.yam[l] /app/
 

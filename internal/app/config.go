@@ -94,16 +94,6 @@ type MemoryConfig struct {
 	HistoryMaxBytes int
 }
 
-// defaultTTSProviderは、tts.providers を書かなかったときに使う音声合成。
-// docker-compose の tts-voicevox コンテナのずんだもん（スタイルID 1）で、VOICEVOX の利用規約が求めるクレジットを付ける。
-// ID を以前のプロバイダ名と同じ "voicevox" にして、画面の選択値を変えない。
-var defaultTTSProvider = tts.ProviderConfig{
-	ID:     "voicevox",
-	Label:  "VOICEVOX",
-	URL:    "http://tts-voicevox:8080/tts?speaker=1",
-	Credit: "VOICEVOX:ずんだもん",
-}
-
 // DefaultConfigPathは設定ファイルの既定の場所。作業ディレクトリからの相対パス。
 const DefaultConfigPath = "config.yaml"
 
@@ -268,9 +258,6 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 	ttsCfg := tts.Config{Provider: file.TTS.Provider}
 	for _, p := range file.TTS.Providers {
 		ttsCfg.Providers = append(ttsCfg.Providers, tts.ProviderConfig{ID: p.ID, Label: p.Label, URL: p.URL, Credit: p.Credit})
-	}
-	if len(ttsCfg.Providers) == 0 {
-		ttsCfg.Providers = []tts.ProviderConfig{defaultTTSProvider}
 	}
 
 	// デプロイスクリプトが本番サーバーのIPを取得して渡すため、環境変数があればそちらを優先する。
