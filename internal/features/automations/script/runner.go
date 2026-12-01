@@ -4,6 +4,7 @@ package script
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -55,6 +56,26 @@ func Compile(source string) (*goja.Program, error) {
 // Run は非同期ツールの最終結果を待たず、同期部分だけを制限時間内に実行する。
 func (r *Runner) Run(parent context.Context, id, name, source string) error {
 	return r.RunWithEvent(parent, id, name, source, nil)
+}
+
+// TestWithEvent は実際にツールを実行し、JSが継続した場合もツールの失敗を呼び出し元へ返す。
+func (r *Runner) TestWithEvent(ctx context.Context, id, name, source string, event json.RawMessage) error {
+	tester := *r
+	var failures []error
+	tester.execute = func(ctx context.Context, req types.ToolRequest) types.ToolResultRecord {
+		result := types.ToolResultRecord{Output: json.RawMessage(`{"error":"ツールの実行経路がありません"}`)}
+		if r.execute != nil {
+			result = r.execute(ctx, req)
+		}
+		if message := types.OutputError(string(result.Output)); message != "" {
+			failures = append(failures, fmt.Errorf("%s: %s", req.Name, message))
+		}
+		return result
+	}
+	if err := tester.RunWithEvent(ctx, id, name, source, event); err != nil {
+		failures = append(failures, err)
+	}
+	return errors.Join(failures...)
 }
 
 // RunWithEvent は Run と同じく実行し、イベントで動いたときはその中身（JSON）を JS の event 変数で渡す。

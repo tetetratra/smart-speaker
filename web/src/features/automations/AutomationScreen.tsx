@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { PageLayout } from '../../shared/ui/PageLayout'
-import { createJob, deleteJob, listJobs, updateJob, type AutomationSource, type Job, type JobSpec } from './api'
-import { describeSchedule, formatDateTime, scheduleKind } from './schedule'
+import { createJob, deleteJob, listJobs, testJob, updateJob, type AutomationSource, type Job, type JobSpec } from './api'
+import { compareJobs, describeSchedule, formatDateTime, scheduleKind } from './schedule'
 import './AutomationScreen.css'
 
 // 予約ジョブを一覧・追加・編集・削除する画面。開いたときと「更新」を押したときに一覧を取得する。
@@ -12,6 +12,8 @@ export function AutomationScreen({ onBack }: { onBack: () => void }) {
   const [revision, setRevision] = useState(0)
   const [pending, setPending] = useState(false)
   const [editor, setEditor] = useState<{ id?: string; spec: JobSpec }>()
+  const [tester, setTester] = useState<{ job: Job; eventJSON: string }>()
+  const [testResult, setTestResult] = useState('')
   useEffect(() => {
     const controller = new AbortController()
     listJobs(controller.signal)
@@ -46,6 +48,28 @@ export function AutomationScreen({ onBack }: { onBack: () => void }) {
   const remove = (job: Job) => {
     if (window.confirm(`「${job.name}」を削除しますか？`)) void mutate(() => deleteJob(job.id))
   }
+  const runTest = async (job: Job, event?: Record<string, unknown>) => {
+    setPending(true)
+    setTestResult('')
+    setError('')
+    try {
+      await testJob(job.id, event)
+      setTestResult(`「${job.name}」のテストが完了しました。呼び出し結果は会話の履歴に記録されます。`)
+      setTester(undefined)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '予約ジョブのテストに失敗しました')
+    } finally {
+      setPending(false)
+    }
+  }
+  const startTest = (job: Job) => {
+    setTestResult('')
+    if (job.schedule.source) {
+      setTester({ job, eventJSON: JSON.stringify({ source: job.schedule.source, metadata: {} }, null, 2) })
+    } else {
+      void runTest(job)
+    }
+  }
   const patchSpec = (changes: Partial<JobSpec>) => setEditor(previous => previous ? { ...previous, spec: { ...previous.spec, ...changes } } : previous)
   return (
     <PageLayout onBack={onBack}>
@@ -56,7 +80,26 @@ export function AutomationScreen({ onBack }: { onBack: () => void }) {
           <button className="job-btn primary" onClick={() => setEditor({ spec: { name: '', script: '', schedule: { cron: '0 8 * * 1-5', timezone: 'Asia/Tokyo' } } })}>追加</button>
         </div>
         <p className="jobs-hint">AIに「10分後に起こして」「平日8時に処理して。音声通知は不要」などと依頼して登録できます。日時指定の予約は実行後に削除されます。</p>
+        <p className="jobs-hint">テストは保存済みのスクリプトを今すぐ実行します。家電操作や音声通知も実行されます。次回の予約日時は変わりません。一覧は繰り返しの時刻順・日時指定順・記録の種類順です。</p>
         {error && <p role="alert" className="job-error">{error}</p>}
+        {testResult && <p role="status" className="jobs-hint">{testResult}</p>}
+        {tester && <form className="job-card job-editor" onSubmit={event => {
+          event.preventDefault()
+          try {
+            const payload: unknown = JSON.parse(tester.eventJSON)
+            if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('イベントはJSONオブジェクトで入力してください')
+            void runTest(tester.job, payload as Record<string, unknown>)
+          } catch (err) {
+            setError(err instanceof Error ? err.message : '有効なJSONを入力してください')
+          }
+        }}>
+          <strong>「{tester.job.name}」をテスト</strong>
+          <label>テスト用イベント（metadataに場所や温度などの条件を入力）<textarea required className="job-script-input" rows={8} value={tester.eventJSON} onChange={event => setTester({ ...tester, eventJSON: event.currentTarget.value })} /></label>
+          <div className="job-actions end">
+            <button type="button" className="job-btn plain" disabled={pending} onClick={() => setTester(undefined)}>キャンセル</button>
+            <button className="job-btn primary" disabled={pending}>{pending ? '実行中…' : 'テスト実行'}</button>
+          </div>
+        </form>}
         {editor && <form className="job-card job-editor" onSubmit={event => { event.preventDefault(); save(editor) }}>
           <label>名前<input required value={editor.spec.name} onChange={event => patchSpec({ name: event.currentTarget.value })} /></label>
           <label>スクリプト<textarea className="job-script-input" required rows={6} value={editor.spec.script} onChange={event => patchSpec({ script: event.currentTarget.value })} /></label>
@@ -76,7 +119,7 @@ export function AutomationScreen({ onBack }: { onBack: () => void }) {
         </form>}
         {jobs.length === 0 && !error && <p className="jobs-hint">登録済みの予約はありません</p>}
         <ul className="jobs-list">
-          {jobs.map(job => <li className="job-card" key={job.id}>
+          {[...jobs].sort(compareJobs).map(job => <li className="job-card" key={job.id}>
             <div className="job-row">
               <div className="job-main">
                 <div className="job-title">
@@ -89,6 +132,7 @@ export function AutomationScreen({ onBack }: { onBack: () => void }) {
                 </span>
               </div>
               <div className="job-actions">
+                <button className="job-btn plain" disabled={pending} onClick={() => startTest(job)}>テスト</button>
                 <button className="job-btn edit" disabled={pending} onClick={() => setEditor({ id: job.id, spec: { name: job.name, script: job.script, schedule: { ...job.schedule } } })}>編集</button>
                 <button className="job-btn danger" disabled={pending} onClick={() => remove(job)}>削除</button>
               </div>

@@ -22,6 +22,10 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 		}
 		id := strings.TrimPrefix(r.URL.Path, "/api/jobs/")
 		collection := r.URL.Path == "/api/jobs"
+		testing := !collection && strings.HasSuffix(id, "/test")
+		if testing {
+			id = strings.TrimSuffix(id, "/test")
+		}
 		decode := func(value any) bool {
 			d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
 			d.DisallowUnknownFields()
@@ -39,10 +43,24 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 			status := 400
 			if errors.Is(err, os.ErrNotExist) {
 				status = 404
+			} else if errors.Is(err, ErrTestExecution) {
+				status = 500
 			}
 			http.Error(w, err.Error(), status)
 		}
 		switch {
+		case testing && r.Method == http.MethodPost:
+			var input struct {
+				Event json.RawMessage `json:"event"`
+			}
+			if !decode(&input) {
+				return
+			}
+			if err := service.Test(r.Context(), id, input.Event); err != nil {
+				fail(err)
+				return
+			}
+			writeJSON(w, 200, map[string]any{"status": "succeeded"})
 		case collection && r.Method == http.MethodGet:
 			writeJSON(w, 200, map[string]any{"jobs": service.List(), "sources": automationSourceList(service)})
 		case collection && r.Method == http.MethodPost:
@@ -56,7 +74,7 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 				return
 			}
 			writeJSON(w, 201, map[string]any{"job": job})
-		case !collection && r.Method == http.MethodPut:
+		case !collection && !testing && r.Method == http.MethodPut:
 			var spec Spec
 			if !decode(&spec) {
 				return
@@ -67,14 +85,16 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 				return
 			}
 			writeJSON(w, 200, map[string]any{"job": job})
-		case !collection && r.Method == http.MethodDelete:
+		case !collection && !testing && r.Method == http.MethodDelete:
 			if err := service.Delete(id); err != nil {
 				fail(err)
 				return
 			}
 			w.WriteHeader(204)
 		default:
-			if collection {
+			if testing {
+				w.Header().Set("Allow", "POST")
+			} else if collection {
 				w.Header().Set("Allow", "GET, POST")
 			} else {
 				w.Header().Set("Allow", "PUT, DELETE")

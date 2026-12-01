@@ -21,3 +21,9 @@ export async function updateJob(id: string, spec: JobSpec): Promise<void> {
 export async function deleteJob(id: string): Promise<void> {
   await requestJSON(`/api/jobs/${encodeURIComponent(id)}`, '予約ジョブを削除できませんでした', { method: 'DELETE' })
 }
+
+export async function testJob(id: string, event?: Record<string, unknown>): Promise<void> {
+  await requestJSON(`/api/jobs/${encodeURIComponent(id)}/test`, '予約ジョブのテストに失敗しました', {
+    method: 'POST', body: event ? { event } : {},
+  })
+}

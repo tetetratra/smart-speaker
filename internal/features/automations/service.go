@@ -4,6 +4,7 @@ package automations
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,7 +34,42 @@ type Delivery struct {
 	ID, Name, Script string
 	// Event は記録で動いたときの、記録の中身（JSON）。スクリプトの event 変数に渡す。時刻で動いたときは空。
 	Event json.RawMessage
+	// Test は、通常のツール操作を行い、ツールの失敗もテスト結果へ返す。
+	Test bool
 }
+
+var ErrTestExecution = errors.New("予約ジョブのテスト実行に失敗しました")
+
+// Test は保存済みのスクリプトを即時実行する。次回日時・実行状態は変更せず、一度きりの予約も残す。
+func (s *Service) Test(ctx context.Context, id string, event json.RawMessage) error {
+	s.mu.Lock()
+	job, ok := s.jobs[id]
+	s.mu.Unlock()
+	if !ok {
+		return os.ErrNotExist
+	}
+	if job.Schedule.Source != "" {
+		var payload map[string]any
+		if len(event) == 0 || json.Unmarshal(event, &payload) != nil || payload == nil {
+			return fmt.Errorf("記録で動く予約にはeventをJSONオブジェクトで指定してください")
+		}
+		if source, exists := payload["source"]; exists && source != job.Schedule.Source {
+			return fmt.Errorf("event.sourceは予約の記録の種類と一致させてください")
+		}
+		payload["source"] = job.Schedule.Source
+		if _, exists := payload["created_at"]; !exists {
+			payload["created_at"] = time.Now().Format(time.RFC3339Nano)
+		}
+		event, _ = json.Marshal(payload)
+	} else if len(event) > 0 {
+		return fmt.Errorf("時刻で動く予約にはeventを指定できません")
+	}
+	if err := s.run(ctx, Delivery{ID: job.ID, Name: job.Name, Script: job.Script, Event: event, Test: true}); err != nil {
+		return fmt.Errorf("%w: %v", ErrTestExecution, err)
+	}
+	return nil
+}
+
 type Service struct {
 	mu      sync.Mutex
 	path    string
