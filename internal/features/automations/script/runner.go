@@ -98,8 +98,11 @@ func (r *Runner) RunWithEvent(parent context.Context, id, name, source string, e
 		}
 		return err
 	}
+	// 実行のたびに、まず開始を会話へ記録する。後に続くツールの記録などと同じ run_id を持つ。
+	// 何もしなかった実行でも記録する（条件に合わなかったことも追えるように、例外は作らない）。
+	_ = publish(parent, types.ConversationRecord{ID: "start", Role: types.RoleSystem, Title: name, Text: "[予約ジョブ開始: " + name + "]"}, metadata)
 	// スクリプトそのものが失敗したとき（構文エラー・例外・打ち切りなど）だけ、失敗を会話へ知らせる。
-	// 成功したときは、remind やツールの呼び出しと結果の記録で動いたことが分かるので、通知しない。
+	// 成功したときは終了の記録を出さない（開始の記録と、remind やツールの記録で動いたことが分かるため）。
 	// ツールの失敗はツールの結果の error で分かり、スクリプトは続くので、ここには来ない。
 	defer func() {
 		if runErr == nil {
