@@ -59,7 +59,7 @@ func New(cfg Config) *Registry {
 		}
 	}
 	if cfg.Automations != nil {
-		for _, operation := range []string{"register_job", "list_jobs", "update_job", "delete_job"} {
+		for _, operation := range []string{"register_job", "list_jobs", "update_job", "delete_job", "test_job"} {
 			t := &automations.Tool{Service: cfg.Automations, Operation: operation}
 			toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 		}

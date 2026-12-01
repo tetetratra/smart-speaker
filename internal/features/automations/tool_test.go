@@ -3,6 +3,7 @@ package automations
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -220,7 +221,7 @@ func TestJobToolsMeetStrictSchemaRequirements(t *testing.T) {
 			}
 		}
 	}
-	for _, operation := range []string{"register_job", "update_job", "list_jobs", "delete_job"} {
+	for _, operation := range []string{"register_job", "update_job", "list_jobs", "delete_job", "test_job"} {
 		t.Run(operation, func(t *testing.T) {
 			definition := (&Tool{Operation: operation, Service: service}).Definition()
 			if definition["strict"] != true {
@@ -228,5 +229,59 @@ func TestJobToolsMeetStrictSchemaRequirements(t *testing.T) {
 			}
 			check(t, definition["parameters"].(map[string]any))
 		})
+	}
+}
+
+// test_jobが、eventの文字列を予約のテスト実行へ渡し、失敗をエラーとして返すことを確認する。
+func TestTestJobTool(t *testing.T) {
+	var delivered []Delivery
+	service, err := New(filepath.Join(t.TempDir(), "jobs.json"), func(_ context.Context, d Delivery) error {
+		delivered = append(delivered, d)
+		if d.Script == `throw new Error("失敗")` {
+			return errors.New("実行エラー")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SetSources(map[string]string{"user_location": "居場所"})
+	timed, err := service.Create(Spec{Name: "消灯", Script: `toolcall("light", {})`, Schedule: Schedule{AfterSeconds: 3600}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventJob, err := service.Create(Spec{Name: "帰宅", Script: `event.metadata.place`, Schedule: Schedule{Source: "user_location"}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed, err := service.Create(Spec{Name: "失敗", Script: `throw new Error("失敗")`, Schedule: Schedule{Cron: "0 9 * * *"}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := &Tool{Service: service, Operation: "test_job"}
+	for _, tc := range []struct {
+		name, id, event string
+		ok              bool
+	}{
+		{"時刻の予約", timed.ID, "", true},
+		{"記録の予約", eventJob.ID, `{"metadata":{"place":"自宅"}}`, true},
+		{"記録の予約にevent無し", eventJob.ID, "", false},
+		{"記録の予約にJSON以外", eventJob.ID, "自宅", false},
+		{"時刻の予約にevent", timed.ID, `{"metadata":{}}`, false},
+		{"存在しない予約", "missing", "", false},
+		{"スクリプトの失敗", failed.ID, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := tool.Run(context.Background(), map[string]any{"id": tc.id, "event": tc.event})
+			if (err == nil) != tc.ok {
+				t.Fatalf("out=%v err=%v", out, err)
+			}
+			if tc.ok && out["tested"] != true {
+				t.Fatalf("out=%v", out)
+			}
+		})
+	}
+	if len(delivered) != 3 || !delivered[0].Test || !delivered[1].Test || delivered[1].ID != eventJob.ID {
+		t.Fatalf("テスト経路が不正です: %+v", delivered)
 	}
 }
