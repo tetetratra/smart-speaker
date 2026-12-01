@@ -103,8 +103,8 @@ func TestDelegateSpeaksFirstCandidateThenAnswer(t *testing.T) {
 	}
 }
 
-// 候補を作れなかったら、今までどおり判定のあとに応答を作らせる。
-func TestFailedCandidateFallsBackToResponse(t *testing.T) {
+// 一次応答を作れなかったら、再生成せず短い定型文を話す。
+func TestFailedFirstCandidateUsesFallback(t *testing.T) {
 	s := testStage()
 	s.committedUtterance(t, "1/u1")
 	req := s.saidWithID(t, "1/u1", "明日の予定は？")
@@ -112,7 +112,7 @@ func TestFailedCandidateFallsBackToResponse(t *testing.T) {
 	s.next(t)
 	s.candidate("1/u1", types.CandidateFirst, "", false)
 	first := s.next(t).(types.EventResponseRequest)
-	if first.Text != "" || first.Notice != firstResponseNotice {
+	if first.Text != firstResponseFallback || first.Notice != "" {
 		t.Fatal(first)
 	}
 }
@@ -154,5 +154,34 @@ func TestStaleCandidatesAreForgotten(t *testing.T) {
 	s.committedUtterance(t, "1/u2")
 	if _, ok := s.candidates["1/u1"]; ok || len(s.candidates) != 1 {
 		t.Fatal(s.candidates)
+	}
+}
+
+// 上限を超えた一次応答は途中で切らず、定型文に替える。20文字ちょうどならそのまま使う。
+func TestFirstCandidateLengthLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, want string
+	}{
+		{"上限以内", strings.Repeat("あ", 20), strings.Repeat("あ", 20)},
+		{"上限超過", strings.Repeat("あ", 21), firstResponseFallback},
+		{"空白のみ", "  ", firstResponseFallback},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := testStage()
+			s.committedUtterance(t, "1/u1")
+			s.candidate("1/u1", types.CandidateFirst, tc.text, true)
+			req := s.saidWithID(t, "1/u1", "調べて")
+			s.judge(t, req, types.DecisionDelegate)
+			brain := s.next(t).(types.EventBrainRequest)
+			first := s.next(t).(types.EventResponseRequest)
+			if first.Text != tc.want || first.Notice != "" {
+				t.Fatal(first)
+			}
+			s.brainAnswered(brain.RequestID, "調べた結果", false)
+			answer := s.next(t).(types.EventResponseRequest)
+			if !strings.Contains(answer.Notice, "調べた結果") {
+				t.Fatal(answer)
+			}
+		})
 	}
 }

@@ -2,7 +2,7 @@ import { wsURL } from '../../shared/backend.ts'
 import { createSocket, type Socket } from '../../shared/socket.ts'
 import { createAudioPlayer, type AudioPlayer } from './audioPlayer.ts'
 import { createPeer, type Peer } from './peer.ts'
-import { isWebRTCSignal } from './protocol.ts'
+import { isWebRTCSignal, type Display } from './protocol.ts'
 import type { SessionEvent } from './sessionReducer.ts'
 
 // 自動でつなぎ直すのは 10 回まで。待ち時間は 1 秒から倍々に延ばす。
@@ -64,8 +64,11 @@ export function createVoiceSession(options: {
     connect() {
       socket?.close()
       stopPeer()
+      // 接続ごとに一度だけ選ぶ。他端末へ切り替えられた後は奪い返さない。
+      let selectSelf = true
       const current: Socket = createSocket(wsURL('/ws/chat'), {
         onConnecting: () => {
+          selectSelf = true
           beforeConnect?.()
           onEvent({ type: 'connecting' })
         },
@@ -75,6 +78,13 @@ export function createVoiceSession(options: {
         },
         onMessage: (message) => {
           onRawMessage(message)
+          if (selectSelf && message?.type === 'displays' && Array.isArray(message.displays)) {
+            const self = (message.displays as Display[]).find((display) => display.self)
+            if (self) {
+              selectSelf = false
+              if (!self.active) current.send({ type: 'select_display', name: self.name })
+            }
+          }
           if (message && typeof message === 'object' && isWebRTCSignal(message)) {
             void peer?.handleSignal(message)
             return

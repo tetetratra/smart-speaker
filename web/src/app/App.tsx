@@ -25,7 +25,7 @@ export function App() {
     <>
       {/* メイン画面は、ホワイトボードのスクロール位置を保つために常にマウントしておき、ほかの画面を開いている間は隠す。 */}
       <div hidden={screen !== 'live'}>
-        <LiveScreen session={voice.state} connect={voice.connect} disconnect={voice.disconnect} wakeMode={wakeMode} navigate={navigate} />
+        <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} />
       </div>
       {screen === 'memory' && <MemoryScreen onBack={goLive} />}
       {screen === 'jobs' && <AutomationScreen onBack={goLive} />}
@@ -33,6 +33,10 @@ export function App() {
       {screen === 'settings' && (
         <SettingsScreen
           connection={voice.state.connection}
+          onToggleConnection={() => {
+            if (voice.state.connection === 'online') voice.disconnect()
+            else if (voice.state.connection === 'offline') voice.connect()
+          }}
           mic={voice.state.mic}
           recognition={voice.state.recognition}
           wakeMode={wakeMode}

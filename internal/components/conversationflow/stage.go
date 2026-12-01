@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
@@ -211,7 +212,7 @@ func (s *stage) decided(ctx context.Context, d types.Decision) {
 }
 
 // proceed は、判定で決めた候補ができあがっていれば話させ、ターンを進める。
-// 候補を作らせていない、または作れなかったときは、今までどおり判定のあとに応答を作らせる。
+// 一次応答を作れない、または20文字を超えたときは定型文を使う。そのまま返す応答だけは判定のあとに作り直す。
 func (s *stage) proceed(ctx context.Context, t *turn) {
 	if !s.current(t) {
 		s.endTurn(ctx)
@@ -225,9 +226,12 @@ func (s *stage) proceed(ctx context.Context, t *turn) {
 	if c != nil && c.texts[t.waiting] != "" {
 		req.Text = c.texts[t.waiting]
 	} else if t.waiting == types.CandidateFirst {
-		req.Notice = firstResponseNotice
+		req.Text = firstResponseFallback
 	} else {
 		req.Notice = respondNotice
+	}
+	if t.waiting == types.CandidateFirst && (strings.TrimSpace(req.Text) == "" || utf8.RuneCountInString(req.Text) > 20) {
+		req.Text = firstResponseFallback
 	}
 	s.emit(ctx, types.EventResponseRequest{ResponseRequest: req})
 	if t.waiting == types.CandidateRespond {

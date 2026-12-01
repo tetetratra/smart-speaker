@@ -35,22 +35,8 @@
   grid-template-rows: auto 1fr;
   gap: 8px;
 }
-.live-controls-toggles {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.live-controls-toggles .live-control-btn {
-  width: 100%;
-  min-width: 0;
-  padding-inline: 4px;
-}
-.live-controls-toggles .live-control-btn {
-  justify-content: center;
-}
 .live-volume-control {
+  appearance: none;
   border: 1px solid var(--live-line);
   background: var(--live-panel-soft);
   border-radius: 10px;
@@ -61,7 +47,10 @@
   flex: 1;
   transition: background-color 0.3s;
 }
-/* 背景色だけで電源と会話の受け付け状態を見分けられるよう、4状態に分ける。 */
+/* 非選択端末は灰色、選択端末は会話の受付状態に応じた色にする。 */
+.live-volume-control.live-character-inactive {
+  background: var(--live-character-inactive);
+}
 .live-volume-control.live-character-normal {
   background: var(--live-panel-soft);
 }
