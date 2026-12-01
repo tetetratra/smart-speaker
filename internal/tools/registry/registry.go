@@ -7,6 +7,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/navigation"
+	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/tools"
@@ -28,6 +29,7 @@ type entry struct {
 type Config struct {
 	AppContext  context.Context
 	WakeMode    *wakemode.Store
+	Theme       *theme.Store
 	Displays    *display.Store
 	Automations *automations.Service
 	Memory      *memory.Store
@@ -51,6 +53,10 @@ func New(cfg Config) *Registry {
 			t := &wakemode.Tool{Store: cfg.WakeMode, ReadOnly: readOnly}
 			toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 		}
+	}
+	if cfg.Theme != nil {
+		t := &theme.Tool{Store: cfg.Theme}
+		toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 	}
 	if cfg.Displays != nil {
 		for _, readOnly := range []bool{true, false} {

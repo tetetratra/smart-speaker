@@ -2,6 +2,8 @@ import React from 'react'
 import { PageLayout } from '../shared/ui/PageLayout'
 import { WakeModeToggle } from '../features/wakemode/WakeModeToggle'
 import type { WakeModeState } from '../features/wakemode/useWakeMode'
+import { ThemeToggle } from '../features/theme/ThemeToggle'
+import type { ThemeState } from '../features/theme/useTheme'
 import { TTSSelect } from '../features/tts/TTSSelect'
 import { DisplaySelect } from '../features/display/DisplaySelect'
 import type { Display } from '../features/conversation/protocol'
@@ -26,6 +28,7 @@ export function SettingsScreen(props: {
   mic: MicStatus
   recognition: RecognitionStatus
   wakeMode: WakeModeState
+  theme: ThemeState
   displays: Display[]
   onSelectDisplay: (name: string) => void
   onRenameDisplay: (name: string) => void
@@ -34,7 +37,7 @@ export function SettingsScreen(props: {
   onBack: () => void
   navigate: (screen: Screen) => void
 }) {
-  const { connection, onToggleConnection, mic, recognition, wakeMode, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack, navigate } = props
+  const { connection, onToggleConnection, mic, recognition, wakeMode, theme, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack, navigate } = props
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
@@ -71,8 +74,13 @@ export function SettingsScreen(props: {
           <DisplaySelect displays={displays} onSelect={onSelectDisplay} onRename={onRenameDisplay} />
         </SettingsSection>
         <SettingsSection title="まどろみ">
-          <div className="settings-wake-mode">
+          <div className="settings-toggle">
             <WakeModeToggle state={wakeMode} />
+          </div>
+        </SettingsSection>
+        <SettingsSection title="テーマ">
+          <div className="settings-toggle">
+            <ThemeToggle state={theme} />
           </div>
         </SettingsSection>
         <SettingsSection title="読み上げ音声">

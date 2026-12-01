@@ -21,6 +21,7 @@ import (
 // Config holds runtime settings.
 type Config struct {
 	WakeModeStorePath       string
+	ThemeStorePath          string
 	APIKey                  string
 	AutomationStorePath     string
 	ConversationHistoryPath string
@@ -284,6 +285,7 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 			ReasoningEffort: stringOr(file.OpenAI.Brain.ReasoningEffort, "low"),
 		},
 		WakeModeStorePath:       stringOr(file.Wake.StorePath, filepath.Join(dataDir, "wake-mode.json")),
+		ThemeStorePath:          filepath.Join(dataDir, "theme.json"),
 		AutomationStorePath:     stringOr(file.Automations.StorePath, filepath.Join(dataDir, "automations.json")),
 		ConversationHistoryPath: filepath.Join(dataDir, "conversation-history.json"),
 		Memory:                  memoryCfg,
