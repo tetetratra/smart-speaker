@@ -91,7 +91,7 @@ export function sessionReducer(state: SessionState, event: SessionEvent): Sessio
     case 'message':
       return reduceMessage(state, event.message)
     case 'bubble_timeout':
-      if (state.speaking || state.waitingForResponse || !state.speech) return state
+      if (state.speaking || state.mic === 'detecting' || state.waitingForResponse || !state.speech) return state
       return { ...state, bubbleDismissed: true }
   }
 }
@@ -122,7 +122,8 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
       return { ...state, recognition }
     }
     case 'speech_start':
-      return { ...state, speaking: false, mic: 'detecting', recognition: 'recognizing', waitingForResponse: true, bubbleDismissed: false }
+      // 音声の検出だけでは文章が増えていないため、非表示や返答待ちの状態は変えない。
+      return { ...state, speaking: false, mic: 'detecting', recognition: 'recognizing' }
     case 'speech_end':
       return { ...state, mic: 'idle', recognition: 'finalizing' }
     case 'conversation_records': {

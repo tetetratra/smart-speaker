@@ -199,3 +199,45 @@ test('消した吹き出しは新しい発話で再表示し、遅れた古い�
   state = sessionReducer(state, userRecords(['次の質問', 3]))
   assert.equal(bubbleOf(state).visible, true)
 })
+
+test('消した吹き出しは音声の検出・終了だけでは再表示しない', () => {
+  let state = run(userRecords(['質問', 1]), progress(1, '前の返答'), progress(1, undefined, true), { type: 'bubble_timeout' })
+  for (const type of ['speech_start', 'speech_end']) {
+    state = sessionReducer(state, message({ type }))
+    assert.equal(bubbleOf(state).visible, false)
+    assert.equal(state.waitingForResponse, false)
+  }
+  state = sessionReducer(state, userRecords(['次の質問', 2]))
+  assert.equal(bubbleOf(state).visible, true)
+  assert.equal(state.waitingForResponse, true)
+})
+
+test('文字起こしのない音声の検出後も、前の吹き出しを期限で消せる', () => {
+  let state = run(progress(1, '前の返答'), progress(1, undefined, true), message({ type: 'speech_start' }))
+  state = sessionReducer(state, { type: 'bubble_timeout' })
+  assert.equal(bubbleOf(state).visible, true)
+  state = sessionReducer(state, message({ type: 'speech_end' }))
+  state = sessionReducer(state, { type: 'bubble_timeout' })
+  assert.equal(bubbleOf(state).visible, false)
+})
+
+test('温度・湿度の記録だけでは消した吹き出しを再表示せず、新しい読み上げなら再表示する', () => {
+  let state = run(progress(1, '前の返答'), progress(1, undefined, true), { type: 'bubble_timeout' })
+  for (const source of ['switchbot_temperature', 'switchbot_humidity']) {
+    state = sessionReducer(state, message({ type: 'conversation_records', records: [{
+      id: source, role: 'system', source, text: '値が変化しました', created_at: '2026-12-01T00:00:00Z',
+    }] }))
+    assert.equal(bubbleOf(state).visible, false)
+    assert.equal(state.waitingForResponse, false)
+    assert.ok(state.records.has(source))
+  }
+  state = sessionReducer(state, progress(2, '室温が変わりました'))
+  assert.equal(bubbleOf(state).visible, true)
+  assert.equal(bubbleOf(state).assistant, '室温が変わりました')
+})
+
+test('返答待ち中に音声の検出・終了が重なっても、確定した質問への返答待ちは維持する', () => {
+  const state = run(userRecords(['質問', 1]), message({ type: 'speech_start' }), message({ type: 'speech_end' }), { type: 'bubble_timeout' })
+  assert.equal(state.waitingForResponse, true)
+  assert.equal(bubbleOf(state).visible, true)
+})
