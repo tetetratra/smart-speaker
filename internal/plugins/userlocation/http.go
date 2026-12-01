@@ -70,7 +70,7 @@ func registerLocationAPI(mux *http.ServeMux, store *Store, deliver func(context.
 // locationChangedInput は、場所の変化を会話へ届ける記録を作る。
 // AIは文脈に入れるだけで、その場では話さない（帰宅後の会話で「お仕事お疲れ様」などと言えるようにするため）。
 // ホワイトボードには出す。
-// サーバー起動後の最初の1件は、前の場所がないので previous_place を nil（JSON では null）にする。
+// 初めて受け取ったときは、前の場所がないので previous_place を nil（JSON では null）にする。
 func locationChangedInput(current Record, previous *Record) types.ConversationInput {
 	text := "ユーザーの居場所が「" + current.Place + "」になりました。"
 	var previousPlace any

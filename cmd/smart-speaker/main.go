@@ -343,8 +343,12 @@ func buildPlugins(deps plugin.Deps) ([]plugin.Plugin, error) {
 	if err != nil {
 		return nil, err
 	}
+	userLocation, err := userlocation.New(deps)
+	if err != nil {
+		return nil, err
+	}
 	return []plugin.Plugin{
-		userlocation.New(deps),
+		userLocation,
 		playbackvolume.New(deps),
 		switchBot,
 		claudeCode,
