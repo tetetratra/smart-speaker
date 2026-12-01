@@ -236,7 +236,7 @@ flowchart LR
         wakeModeTool["get_wake_mode<br/>set_wake_mode<br/>まどろみモード"]
         displayTool["list_display<br/>select_display<br/>会話する端末"]
         volumeTool["【再生音量】<br/>set_playback_volume"]
-        automationTool["register_job<br/>list_jobs<br/>update_job<br/>delete_job<br/>予約"]
+        automationTool["register_job<br/>list_jobs<br/>update_job<br/>delete_job<br/>test_job<br/>予約"]
         navigationTool["navigate_screen<br/>画面切替"]
         whiteboardTool["set_whiteboard<br/>ホワイトボード表示"]
         locationTool["【現在地】<br/>get_current_location"]

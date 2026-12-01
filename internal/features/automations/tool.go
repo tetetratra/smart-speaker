@@ -87,6 +87,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 		Name     string       `json:"name"`
 		Script   string       `json:"script"`
 		Schedule toolSchedule `json:"schedule"`
+		Event    string       `json:"event"`
 	}
 	data, err := json.Marshal(args)
 	if err != nil {
@@ -110,6 +111,16 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	case "delete_job":
 		err := t.Service.Delete(req.ID)
 		return map[string]any{"deleted": err == nil}, err
+	case "test_job":
+		// strictモードでは自由な形のオブジェクトを受け取れないので、eventはJSONの文字列で受け取る。
+		var event json.RawMessage
+		if strings.TrimSpace(req.Event) != "" {
+			event = json.RawMessage(req.Event)
+		}
+		if err := t.Service.Test(ctx, req.ID, event); err != nil {
+			return nil, err
+		}
+		return map[string]any{"tested": true}, nil
 	default:
 		return nil, fmt.Errorf("未対応の予約操作")
 	}
@@ -149,6 +160,13 @@ func (t *Tool) Definition() map[string]any {
 		description = "ユーザーが削除を依頼した予約ジョブを削除します。"
 		props = map[string]any{"id": map[string]any{"type": "string"}}
 		required = []string{"id"}
+	case "test_job":
+		description = "保存済みの予約ジョブを今すぐ1回実行して、動くかを確かめます。ユーザーがテストや試しの実行を依頼したときだけ使い、登録や更新のついでに自分の判断で使わないでください。家電の操作やremindによる通知も実際に行われます。次回日時は変わらず、日時指定の予約も削除されません。スクリプトの例外とツールの失敗はエラーとして返ります。"
+		props = map[string]any{
+			"id":    map[string]any{"type": "string"},
+			"event": map[string]any{"type": "string", "description": "scheduleのtypeがeventの予約に渡す記録をJSONオブジェクトの文字列で指定する。例: {\"metadata\":{\"temperature\":29}}。sourceは予約から補われる。時刻で動く予約では空文字列にする。"},
+		}
+		required = []string{"id", "event"}
 	}
 	return map[string]any{"type": "function", "name": t.Name(), "description": description, "strict": true, "parameters": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}}
 }
