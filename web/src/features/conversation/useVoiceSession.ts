@@ -39,12 +39,12 @@ export function useVoiceSession(volume: number, onRawMessage: (message: unknown)
     sessionRef.current?.setVolume(volume)
   }, [volume])
 
-  // 終了通知から3秒後に表示だけを消す。次の発話・読み上げが始まれば取り消す。
+  // 終了通知から3秒後に表示だけを消す。音声検出中や返答待ちは取り消す。
   useEffect(() => {
-    if (!state.speech || state.speaking || state.waitingForResponse || state.bubbleDismissed) return
+    if (!state.speech || state.speaking || state.mic === 'detecting' || state.waitingForResponse || state.bubbleDismissed) return
     const timer = window.setTimeout(() => dispatch({ type: 'bubble_timeout' }), 3000)
     return () => window.clearTimeout(timer)
-  }, [state.speech, state.speaking, state.waitingForResponse, state.bubbleDismissed])
+  }, [state.speech, state.speaking, state.mic, state.waitingForResponse, state.bubbleDismissed])
 
   const connect = useCallback(() => sessionRef.current?.connect(), [])
   const disconnect = useCallback(() => sessionRef.current?.disconnect(), [])
