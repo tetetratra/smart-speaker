@@ -3,6 +3,43 @@ import type { Job, Schedule } from './api.ts'
 const weekdays = ['日', '月', '火', '水', '木', '金', '土']
 const pad = (value: number) => String(value).padStart(2, '0')
 
+// cronのリスト・範囲・間隔指定は、含まれる最も早い時刻で並べる。
+function firstCronValue(field: string, max: number): number {
+  for (let value = 0; value <= max; value++) {
+    if (field.split(',').some(part => {
+      const match = /^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/.exec(part)
+      if (!match) return false
+      const step = Number(match[2] ?? 1)
+      const range = match[1] === '*' ? [0, max] : match[1].split('-').map(Number)
+      const start = range[0]
+      const end = range[1] ?? (match[2] ? max : start)
+      return step > 0 && value >= start && value <= end && (value - start) % step === 0
+    })) return value
+  }
+  return Infinity
+}
+
+export function compareJobs(a: Job, b: Job): number {
+  const rank = (job: Job) => job.schedule.cron ? 0 : job.schedule.source ? 2 : 1
+  const group = rank(a) - rank(b)
+  if (group) return group
+  if (a.schedule.cron && b.schedule.cron) {
+    const firstTime = (cron: string) => {
+      const [minute = '', hour = ''] = cron.trim().split(/\s+/)
+      return firstCronValue(hour, 23) * 60 + firstCronValue(minute, 59)
+    }
+    const difference = firstTime(a.schedule.cron) - firstTime(b.schedule.cron)
+    if (difference && !Number.isNaN(difference)) return difference
+  } else if (rank(a) === 1) {
+    const difference = Date.parse(a.schedule.at ?? a.next_run_at ?? '') - Date.parse(b.schedule.at ?? b.next_run_at ?? '')
+    if (difference && !Number.isNaN(difference)) return difference
+  }
+  const condition = (job: Job) => job.schedule.cron ?? job.schedule.source ?? ''
+  return condition(a).localeCompare(condition(b), 'ja', { numeric: true }) ||
+    (a.schedule.timezone ?? 'Asia/Tokyo').localeCompare(b.schedule.timezone ?? 'Asia/Tokyo') ||
+    a.name.localeCompare(b.name, 'ja') || a.id.localeCompare(b.id)
+}
+
 // formatDateTime は日時を「11/23(日) 8:05」の形にする。読めなければそのまま返す。
 export function formatDateTime(value: string): string {
   const date = new Date(value)

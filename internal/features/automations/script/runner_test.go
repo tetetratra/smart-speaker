@@ -218,3 +218,34 @@ func TestEventIsAvailableToScript(t *testing.T) {
 		t.Fatal(texts)
 	}
 }
+
+func TestManualTestReportsToolFailuresAndStillDeliversHistory(t *testing.T) {
+	var history []types.ConversationInput
+	runner := New(func(_ context.Context, req types.ToolRequest) types.ToolResultRecord {
+		if req.Name == "missing" {
+			return types.ToolResultRecord{Output: json.RawMessage(`{"error":"未登録のツール"}`)}
+		}
+		return types.ToolResultRecord{Output: json.RawMessage(`{"value":1}`)}
+	}, func(_ context.Context, input types.ConversationInput) error {
+		history = append(history, input)
+		return nil
+	})
+	source := `toolcall(event.metadata.tool, {});`
+	if err := runner.TestWithEvent(context.Background(), "j", "テスト", source, json.RawMessage(`{"metadata":{"tool":"valid"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	err := runner.TestWithEvent(context.Background(), "j", "テスト", source, json.RawMessage(`{"metadata":{"tool":"missing"}}`))
+	if err == nil || !strings.Contains(err.Error(), "missing: 未登録のツール") {
+		t.Fatal("ツールの失敗をテスト成功にしました", err)
+	}
+	if len(history) != 2 || history[1].Record.Error != "未登録のツール" {
+		t.Fatal("実行履歴がありません", history)
+	}
+	// 通常の実行では、ツールのerrorをJS自身で処理できる従来の挙動を維持する。
+	if err := runner.RunWithEvent(context.Background(), "j", "通常", source, json.RawMessage(`{"metadata":{"tool":"missing"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.TestWithEvent(context.Background(), "j", "テスト", `throw new Error("スクリプト失敗")`, nil); err == nil {
+		t.Fatal("JSの失敗を見逃しました")
+	}
+}

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { describeCron, describeSchedule, formatDateTime, scheduleKind } from './schedule.ts'
+import { compareJobs, describeCron, describeSchedule, formatDateTime, scheduleKind } from './schedule.ts'
 import type { Job } from './api.ts'
 
 test('よく使う形の cron を読みやすくする', () => {
@@ -30,4 +30,27 @@ test('予約の種類と説明を決める', () => {
   assert.equal(scheduleKind({ source: '' }), 'source')
   assert.equal(scheduleKind({ at: '' }), 'at')
   assert.equal(scheduleKind({}), 'at')
+})
+
+test('発火条件で分類し、繰り返しは次回日付や曜日を問わず時刻順にする', () => {
+  const job = (id: string, schedule: Job['schedule'], next_run_at?: string): Job => ({ id, name: id, script: '', schedule, next_run_at, last_status: '' })
+  const jobs = [
+    job('場所', { source: 'user_location' }),
+    job('19時', { cron: '0 19 * * 1-5' }),
+    job('一度後', { at: '2026-12-02T08:00:00+09:00' }),
+    job('10時半', { cron: '30 10 * * *' }),
+    job('一度先', { at: '2026-12-01T08:00:00+09:00' }),
+    job('0時', { cron: '0 0 * * *' }, '2026-12-02T00:00:00+09:00'),
+    job('8時', { cron: '0 8 * * 1' }, '2026-12-07T08:00:00+09:00'),
+    job('温度', { source: 'switchbot_temperature' }),
+    job('10時', { cron: '0 10 * * *' }),
+  ]
+  assert.deepEqual([...jobs].sort(compareJobs).map(j => j.id), ['0時', '8時', '10時', '10時半', '19時', '一度先', '一度後', '温度', '場所'])
+  assert.equal(jobs[0].id, '場所')
+})
+
+test('複数時刻・範囲・間隔指定のcronは最初の時刻で比較し、同時刻は発火条件で揃える', () => {
+  const job = (cron: string): Job => ({ id: cron, name: cron, script: '', schedule: { cron }, last_status: '' })
+  const jobs = ['30 9,8 * * *', '*/15 9-17 * * *', '0 10 * * *', '0 9 * * 1-5', '0 9 * * *'].map(job)
+  assert.deepEqual(jobs.sort(compareJobs).map(j => j.id), ['30 9,8 * * *', '*/15 9-17 * * *', '0 9 * * *', '0 9 * * 1-5', '0 10 * * *'])
 })
