@@ -1,6 +1,6 @@
 // Package automation は、予約ジョブをグラフに載せるコンポーネント。
 // 時刻で動く予約に加えて、記録係（conversationrecorder）から届いた購読可能な記録で動く予約を動かす。
-// 予約ジョブの実行結果（remind・ツールの呼び出しと結果・スクリプトの失敗）は、gateway を通さず記録係（conversationrecorder）へ直接送る。
+// 予約ジョブの実行結果（開始・remind・ツールの呼び出しと結果・スクリプトの失敗）は、gateway を通さず記録係（conversationrecorder）へ直接送る。
 package automation
 
 import (
