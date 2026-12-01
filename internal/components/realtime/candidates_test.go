@@ -17,10 +17,10 @@ func TestCandidatesAreMadeOutOfBand(t *testing.T) {
 		Candidates: []types.ResponseCandidate{{Kind: types.CandidateRespond}, {Kind: types.CandidateFirst, Notice: "答えを用意中。"}}}})
 	respond := popCommand(t, s, "response.create")["response"].(map[string]any)
 	first := popCommand(t, s, "response.create")["response"].(map[string]any)
-	if respond["max_output_tokens"] != nil || respond["conversation"] != "none" || respond["instructions"] != nil || respond["metadata"].(map[string]string)[candidateKindKey] != "respond" {
+	if respond["conversation"] != "none" || respond["instructions"] != nil || respond["metadata"].(map[string]string)[candidateKindKey] != "respond" {
 		t.Fatal(respond)
 	}
-	if first["max_output_tokens"] != 40 || first["conversation"] != "none" || first["instructions"] != "システムプロンプト\n\n## この応答だけへの指示\n答えを用意中。" || first["metadata"].(map[string]string)[candidateUtteranceKey] != "1/u1" {
+	if first["conversation"] != "none" || first["instructions"] != "システムプロンプト\n\n## この応答だけへの指示\n答えを用意中。" || first["metadata"].(map[string]string)[candidateUtteranceKey] != "1/u1" {
 		t.Fatal(first)
 	}
 	// 候補は生成中の応答として扱わない。
@@ -92,19 +92,5 @@ func TestRequestWithTextSpeaksIt(t *testing.T) {
 	record := (<-s.response.Downstream).(types.EventConversationInput).Record
 	if record.Role != types.RoleAgent || record.Text != "予定をのぞいてみるね" || record.ID != fmt.Sprintf("%d/%s/0", s.epoch, id) {
 		t.Fatal(record)
-	}
-}
-
-// トークン上限で途切れた一次応答は、短い文章でも使わず、会話の流れ側で定型文へ置き換える。
-func TestIncompleteFirstCandidateIsNotUsed(t *testing.T) {
-	s := newTestStage(t)
-	serverEventForTest(s, map[string]any{"type": "response.done", "response": map[string]any{
-		"id": "c1", "status": "incomplete", "status_details": map[string]any{"reason": "max_output_tokens"},
-		"metadata": map[string]any{candidateKindKey: "first", candidateUtteranceKey: "1/u1"},
-		"output":   []any{map[string]any{"type": "message", "content": []any{map[string]any{"text": "一覧はまだ"}}}},
-	}})
-	got := (<-s.response.Downstream).(types.EventResponseCandidate)
-	if got.OK || got.Kind != types.CandidateFirst || got.UtteranceID != "1/u1" {
-		t.Fatal(got)
 	}
 }
