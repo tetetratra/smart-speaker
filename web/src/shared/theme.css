@@ -38,37 +38,36 @@ body {
   color: var(--live-text);
   font-family: "IBM Plex Sans", system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --ui-accent: #2563eb;
-    --ui-accent-text: #ffffff;
-    --ui-accent-soft: #1e3558;
-    --ui-accent-soft-text: #bfdbfe;
-    --ui-tool-done-bg: #131a26;
-    --ui-tool-done-line: #22324a;
-    --ui-tool-done-text: #b4cdf0;
-    --ui-danger-bg: #381c26;
-    --ui-danger-line: #864354;
-    --ui-danger-text: #fecdd3;
-    --live-bg: #050608;
-    --live-panel: #101217;
-    --live-panel-soft: #171a21;
-    --live-panel-raised: #1b1f28;
-    --live-text: #f4f7fb;
-    --live-muted: #aab2c0;
-    --live-line: #2a2f3a;
-    --live-line-strong: #3a4250;
-    --live-shadow: rgba(0,0,0,0.38);
-    --live-inset-line: #202632;
-    --live-toggle-bg: #303643;
-    --live-toggle-on: #4f8cff;
-    --live-toggle-knob: #f4f7fb;
-    --live-character-inactive: #303030;
-    --live-character-dim: #14283a;
-    --live-character-off: #08090b;
-    --live-character-awake: #263441;
-  }
+/* ダークはサーバーの設定（/ws/theme）で html に data-theme="dark" が付いたときだけ。OS の設定には連動しない。 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ui-accent: #2563eb;
+  --ui-accent-text: #ffffff;
+  --ui-accent-soft: #1e3558;
+  --ui-accent-soft-text: #bfdbfe;
+  --ui-tool-done-bg: #131a26;
+  --ui-tool-done-line: #22324a;
+  --ui-tool-done-text: #b4cdf0;
+  --ui-danger-bg: #381c26;
+  --ui-danger-line: #864354;
+  --ui-danger-text: #fecdd3;
+  --live-bg: #050608;
+  --live-panel: #101217;
+  --live-panel-soft: #171a21;
+  --live-panel-raised: #1b1f28;
+  --live-text: #f4f7fb;
+  --live-muted: #aab2c0;
+  --live-line: #2a2f3a;
+  --live-line-strong: #3a4250;
+  --live-shadow: rgba(0,0,0,0.38);
+  --live-inset-line: #202632;
+  --live-toggle-bg: #303643;
+  --live-toggle-on: #4f8cff;
+  --live-toggle-knob: #f4f7fb;
+  --live-character-inactive: #303030;
+  --live-character-dim: #14283a;
+  --live-character-off: #08090b;
+  --live-character-awake: #263441;
 }
 textarea, input, select {
   background: var(--live-panel);

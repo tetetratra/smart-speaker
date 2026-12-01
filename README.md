@@ -234,6 +234,7 @@ flowchart LR
         switchBotTool["【SwitchBot】<br/>switchbot_execute_scene"]
         memoryTool["list_memories<br/>add_memory<br/>update_memory<br/>delete_memory<br/>長期メモリ"]
         wakeModeTool["get_wake_mode<br/>set_wake_mode<br/>まどろみモード"]
+        themeTool["set_theme<br/>画面の色"]
         displayTool["list_display<br/>select_display<br/>会話する端末"]
         volumeTool["【再生音量】<br/>set_playback_volume"]
         automationTool["register_job<br/>list_jobs<br/>update_job<br/>delete_job<br/>test_job<br/>予約"]
@@ -252,6 +253,7 @@ flowchart LR
     memoryStore[("memory<br/>長期メモリ")]
     wakeModeStore[("wakemode<br/>まどろみモード")]
     displayStore[("display<br/>接続中の端末・会話する端末（メモリのみ）")]
+    themeStore[("theme<br/>画面の色（ライト・ダーク）")]
     volumeStore[("【再生音量】<br/>playbackvolume<br/>全端末の再生音量（メモリのみ）")]
     automationStore[("automations<br/>予約ジョブ")]
     locationStore[("【現在地】<br/>userlocation<br/>ユーザーの居場所")]
@@ -272,6 +274,8 @@ flowchart LR
     memoryTool <-.->|"一覧・追加・更新・削除"| memoryStore
     wakeModeTool <-.->|"参照・切替"| wakeModeStore
     displayTool <-.->|"参照・切替"| displayStore
+    themeTool <-.->|"切替"| themeStore
+    themeStore <==>|"WebSocket<br/>/ws/theme<br/>接続時・変更時の配信、画面からの変更"| browser
     volumeTool <-.->|"切替"| volumeStore
     volumeStore <==>|"WebSocket<br/>/ws/playback-volume<br/>接続時・変更時の配信、画面からの変更"| browser
     automationTool <-.->|"登録・一覧・更新・削除"| automationStore
@@ -294,6 +298,7 @@ flowchart LR
     subgraph app["App 画面をまたぐ状態"]
         voice["useVoiceSession<br/>音声接続"]
         wake["useWakeMode<br/>まどろみ設定"]
+        theme["useTheme<br/>画面の色（html の data-theme）"]
         volume["usePlaybackVolume<br/>再生音量"]
         state[("sessionReducer<br/>会話の状態")]
     end
@@ -309,7 +314,7 @@ flowchart LR
             bubble["SpeechBubble<br/>吹き出し"]
         end
         subgraph settings["SettingsScreen 設定画面"]
-            parts["状態表示・会話する端末・まどろみ<br/>読み上げ音声・再生音量・MCP サーバー<br/>リモコン・メモリ・予約へのボタン"]
+            parts["状態表示・会話する端末・まどろみ・テーマ<br/>読み上げ音声・再生音量・MCP サーバー<br/>リモコン・メモリ・予約へのボタン"]
         end
         pages["ほかの画面<br/>メモリ・予約・リモコン"]
     end
@@ -318,6 +323,7 @@ flowchart LR
         chat{{"wschat<br/>/ws/chat"}}
         rtc{{"rtcpeer・rtcout<br/>音声の送受信"}}
         wsWake{{"/ws/wake-mode<br/>まどろみ設定"}}
+        wsTheme{{"/ws/theme<br/>画面の色"}}
         wsVolume{{"/ws/playback-volume<br/>再生音量"}}
         httpAPI{{"HTTP API<br/>/api/*"}}
         oauthMCP{{"/oauth/mcp/*<br/>MCP サーバーの認可"}}
@@ -332,6 +338,7 @@ flowchart LR
     voice <-.->|"出来事を反映"| state
     state -.->|"SessionState<br/>表示する状態の参照"| live & settings
     wake -->|"WakeModeState<br/>まどろみの状態"| live & settings
+    theme -->|"ThemeState<br/>ライト・ダークの切替"| settings
     volume -->|"PlaybackVolumeLevel<br/>再生音量の段階"| settings
     volume -->|"playbackVolumeGains<br/>再生音量の倍率"| voice
 
@@ -339,6 +346,7 @@ flowchart LR
     peer <==>|"マイク音声・応答音声"| rtc
     wake <==>|"wake_mode・set_wake_mode<br/>まどろみ設定の配信・切替"| wsWake
     wake ==>|"requestJSON<br/>/api/wake-mode・/api/wake-mode/wake<br/>半覚醒にする"| httpAPI
+    theme <==>|"theme・set_theme<br/>画面の色の配信・切替"| wsTheme
     volume <==>|"playback_volume・set_playback_volume<br/>再生音量の配信・変更"| wsVolume
     settings <==>|"requestJSON<br/>/api/tts・/api/mcp/servers"| httpAPI
     settings ==>|"location.href<br/>/oauth/mcp/start?server=…<br/>認可を始める（画面ごと移動し、終わると設定画面へ戻る）"| oauthMCP

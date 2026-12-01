@@ -31,6 +31,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
+	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
@@ -94,6 +95,10 @@ func main() {
 	// Runner はコンポーネントより先に作るので、コンポーネントだけ先に作って送り口を渡す。
 	services.AutomationStage = automation.New(services.Automations)
 	services.WakeMode, err = wakemode.NewStore(cfg.WakeModeStorePath, wakemode.DefaultSettings())
+	if err != nil {
+		log.Fatal(err)
+	}
+	services.Theme, err = theme.NewStore(cfg.ThemeStorePath)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -267,6 +272,7 @@ func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *reg
 	plugins := services.Plugins
 	return registry.New(registry.Config{AppContext: services.AppContext,
 		WakeMode:    services.WakeMode,
+		Theme:       services.Theme,
 		Displays:    services.Displays,
 		Automations: services.Automations,
 		Memory:      memoryStore,

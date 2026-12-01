@@ -19,7 +19,7 @@
   font-weight: 700;
   color: var(--live-muted);
 }
-.settings-wake-mode {
+.settings-toggle {
   justify-self: start;
 }
 .live-status-grid {

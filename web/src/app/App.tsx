@@ -1,6 +1,7 @@
 import React, { useCallback } from 'react'
 import { useVoiceSession } from '../features/conversation/useVoiceSession'
 import { useWakeMode } from '../features/wakemode/useWakeMode'
+import { useTheme } from '../features/theme/useTheme'
 import { MemoryScreen } from '../features/memory/MemoryScreen'
 import { AutomationScreen } from '../features/automations/AutomationScreen'
 import { playbackVolumeGains, usePlaybackVolume } from '../plugins/playbackvolume/usePlaybackVolume'
@@ -9,12 +10,13 @@ import { screenFromMessage, useScreen } from './routes'
 import { LiveScreen } from './LiveScreen'
 import { SettingsScreen } from './SettingsScreen'
 
-// App は画面をまたいで生きる状態（音声接続・まどろみ・再生音量）を持ち、機能どうしをつなぐ。
+// App は画面をまたいで生きる状態（音声接続・まどろみ・テーマ・再生音量）を持ち、機能どうしをつなぐ。
 // 再生音量を音声接続の音量へ、受信メッセージを画面の切り替えへつなぐ。
 export function App() {
   const [screen, navigate] = useScreen()
   const [playbackVolumeLevel, setPlaybackVolumeLevel] = usePlaybackVolume()
   const wakeMode = useWakeMode()
+  const theme = useTheme()
   const onMessage = useCallback((message: unknown) => {
     const next = screenFromMessage(message)
     if (next) navigate(next)
@@ -40,6 +42,7 @@ export function App() {
           mic={voice.state.mic}
           recognition={voice.state.recognition}
           wakeMode={wakeMode}
+          theme={theme}
           displays={voice.state.displays}
           onSelectDisplay={voice.selectDisplay}
           onRenameDisplay={voice.setDisplayName}
