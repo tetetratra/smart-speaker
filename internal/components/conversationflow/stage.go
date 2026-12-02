@@ -42,9 +42,8 @@ type turn struct {
 	waiting types.CandidateKind
 	// firstSpoken は、頭脳AIに任せたとき、一次応答をもう話させたか。頭脳AIの答えは、一次応答のあとに話させる。
 	firstSpoken bool
-	// answer は、一次応答より先に届いた頭脳AIの答え。answered は、答えが届いたか（何も話さない答えを含む）。
-	answer   *types.ResponseRequest
-	answered bool
+	// answer は、一次応答より先に届いた頭脳AIの答え。
+	answer *types.ResponseRequest
 }
 
 // candidates は、発話1回に対して先に作らせた候補。できあがった文章と、作れなかったかを持つ。
@@ -241,10 +240,8 @@ func (s *stage) proceed(ctx context.Context, t *turn) {
 	t.waiting = ""
 	t.firstSpoken = true
 	// 頭脳AIの答えが一次応答より先に届いていたら、ここで続けて話させる。
-	if t.answered {
-		if t.answer != nil {
-			s.emit(ctx, types.EventResponseRequest{ResponseRequest: *t.answer})
-		}
+	if t.answer != nil {
+		s.emit(ctx, types.EventResponseRequest{ResponseRequest: *t.answer})
 		s.endTurn(ctx)
 	}
 }
@@ -252,7 +249,6 @@ func (s *stage) proceed(ctx context.Context, t *turn) {
 // brainSaid は頭脳AIの話す内容を伝えさせる。今のターンで任せた依頼の最初の答えならターンの中、それ以外はターンの外の発話として扱う。
 func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) {
 	requestID, _ := record.Metadata[types.BrainRequestMetadataKey].(string)
-	silent, _ := record.Metadata[types.BrainSilentMetadataKey].(bool)
 	t := s.turn
 	if t != nil && t.brainRequest != "" && t.brainRequest == requestID {
 		// ユーザーが話し足していたら、古い答えは伝えない。
@@ -260,23 +256,18 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 			s.endTurn(ctx)
 			return
 		}
-		var answer *types.ResponseRequest
-		if !silent {
-			answer = &types.ResponseRequest{GenerationID: t.generation, Notice: brainNotice(record.Text)}
-		}
+		answer := types.ResponseRequest{GenerationID: t.generation, Notice: brainNotice(record.Text)}
 		// 一次応答の候補がまだできあがっていなければ、一次応答を話させるまで答えを持っておく。
 		if !t.firstSpoken {
-			t.answer, t.answered = answer, true
+			t.answer = &answer
 			return
 		}
-		if answer != nil {
-			s.emit(ctx, types.EventResponseRequest{ResponseRequest: *answer})
-		}
+		s.emit(ctx, types.EventResponseRequest{ResponseRequest: answer})
 		s.endTurn(ctx)
 		return
 	}
 	// ユーザーの発話から任せた依頼（世代つき）の答えなのに、今のターンのものでなければ、ユーザーが話し足してターンが置き換わったあとに届いた古い答え。伝えない。
-	if silent || record.GenerationID != 0 {
+	if record.GenerationID != 0 {
 		return
 	}
 	// ターンの外の発話（後から届いた結果への対応など）は、ユーザーが話しても捨てない。ターンの途中や判定待ちの間なら、終わるまでためておく。

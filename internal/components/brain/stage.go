@@ -136,8 +136,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 	for step := 0; step < maxSteps; step++ {
 		if s.stale(req) {
 			log.Printf("brain: 依頼 %s は世代が進んだため打ち切りました", req.RequestID)
-			// 何も話さないことを返し、会話の流れがターンを終えられるようにする（ためていた応答依頼もそこで流れる）。
-			s.say(ctx, req, "", true)
+			// 打ち切ったことを返し、会話の流れがターンを終えられるようにする（ためていた応答依頼もそこで流れる）。
+			// 世代は realtime-response がターンの外で話すときにも進むので、ターンがそのまま残っていることがある。
+			// 古い世代の記録なので、会話の流れはこれを伝えない。
+			s.say(ctx, req, abortedText)
 			return
 		}
 		out, err := s.call(ctx, input, previous)
@@ -146,7 +148,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				return
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
-			s.say(ctx, req, failedText, false)
+			s.say(ctx, req, failedText)
 			return
 		}
 		previous, input = out.id, nil
@@ -154,10 +156,11 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			log.Printf("brain: 依頼 %s 完了 回数=%d 所要=%s", req.RequestID, step+1, time.Since(started).Round(time.Millisecond))
 			text := strings.TrimSpace(out.text)
 			if text == "" {
-				// 何も話さないと判断した理由を後から追えるよう、最後の出力の中身を残す（推論の暗号文は除く）。
+				// プロンプトでは必ず書くよう頼んでいるが、書かなかった理由を後から追えるよう、最後の出力の中身を残す（推論の暗号文は除く）。
 				log.Printf("brain: 依頼 %s 最後の出力 %s", req.RequestID, outputSummary(out.items))
+				text = nothingToSayText
 			}
-			s.say(ctx, req, text, text == "")
+			s.say(ctx, req, text)
 			return
 		}
 		for _, c := range out.calls {
@@ -173,25 +176,25 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		}
 	}
 	log.Printf("brain: 依頼 %s はツール呼び出しが上限の %d 回に達しました", req.RequestID, maxSteps)
-	s.say(ctx, req, failedText, false)
+	s.say(ctx, req, failedText)
 }
 
 // failedText は、頭脳AIが答えを用意できなかったときの話す内容。
 const failedText = "エラーのため答えを用意できませんでした。そのことを短く伝えてください。"
 
-// silentText は、頭脳AIが何も話さないと判断したときの記録の本文。
-const silentText = "[頭脳AIは何も話さないと判断しました]"
+// nothingToSayText は、頭脳AIが何も書かなかったときの話す内容。
+// ユーザーの発話から任されたときは、頭脳AIが考えている間に一次応答（「確認するね」など）をもう話している。
+// そこで黙ると会話が一次応答で途切れて不自然なので、黙らせずに短く締めさせる。
+const nothingToSayText = "伝える内容はない。直前の発話に続けて、話が済んだと分かる短い相槌で締める。"
 
-// say は話す内容を記録として返す。silent なら何も話さないことを記録し、会話の流れには応答させない印を付ける。
+// abortedText は、ユーザーが話し足して世代が進み、考えるのを打ち切ったときの記録の本文。
+const abortedText = "[ユーザーが話し足したため、頭脳AIは考えるのをやめました]"
+
+// say は話す内容を記録として返す。
 // 話す内容は realtime-response が話し言葉にして伝え、その発話が画面に出るので、この記録は画面に出さない。
-func (s *stage) say(ctx context.Context, req types.BrainRequest, text string, silent bool) {
+func (s *stage) say(ctx context.Context, req types.BrainRequest, text string) {
 	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
-	if silent {
-		text = silentText
-		metadata[types.BrainSilentMetadataKey] = true
-	} else {
-		text = speakable(text)
-	}
+	text = speakable(text)
 	log.Printf("brain: 依頼 %s 応答 %q", req.RequestID, text)
 	s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano()), Role: types.RoleBackground, Text: text,
 		GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, true)
@@ -265,7 +268,7 @@ func splitMemory(parts []string, memory string) []cachePart {
 
 const requestInstructions = `## 依頼
 上の会話の最後の記録（ユーザーの発話、または後から届いた結果や知らせ）に対応してください。
-話すか黙るかは、「話すか黙るかの決め方」に従って決めてください。
+何を書くかは「何を話すかの決め方」に従って決め、何も書かずに終えないでください。
 最後の発話が相槌（「うん」など）で、その前のユーザーの依頼にまだ答えを伝えていない（あなたの答えの途中で遮られた場合を含む）ときは、その依頼に答えてください。
 過去の会話の記録にある操作は、新しい依頼として再実行しないでください。`
 

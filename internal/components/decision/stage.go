@@ -135,7 +135,7 @@ func (s *stage) quiet(now time.Time) string {
 }
 
 // decide は判定する。API が失敗したときや答えを拒否したときは、頭脳AIに任せる。
-// 頭脳AIなら自分宛てでない発話にも「何も話さない」と答えられるので、無言のまま止まるより安全なため。
+// 頭脳AIなら自分宛てでない発話にも短い相槌で締められるので、無言のまま止まるより安全なため。
 // quiet は、時間が空いたあとの発話なら、そのことを伝える1行（空いていなければ空文字）。
 // paused は、この発話の話し始めで、アシスタントの発話を途中で一時停止したか。
 func (s *stage) decide(ctx context.Context, quiet string, paused bool) types.DecisionChoice {
@@ -166,7 +166,7 @@ func (s *stage) decide(ctx context.Context, quiet string, paused bool) types.Dec
 	case answer.confidence < lowConfidence && quiet != "" && choice != types.DecisionIgnore:
 		log.Printf("decision: 判定 %s は confidence が低く、時間が空いたあとの発話なので応答しません", choice)
 		choice = types.DecisionIgnore
-	// 判定に迷っているときは頭脳AIに任せる。頭脳AIなら、そのまま返す・待つ・何も話さない、も選べるため。
+	// 判定に迷っているときは頭脳AIに任せる。頭脳AIなら、聞き流してよい発話にも短い相槌で締められるため。
 	case answer.confidence < lowConfidence && quiet == "" && choice != types.DecisionDelegate:
 		log.Printf("decision: 判定 %s は confidence が低いため頭脳AIに任せます", choice)
 		choice = types.DecisionDelegate

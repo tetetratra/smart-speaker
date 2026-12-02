@@ -24,11 +24,8 @@ func (s *stage) userSaid(text string) types.EventDecisionRequest {
 	return (<-s.node.Downstream).(types.EventDecisionRequest)
 }
 
-func (s *stage) brainAnswered(requestID, text string, silent bool) {
+func (s *stage) brainAnswered(requestID, text string) {
 	metadata := map[string]any{types.BrainRequestMetadataKey: requestID}
-	if silent {
-		metadata[types.BrainSilentMetadataKey] = true
-	}
 	s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{
 		Record: types.ConversationRecord{Role: types.RoleBackground, Source: types.BrainSource, Text: text, Metadata: metadata}, ModelAlreadyKnows: true, UserAlreadyKnows: true}})
 }
@@ -83,7 +80,7 @@ func TestDelegateDecisionAsksBrainAndSendsFirstResponseThenAnswer(t *testing.T) 
 	if first.Text != firstResponseFallback || first.Notice != "" || first.GenerationID != gen {
 		t.Fatal(first)
 	}
-	s.brainAnswered(brain.RequestID, "明後日がよい", false)
+	s.brainAnswered(brain.RequestID, "明後日がよい")
 	answer := s.next(t).(types.EventResponseRequest)
 	if !strings.Contains(answer.Notice, "明後日がよい") || answer.GenerationID != gen || answer.NewGeneration {
 		t.Fatal(answer)
@@ -105,12 +102,12 @@ func TestStaleDecisionAndAnswerAreDropped(t *testing.T) {
 	brain := s.next(t).(types.EventBrainRequest)
 	s.next(t)
 	s.cfg.Generation.Next()
-	s.brainAnswered(brain.RequestID, "消したよ", false)
+	s.brainAnswered(brain.RequestID, "消したよ")
 	s.none(t)
 }
 
-// もう少し聞く・応答しない、と頭脳AIが何も話さないと判断したときは、何も頼まずにターンを終える。
-func TestWaitIgnoreAndSilentAnswerEndTurnWithoutResponse(t *testing.T) {
+// もう少し聞く・応答しないと判定したときは、何も頼まずにターンを終える。
+func TestWaitAndIgnoreEndTurnWithoutResponse(t *testing.T) {
 	for _, choice := range []types.DecisionChoice{types.DecisionWait, types.DecisionIgnore} {
 		s := testStage()
 		before := s.cfg.Generation.Current()
@@ -120,16 +117,6 @@ func TestWaitIgnoreAndSilentAnswerEndTurnWithoutResponse(t *testing.T) {
 		if s.turn != nil || s.judging != nil || s.cfg.Generation.Current() != before {
 			t.Fatal(choice)
 		}
-	}
-	s := testStage()
-	req := s.userSaid("テレビの声")
-	s.judge(t, req, types.DecisionDelegate)
-	brain := s.next(t).(types.EventBrainRequest)
-	s.next(t)
-	s.brainAnswered(brain.RequestID, "[何も話さない]", true)
-	s.none(t)
-	if s.turn != nil {
-		t.Fatal("ターンが終わっていません")
 	}
 }
 
@@ -147,7 +134,7 @@ func TestBackchannelKeepsTurn(t *testing.T) {
 		if !resumed(s.cfg.Pause) {
 			t.Fatal("相槌のあとに読み上げを再開していません", choice)
 		}
-		s.brainAnswered(brain.RequestID, "晴れ", false)
+		s.brainAnswered(brain.RequestID, "晴れ")
 		answer := s.next(t).(types.EventResponseRequest)
 		if !strings.Contains(answer.Notice, "晴れ") || answer.GenerationID != gen {
 			t.Fatal(choice, answer)
@@ -175,7 +162,7 @@ func TestOutOfTurnAnswerIsHeldDuringTurn(t *testing.T) {
 		t.Fatal(background)
 	}
 	s.userSaid("おはよう")
-	s.brainAnswered(background.RequestID, "テストが直ったよ", false)
+	s.brainAnswered(background.RequestID, "テストが直ったよ")
 	s.none(t)
 	// ユーザーが話しても、ターンの外の話す内容は捨てない。
 	req := s.userSaid("ありがとう")
@@ -195,7 +182,7 @@ func TestOutOfTurnAnswerIsReleasedAfterIgnore(t *testing.T) {
 	s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleBackground, Source: "claude_code", Text: "終わった"}, ModelShouldRespond: true}})
 	background := s.next(t).(types.EventBrainRequest)
 	req := s.userSaid("テレビの声")
-	s.brainAnswered(background.RequestID, "テストが直ったよ", false)
+	s.brainAnswered(background.RequestID, "テストが直ったよ")
 	s.none(t)
 	s.judge(t, req, types.DecisionIgnore)
 	if held := s.next(t).(types.EventResponseRequest); !held.NewGeneration {

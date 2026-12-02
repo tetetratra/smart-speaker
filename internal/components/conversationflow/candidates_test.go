@@ -87,7 +87,7 @@ func TestDelegateSpeaksFirstCandidateThenAnswer(t *testing.T) {
 	s.judge(t, req, types.DecisionDelegate)
 	brain := s.next(t).(types.EventBrainRequest)
 	s.none(t)
-	s.brainAnswered(brain.RequestID, "明日は会議が1件", false)
+	s.brainAnswered(brain.RequestID, "明日は会議が1件")
 	s.none(t)
 	s.candidate("1/u1", types.CandidateFirst, "予定をのぞいてみるね", true)
 	first := s.next(t).(types.EventResponseRequest)
@@ -177,7 +177,7 @@ func TestFirstCandidateLengthLimit(t *testing.T) {
 			if first.Text != tc.want || first.Notice != "" {
 				t.Fatal(first)
 			}
-			s.brainAnswered(brain.RequestID, "調べた結果", false)
+			s.brainAnswered(brain.RequestID, "調べた結果")
 			answer := s.next(t).(types.EventResponseRequest)
 			if !strings.Contains(answer.Notice, "調べた結果") {
 				t.Fatal(answer)
