@@ -169,23 +169,23 @@ func TestPromptPutsCacheBreakpointsAtPreviousAndCurrentHistoryEnd(t *testing.T) 
 	}
 }
 
-// 何も出力しなければ、話さないことを印付きで記録する。失敗したら、そのことを伝える内容を返す。
-func TestThinkReportsSilenceAndFailure(t *testing.T) {
+// 何も出力しなくても黙らず、短く締める内容を返す。失敗したら、そのことを伝える内容を返す。
+func TestThinkReportsNothingToSayAndFailure(t *testing.T) {
 	api := &fakeAPI{replies: []string{`{"output":[]}`, `broken`}}
 	s := testStage(t, api, &lightTool{})
-	s.think(context.Background(), types.BrainRequest{RequestID: "silent"})
-	silent := records(s)[0]
-	if silent.Record.Metadata[types.BrainSilentMetadataKey] != true || api.payloads[0]["model"] != "brain-model" {
-		t.Fatal(silent)
+	s.think(context.Background(), types.BrainRequest{RequestID: "empty"})
+	empty := records(s)[0]
+	if empty.Record.Text != nothingToSayText || api.payloads[0]["model"] != "brain-model" {
+		t.Fatal(empty)
 	}
 	s.think(context.Background(), types.BrainRequest{RequestID: "failed"})
 	failed := records(s)[0]
-	if failed.Record.Text != failedText || failed.Record.Metadata[types.BrainSilentMetadataKey] != nil {
+	if failed.Record.Text != failedText {
 		t.Fatal(failed)
 	}
 }
 
-// ユーザーが話し足して世代が進んだら、次の API 呼び出しをせずにやめ、何も話さないことを返す。呼んだツールの記録は残す。
+// ユーザーが話し足して世代が進んだら、次の API 呼び出しをせずにやめ、打ち切ったことを返す。呼んだツールの記録は残す。
 func TestThinkStopsWhenGenerationAdvances(t *testing.T) {
 	api := &fakeAPI{replies: []string{
 		`{"output":[{"type":"function_call","call_id":"call1","name":"switchbot_execute_scene","arguments":"{}"}]}`,
@@ -196,7 +196,7 @@ func TestThinkStopsWhenGenerationAdvances(t *testing.T) {
 	s.cfg.Executor = execution.New(map[string]tools.Handler{"switchbot_execute_scene": advancing{tool: tool, gen: s.cfg.Generation}})
 	s.think(context.Background(), types.BrainRequest{RequestID: "req1", GenerationID: gen})
 	got := records(s)
-	if len(api.payloads) != 1 || len(got) != 2 || got[0].Record.Role != types.RoleTool || got[1].Record.Metadata[types.BrainSilentMetadataKey] != true {
+	if len(api.payloads) != 1 || len(got) != 2 || got[0].Record.Role != types.RoleTool || got[1].Record.Text != abortedText {
 		t.Fatal(len(api.payloads), got)
 	}
 }

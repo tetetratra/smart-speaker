@@ -121,6 +121,3 @@ const BrainRequestMetadataKey = "brain_request"
 // SpeechPausedMetadataKey は、ユーザーの発話の記録に、話し始めでアシスタントの発話を途中で一時停止したことを入れる Metadata のキー。値は true。
 // 振り分けが、相槌で止めていた続きを捨てないようにするのに使う。
 const SpeechPausedMetadataKey = "speech_paused"
-
-// BrainSilentMetadataKey は、頭脳AIが何も話さないと判断したことを表す Metadata のキー。値は true。
-const BrainSilentMetadataKey = "brain_silent"
