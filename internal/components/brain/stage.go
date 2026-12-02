@@ -200,6 +200,8 @@ func (s *stage) say(ctx context.Context, req types.BrainRequest, text string, si
 // prompt は会話の履歴と長期メモリを1件の入力にする。先頭がそろうよう、変わりにくい長期メモリを先に、増えていく会話を後に置く。
 // キャッシュは明示の境目までしか書かれないので、前回の履歴の末尾と今回の履歴の末尾に境目を置く。
 // 既定の境目（指示とツールの後ろ）だけでは、毎回4万トークン以上ある履歴がキャッシュに当たらず、依頼ごとに読み直していた。
+// さらに長期メモリの末尾にも、12時間もつ境目を置く。30分空いたあとや、古い履歴のメモリ化・再起動で履歴の境目に当たらないときも、
+// 指示・ツール・長期メモリ（入力の大半）は読み出しで済み、書き込むのは会話の分だけになる。
 func (s *stage) prompt() json.RawMessage {
 	var memories []string
 	if s.cfg.Memory != nil {
@@ -212,8 +214,12 @@ func (s *stage) prompt() json.RawMessage {
 	// 現在の日時は毎回変わるので、指示ではなく入力の末尾に置く。指示に入れると、その後ろに続く会話の履歴がキャッシュに当たらなくなるため。
 	full := conversation.RestoreContext(s.cfg.History.Snapshot(), memories)
 	content := []any{}
-	for _, part := range s.contextParts(full) {
-		content = append(content, map[string]any{"type": "input_text", "text": part, "prompt_cache_breakpoint": map[string]any{"mode": "explicit"}})
+	for _, part := range splitMemory(s.contextParts(full), conversation.RestoreContext(nil, memories)) {
+		breakpoint := map[string]any{"mode": "explicit"}
+		if part.longLived {
+			breakpoint["ttl"] = "12h"
+		}
+		content = append(content, map[string]any{"type": "input_text", "text": part.text, "prompt_cache_breakpoint": breakpoint})
 	}
 	tail := "\n" + requestInstructions + "\n\n" + strings.TrimSpace(conversation.WithCurrentTime("", time.Now()))
 	content = append(content, map[string]any{"type": "input_text", "text": tail})
@@ -232,6 +238,29 @@ func (s *stage) contextParts(full string) []string {
 		return []string{previous, full[len(previous):]}
 	}
 	return []string{full}
+}
+
+// cachePart は、末尾にキャッシュの境目を置く入力の区切り。longLived なら12時間もつ境目にする。
+type cachePart struct {
+	text      string
+	longLived bool
+}
+
+// splitMemory は、先頭の区切りから長期メモリの部分を切り出し、12時間もつ境目の区切りにする。
+// 12時間の書き込みは30分の倍の料金なので、毎回のびる会話は含めず、長期メモリが変わるまで同じ内容になる部分だけにする。
+func splitMemory(parts []string, memory string) []cachePart {
+	var out []cachePart
+	if memory != "" && len(parts) > 0 && strings.HasPrefix(parts[0], memory) {
+		out = append(out, cachePart{text: memory, longLived: true})
+		if rest := parts[0][len(memory):]; rest != "" {
+			out = append(out, cachePart{text: rest})
+		}
+		parts = parts[1:]
+	}
+	for _, part := range parts {
+		out = append(out, cachePart{text: part})
+	}
+	return out
 }
 
 const requestInstructions = `## 依頼
@@ -317,7 +346,8 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 		Usage  struct {
 			InputTokens        int `json:"input_tokens"`
 			InputTokensDetails struct {
-				CachedTokens int `json:"cached_tokens"`
+				CachedTokens     int `json:"cached_tokens"`
+				CacheWriteTokens int `json:"cache_write_tokens"`
 			} `json:"input_tokens_details"`
 			OutputTokens int `json:"output_tokens"`
 		} `json:"usage"`
@@ -325,7 +355,8 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
 		return output{}, fmt.Errorf("応答の読み取り: %w", err)
 	}
-	log.Printf("brain: 使用量 入力=%d（キャッシュ=%d） 出力=%d", decoded.Usage.InputTokens, decoded.Usage.InputTokensDetails.CachedTokens, decoded.Usage.OutputTokens)
+	log.Printf("brain: 使用量 入力=%d（キャッシュ=%d、書き込み=%d） 出力=%d", decoded.Usage.InputTokens, decoded.Usage.InputTokensDetails.CachedTokens,
+		decoded.Usage.InputTokensDetails.CacheWriteTokens, decoded.Usage.OutputTokens)
 	out := output{id: decoded.ID}
 	var text strings.Builder
 	for _, raw := range decoded.Output {

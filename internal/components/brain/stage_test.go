@@ -139,32 +139,42 @@ func promptText(payload map[string]any) string {
 	return text.String()
 }
 
-// 履歴にキャッシュの境目を置く。前回の履歴で始まるときは、前回の末尾と今回の末尾の2か所に置き、毎回変わる依頼と日時には置かない。
-func TestPromptPutsCacheBreakpointsAtPreviousAndCurrentHistoryEnd(t *testing.T) {
+// 長期メモリの末尾に12時間もつ境目を、履歴に30分の境目を置く。前回の履歴で始まるときは、前回の末尾と今回の末尾の2か所に置き、毎回変わる依頼と日時には置かない。
+func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 	s := testStage(t, &fakeAPI{}, &lightTool{})
-	parts := func() []any {
+	parts := func() []map[string]any {
 		var m map[string]any
 		_ = json.Unmarshal(s.prompt(), &m)
-		return m["content"].([]any)
-	}
-	breakpoints := func(parts []any) int {
-		n := 0
-		for _, part := range parts {
-			if part.(map[string]any)["prompt_cache_breakpoint"] != nil {
-				n++
-			}
+		var out []map[string]any
+		for _, part := range m["content"].([]any) {
+			out = append(out, part.(map[string]any))
 		}
-		return n
+		return out
+	}
+	// ttls は、各区切りの境目の TTL を並べる。境目がなければ "-"、TTL の指定がなければ ""（リクエストの 30m に従う）。
+	ttls := func(parts []map[string]any) string {
+		var out []string
+		for _, part := range parts {
+			breakpoint, ok := part["prompt_cache_breakpoint"].(map[string]any)
+			if !ok {
+				out = append(out, "-")
+				continue
+			}
+			ttl, _ := breakpoint["ttl"].(string)
+			out = append(out, ttl)
+		}
+		return strings.Join(out, ",")
 	}
 	first := parts()
-	if len(first) != 2 || breakpoints(first) != 1 || !strings.Contains(first[1].(map[string]any)["text"].(string), "## 現在の日時") {
+	if ttls(first) != "12h,,-" || !strings.Contains(first[0]["text"].(string), "消灯") || strings.Contains(first[0]["text"].(string), "電気消して") ||
+		!strings.Contains(first[2]["text"].(string), "## 現在の日時") {
 		t.Fatal(first)
 	}
 	if err := s.cfg.History.Append(types.ConversationRecord{ID: "2", Role: types.RoleUser, Text: "ありがとう", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	second := parts()
-	if len(second) != 3 || breakpoints(second) != 2 || second[0].(map[string]any)["text"] != first[0].(map[string]any)["text"] || !strings.Contains(second[1].(map[string]any)["text"].(string), "ありがとう") {
+	if ttls(second) != "12h,,,-" || second[0]["text"] != first[0]["text"] || second[1]["text"] != first[1]["text"] || !strings.Contains(second[2]["text"].(string), "ありがとう") {
 		t.Fatal(second)
 	}
 }
