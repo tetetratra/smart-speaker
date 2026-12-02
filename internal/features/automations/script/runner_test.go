@@ -34,8 +34,13 @@ func TestToolResultsAndRemindKeepFIFO(t *testing.T) {
 	}
 	for _, message := range messages {
 		// ツールの記録の Source はツール名、タイトルはツールが決める。予約の名前は通知にだけ付ける。
+		// remind の記録は、開始の記録と見分けられるよう Source を分ける。
 		isTool := message.Record.Role == types.RoleTool
-		if (isTool && message.Record.Source != "read") || (!isTool && (message.Record.Source != Source || message.Record.Title != "室温")) {
+		wantSource := Source
+		if strings.Contains(message.Record.Text, "指示: ") {
+			wantSource = RemindSource
+		}
+		if (isTool && message.Record.Source != "read") || (!isTool && (message.Record.Source != wantSource || message.Record.Title != "室温")) {
 			t.Fatal("予約の名前とタイトルが引き継がれていません", message)
 		}
 		var metadata map[string]string
