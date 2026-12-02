@@ -87,7 +87,7 @@ flowchart LR
         generationStore[("generation<br/>応答世代")]
         pauseStore[("playbackpause<br/>読み上げの一時停止")]
         wakeModeStore[("wakemode<br/>まどろみモード")]
-        ttsSelectionStore[("tts.Selector<br/>使う音声合成")]
+        ttsSelectionStore[("tts.Selector<br/>使う音声合成（tts.json）")]
         displayStore[("display<br/>接続中の端末・会話する端末（メモリのみ）")]
     end
 
@@ -236,7 +236,7 @@ flowchart LR
         wakeModeTool["get_wake_mode<br/>set_wake_mode<br/>まどろみモード"]
         themeTool["set_theme<br/>画面の色"]
         displayTool["list_display<br/>select_display<br/>会話する端末"]
-        volumeTool["【再生音量】<br/>set_playback_volume"]
+        volumeTool["【再生音量】<br/>get_playback_volume<br/>set_playback_volume"]
         automationTool["register_job<br/>list_jobs<br/>update_job<br/>delete_job<br/>test_job<br/>予約"]
         navigationTool["navigate_screen<br/>画面切替"]
         whiteboardTool["set_whiteboard<br/>ホワイトボード表示"]
@@ -254,7 +254,7 @@ flowchart LR
     wakeModeStore[("wakemode<br/>まどろみモード")]
     displayStore[("display<br/>接続中の端末・会話する端末（メモリのみ）")]
     themeStore[("theme<br/>画面の色（ライト・ダーク）")]
-    volumeStore[("【再生音量】<br/>playbackvolume<br/>全端末の再生音量（メモリのみ）")]
+    volumeStore[("【再生音量】<br/>playbackvolume<br/>全端末の再生音量")]
     automationStore[("automations<br/>予約ジョブ")]
     locationStore[("【現在地】<br/>userlocation<br/>ユーザーの居場所")]
     browser{{"ブラウザ<br/>web/"}}
@@ -276,7 +276,7 @@ flowchart LR
     displayTool <-.->|"参照・切替"| displayStore
     themeTool <-.->|"切替"| themeStore
     themeStore <==>|"WebSocket<br/>/ws/theme<br/>接続時・変更時の配信、画面からの変更"| browser
-    volumeTool <-.->|"切替"| volumeStore
+    volumeTool <-.->|"参照・切替"| volumeStore
     volumeStore <==>|"WebSocket<br/>/ws/playback-volume<br/>接続時・変更時の配信、画面からの変更"| browser
     automationTool <-.->|"登録・一覧・更新・削除"| automationStore
     locationTool -.->|"最後に受信した場所・更新日時の参照"| locationStore

@@ -52,3 +52,32 @@ func (t *Tool) Definition() map[string]any {
 		},
 	}
 }
+
+// GetToolは、接続中の全端末で共通の今の再生音量を返す。
+// 画面のスライダーでの変更は会話の履歴に残らないため、AI が今の音量を知るのに使う。
+type GetTool struct {
+	Store *Store
+}
+
+func (t *GetTool) Name() string { return "get_playback_volume" }
+
+func (t *GetTool) Run(_ context.Context, args map[string]any) (map[string]any, error) {
+	if len(args) > 0 {
+		return nil, fmt.Errorf("引数は指定しません")
+	}
+	return map[string]any{"level": t.Store.Level()}, nil
+}
+
+func (t *GetTool) Definition() map[string]any {
+	return map[string]any{
+		"type": "function",
+		"name": t.Name(),
+		"description": "接続中のすべての端末で共通の、今の再生音量を取得します。" +
+			"画面からも変えられるため、会話の履歴にある音量が今の音量とは限りません。" +
+			"levelは小さい順にmute（0倍・無音）、quiet（0.3倍）、low（0.6倍）、normal（1倍）、boost（1.5倍・最大）のいずれかです。",
+		"parameters": map[string]any{
+			"type": "object", "properties": map[string]any{},
+			"required": []string{}, "additionalProperties": false,
+		},
+	}
+}

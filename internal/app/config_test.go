@@ -85,9 +85,9 @@ func TestBuildConfigDefaults(t *testing.T) {
 			t.Errorf("%s = %q, want %q", name, c[0], c[1])
 		}
 	}
-	// 音声合成には既定値を設けない（使うアダプタの URL は config.yaml に必ず書く）。
-	if !reflect.DeepEqual(cfg.TTS, tts.Config{}) {
-		t.Errorf("TTS = %+v, want empty", cfg.TTS)
+	// 音声合成の一覧には既定値を設けない（使うアダプタの URL は config.yaml に必ず書く）。選択の保存先だけ決まる。
+	if want := (tts.Config{StorePath: "data/tts.json"}); !reflect.DeepEqual(cfg.TTS, want) {
+		t.Errorf("TTS = %+v, want %+v", cfg.TTS, want)
 	}
 	if cfg.ConversationIdleTimeout != 30*time.Minute {
 		t.Errorf("ConversationIdleTimeout = %s", cfg.ConversationIdleTimeout)
@@ -127,7 +127,6 @@ memory:
 automations:
   store_path: /tmp/automations.json
 tts:
-  provider: eleven
   providers:
     - id: zundamon
       label: VOICEVOX（ずんだもん）
@@ -157,7 +156,7 @@ wake:
 			t.Errorf("%s = %q, want %q", name, c[0], c[1])
 		}
 	}
-	wantTTS := tts.Config{Provider: "eleven", Providers: []tts.ProviderConfig{
+	wantTTS := tts.Config{StorePath: "/app/data/tts.json", Providers: []tts.ProviderConfig{
 		{ID: "zundamon", Label: "VOICEVOX（ずんだもん）", URL: "http://tts-voicevox:8080/tts?speaker=1&speed=1.25", Credit: "VOICEVOX:ずんだもん"},
 		{ID: "eleven", URL: "http://tts-elevenlabs:8080/tts?voice_id=voice"},
 	}}
