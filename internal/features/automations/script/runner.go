@@ -18,6 +18,9 @@ import (
 
 const Source = "automation"
 
+// RemindSource は、remind が会話へ流す記録の Source。画面の見出しで、開始の記録などと見分けられるようにする。
+const RemindSource = "remind"
+
 const MaxDuration = 30 * time.Second
 
 type Runner struct {
@@ -194,7 +197,7 @@ func (r *Runner) RunWithEvent(parent context.Context, id, name, source string, e
 			panic(vm.NewGoError(fmt.Errorf("通知の送信経路がありません")))
 		}
 		reminderContext, _ := json.Marshal(map[string]string{"automation_id": id, "run_id": runID})
-		prompt := types.ConversationRecord{ID: uuid.NewString(), Role: types.RoleSystem, Source: Source, Title: name, Text: "[アプリの予約ジョブ: " + name + "]\n予定時刻になりました。次の指示を今すぐ実行してください。指示に時刻や「〜後に」などの表現が含まれていても、それは予約時の表現なので、新しい予約の登録や予約内容の復唱はしないでください。\n指示: " + text}
+		prompt := types.ConversationRecord{ID: uuid.NewString(), Role: types.RoleSystem, Source: RemindSource, Title: name, Text: "[アプリの予約ジョブ: " + name + "]\n予定時刻になりました。次の指示を今すぐ実行してください。指示に時刻や「〜後に」などの表現が含まれていても、それは予約時の表現なので、新しい予約の登録や予約内容の復唱はしないでください。\n指示: " + text}
 		if err := r.deliver(ctx, types.ExternalInput(prompt, reminderContext)); err != nil {
 			if deliveryErr == nil {
 				deliveryErr = err
