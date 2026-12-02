@@ -201,7 +201,6 @@ type configFile struct {
 		StorePath string `yaml:"store_path"`
 	} `yaml:"automations"`
 	TTS struct {
-		Provider  string `yaml:"provider"`
 		Providers []struct {
 			ID     string `yaml:"id"`
 			Label  string `yaml:"label"`
@@ -256,7 +255,7 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 	}
 	dataDir := filepath.Dir(memoryCfg.StorePath)
 
-	ttsCfg := tts.Config{Provider: file.TTS.Provider}
+	ttsCfg := tts.Config{StorePath: filepath.Join(dataDir, "tts.json")}
 	for _, p := range file.TTS.Providers {
 		ttsCfg.Providers = append(ttsCfg.Providers, tts.ProviderConfig{ID: p.ID, Label: p.Label, URL: p.URL, Credit: p.Credit})
 	}

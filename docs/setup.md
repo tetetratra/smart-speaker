@@ -106,6 +106,7 @@ SwitchBot アプリでトークンとシークレットを発行し、`SWITCHBOT
 
 読み上げは、音声合成ごとに別のコンテナで動くアダプタが行います。
 サーバーは `config.yaml` の `tts.providers` に書いた URL へ読み上げを頼み、設定画面ではその中から選べます。
+選んだものは保存して再起動後も引き継ぎ、まだ選んでいないときは先頭を使います。
 `tts.providers` には既定値が無いので、必ず書きます（`config.sample.yaml` には VOICEVOX のずんだもんの1件を書いてあります）。
 
 - VOICEVOX：[tts-voicevox](../services/tts-voicevox/README.md)。URL のクエリ `speaker` で声（スタイルID）を選びます

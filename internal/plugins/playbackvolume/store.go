@@ -1,19 +1,51 @@
 package playbackvolume
 
-import "sync"
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"sync"
+)
 
 // Levelsは小さい順の音量の段階。倍率は画面側で音声に掛ける。
 var Levels = []string{"mute", "quiet", "low", "normal", "boost"}
 
-// Defaultは起動直後の音量。画面の既定値と揃える。
+// Defaultは保存した音量がないときの音量。画面の既定値と揃える。
 const Default = "low"
 
-// Storeは接続中の全端末で共通の再生音量を持つ。ゼロ値で既定の音量になる。
-// 永続化はせず、サーバーを再起動すると既定値に戻る。
+// Storeは接続中の全端末で共通の再生音量を持つ。ゼロ値で既定の音量になり、ファイルには保存しない。
+// NewStoreで作ると変更のたびにファイルへ保存し、再起動後も引き継ぐ。
 type Store struct {
 	mu          sync.Mutex
+	path        string
 	level       string
 	subscribers map[chan struct{}]struct{}
+}
+
+// NewStoreはpathに保存された音量を読み込んだStoreを作る。ファイルが無ければ既定の音量から始める。
+func NewStore(path string) (*Store, error) {
+	store := &Store{path: path}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return store, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("再生音量: 保存した音量を読めません: %w", err)
+	}
+	var saved struct {
+		Level string `json:"level"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return nil, fmt.Errorf("再生音量: 保存した音量を解釈できません（%s）: %w", path, err)
+	}
+	if !Valid(saved.Level) {
+		return nil, fmt.Errorf("再生音量: 保存した音量が不正です（%s）: %q", path, saved.Level)
+	}
+	store.level = saved.Level
+	return store, nil
 }
 
 // Valid は level が音量の段階として正しいかを返す。
@@ -37,7 +69,7 @@ func (s *Store) Set(level string) (previous string, ok bool) {
 	previous = s.levelLocked()
 	s.level = level
 	if previous != level {
-		s.notifyLocked()
+		s.changedLocked()
 	}
 	return previous, true
 }
@@ -50,7 +82,7 @@ func (s *Store) Step(delta int) (previous, current string) {
 	i := max(0, min(len(Levels)-1, indexOf(previous)+delta))
 	s.level = Levels[i]
 	if previous != s.level {
-		s.notifyLocked()
+		s.changedLocked()
 	}
 	return previous, s.level
 }
@@ -77,6 +109,33 @@ func (s *Store) levelLocked() string {
 		return Default
 	}
 	return s.level
+}
+
+// changedLockedは変わった音量を保存し、購読している画面に知らせる。
+// ファイルへ保存できなくても、メモリ上の音量は変えたままにする（音量の変更は止めない）。
+func (s *Store) changedLocked() {
+	if err := s.saveLocked(); err != nil {
+		log.Printf("再生音量: 音量を保存できません: %v", err)
+	}
+	s.notifyLocked()
+}
+
+func (s *Store) saveLocked() error {
+	if s.path == "" {
+		return nil
+	}
+	data, err := json.MarshalIndent(map[string]string{"level": s.level}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
 }
 
 func (s *Store) notifyLocked() {

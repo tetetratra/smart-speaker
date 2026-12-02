@@ -3,6 +3,7 @@ package tts
 import (
 	"context"
 	"encoding/base64"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -82,13 +83,27 @@ func TestNewSelectorBuildsOptionsFromProviders(t *testing.T) {
 	}
 }
 
-func TestNewSelectorSelectsConfiguredProvider(t *testing.T) {
-	s, err := NewSelector(Config{Provider: "b", Providers: []ProviderConfig{{ID: "a", URL: "http://a.test/tts"}, {ID: "b", URL: "http://b.test/tts"}}})
+// 選んだ音声合成はファイルに保存され、作り直した Selector に引き継がれる。一覧から消えていれば先頭に戻る。
+func TestSelectorPersistsSelection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "tts.json")
+	cfg := Config{StorePath: path, Providers: []ProviderConfig{{ID: "a", URL: "http://a.test/tts"}, {ID: "b", URL: "http://b.test/tts"}}}
+	s, err := NewSelector(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Snapshot().Provider != "b" {
-		t.Fatalf("Provider = %q, want b", s.Snapshot().Provider)
+	if s.Snapshot().Provider != "a" {
+		t.Fatalf("保存がないときの選択 = %q, want a", s.Snapshot().Provider)
+	}
+	if _, err := s.Select("b"); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = NewSelector(cfg); err != nil || s.Snapshot().Provider != "b" {
+		t.Fatalf("再起動後に選択が引き継がれない: %v %v", s, err)
+	}
+
+	cfg.Providers = cfg.Providers[:1]
+	if s, err = NewSelector(cfg); err != nil || s.Snapshot().Provider != "a" {
+		t.Fatalf("一覧にない選択から先頭に戻らない: %v %v", s, err)
 	}
 }
 
@@ -102,7 +117,6 @@ func TestNewSelectorRejectsInvalidConfig(t *testing.T) {
 		{name: "duplicated id", cfg: Config{Providers: []ProviderConfig{{ID: "a", URL: "http://a.test/tts"}, {ID: "a", URL: "http://b.test/tts"}}}},
 		{name: "relative url", cfg: Config{Providers: []ProviderConfig{{ID: "a", URL: "/tts"}}}},
 		{name: "non http url", cfg: Config{Providers: []ProviderConfig{{ID: "a", URL: "ftp://a.test/tts"}}}},
-		{name: "unknown selected provider", cfg: Config{Provider: "b", Providers: []ProviderConfig{{ID: "a", URL: "http://a.test/tts"}}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

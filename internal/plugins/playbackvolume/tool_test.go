@@ -29,3 +29,18 @@ func TestSetPlaybackVolume(t *testing.T) {
 		t.Fatal("不正な引数で音量が変わった")
 	}
 }
+
+func TestGetPlaybackVolume(t *testing.T) {
+	store := &Store{}
+	tool := &GetTool{Store: store}
+	if got, err := tool.Run(context.Background(), nil); err != nil || got["level"] != Default {
+		t.Fatalf("既定の音量を返さない: %v %v", got, err)
+	}
+	store.Set("boost")
+	if got, err := tool.Run(context.Background(), map[string]any{}); err != nil || got["level"] != "boost" {
+		t.Fatalf("今の音量を返さない: %v %v", got, err)
+	}
+	if _, err := tool.Run(context.Background(), map[string]any{"level": "low"}); err == nil {
+		t.Fatal("引数を受け付けた")
+	}
+}

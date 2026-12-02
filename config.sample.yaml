@@ -87,11 +87,10 @@ automations:
   # store_path: "data/automations.json"
 
 tts:
-  # 起動時に選ぶ音声合成（providers の id）。画面から切り替えた場合も、サーバー再起動時はこの値に戻ります。
-  # 既定: providers の先頭
-  # provider: "voicevox"
-
-  # 選べる音声合成の一覧。それぞれ別のコンテナで動くアダプタ（services/tts-*）の URL を書きます。
+  # 選べる音声合成の一覧。画面で選んだものは memory.store_path と同じディレクトリの "tts.json" に保存し、再起動後も引き継ぎます。
+  # まだ選んでいないときは先頭を使います。
+  #
+  # それぞれ別のコンテナで動くアダプタ（services/tts-*）の URL を書きます。
   # サーバーは url へ JSON {"text": "..."} を POST し、24kHz・16bit・モノラルの WAV を受け取ります。
   # 話者や話速はアダプタごとに url のクエリで指定します（各アダプタの README を参照）。
   # 必須です。既定値は無く、1件も書かないと起動時にエラーになります。

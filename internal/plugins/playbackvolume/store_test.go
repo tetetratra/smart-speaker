@@ -1,6 +1,10 @@
 package playbackvolume
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestStoreSetAndStep(t *testing.T) {
 	var store Store
@@ -38,5 +42,33 @@ func TestStoreSetAndStep(t *testing.T) {
 	}
 	if _, current := store.Step(10); current != "boost" {
 		t.Fatalf("上端で止まらない: %s", current)
+	}
+}
+
+// 変えた音量はファイルに保存され、作り直したStoreに引き継がれる。
+func TestStorePersistsLevel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data", "playback-volume.json")
+	store, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Level(); got != Default {
+		t.Fatalf("保存がないときの音量 = %s、期待値は%s", got, Default)
+	}
+	store.Set("quiet")
+	store.Step(-1)
+	reopened, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.Level(); got != "mute" {
+		t.Fatalf("再起動後の音量 = %s、期待値はmute", got)
+	}
+
+	if err := os.WriteFile(path, []byte(`{"level":"loud"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewStore(path); err == nil {
+		t.Fatal("不正な音量の保存を受け付けた")
 	}
 }
