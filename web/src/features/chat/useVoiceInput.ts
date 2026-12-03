@@ -14,6 +14,8 @@ export function useVoiceInput(onText: (text: string) => void): {
   const [state, setState] = useState<VoiceInputState>('idle')
   const [error, setError] = useState('')
   const recorderRef = useRef<MediaRecorder | null>(null)
+  // マイクの許可を待っている間に、もう一度押されて録音を2つ始めないようにする。
+  const startingRef = useRef(false)
   const onTextRef = useRef(onText)
   onTextRef.current = onText
 
@@ -30,6 +32,8 @@ export function useVoiceInput(onText: (text: string) => void): {
   }, [])
 
   const start = useCallback(async () => {
+    if (startingRef.current) return
+    startingRef.current = true
     setError('')
     let stream: MediaStream
     try {
@@ -37,6 +41,8 @@ export function useVoiceInput(onText: (text: string) => void): {
     } catch {
       setError('マイクを使えませんでした')
       return
+    } finally {
+      startingRef.current = false
     }
     const recorder = new MediaRecorder(stream)
     const chunks: Blob[] = []
