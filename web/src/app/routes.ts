@@ -30,6 +30,13 @@ export function screenFromMessage(message: unknown): Screen | undefined {
   return screen
 }
 
+// isChatLocation は、チャット画面（?ui=chat）を開いているかを返す。
+// チャット画面は App とは別に描く。App は開くとすぐに音声の接続（マイクと WebRTC）を始め、この端末を音声の端末にしてしまうため。
+// 画面切替ツール（navigate_screen）の行き先にもしない。
+export function isChatLocation(search: string): boolean {
+  return new URLSearchParams(search).get('ui') === 'chat'
+}
+
 // screenFromLocation は URL のクエリとパスから画面を決める。?ui= をパスより優先する。
 export function screenFromLocation(search: string, pathname: string): Screen {
   const ui = new URLSearchParams(search).get('ui')
