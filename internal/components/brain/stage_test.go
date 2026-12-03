@@ -144,7 +144,7 @@ func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 	s := testStage(t, &fakeAPI{}, &lightTool{})
 	parts := func() []map[string]any {
 		var m map[string]any
-		_ = json.Unmarshal(s.prompt(), &m)
+		_ = json.Unmarshal(s.prompt(false), &m)
 		var out []map[string]any
 		for _, part := range m["content"].([]any) {
 			out = append(out, part.(map[string]any))
@@ -233,5 +233,43 @@ func TestSpeakableRemovesCitationsLinksAndEmphasis(t *testing.T) {
 		if got := speakable(in); got != want {
 			t.Fatalf("%q => %q", in, got)
 		}
+	}
+}
+
+// チャット画面からの依頼には、Realtime を通さずに画面へ出す agent(chat) の記録で返す。リンクと Markdown は残し、引用の印だけを取り除く。
+// 指示とツールは音声の依頼と同じにして、末尾の依頼の文だけをチャット用にする。
+func TestChatRequestReturnsVisibleAnswer(t *testing.T) {
+	api := &fakeAPI{replies: []string{
+		`{"output":[{"type":"message","content":[{"type":"output_text","text":"**明日**は晴れ。[気象庁](https://www.jma.go.jp/) citeturn0search0"}]}]}`,
+	}}
+	s := testStage(t, api, &lightTool{})
+	s.think(context.Background(), types.BrainRequest{RequestID: "chat1", Chat: true})
+	got := records(s)
+	if len(got) != 1 {
+		t.Fatal(got)
+	}
+	answer := got[0]
+	if answer.Record.Role != types.RoleAgent || answer.Record.Source != types.ChatSource || answer.UserAlreadyKnows || !answer.ModelAlreadyKnows ||
+		answer.Record.Text != "**明日**は晴れ。[気象庁](https://www.jma.go.jp/)" || answer.Record.Metadata[types.BrainRequestMetadataKey] != "chat1" {
+		t.Fatal(answer)
+	}
+	payload := api.payloads[0]
+	prompt := promptText(payload)
+	if !strings.Contains(prompt, chatRequestInstructions) || strings.Contains(prompt, requestInstructions) || payload["instructions"] != "頭脳AIの指示" {
+		t.Fatal("依頼の文がチャット用になっていません", prompt)
+	}
+}
+
+// チャット画面からの依頼で答えを用意できなかったときは、画面にそのまま出す文で返す。
+func TestChatRequestReportsNothingToSayAndFailure(t *testing.T) {
+	api := &fakeAPI{replies: []string{`{"output":[]}`, `broken`}}
+	s := testStage(t, api, &lightTool{})
+	s.think(context.Background(), types.BrainRequest{RequestID: "empty", Chat: true})
+	if got := records(s)[0]; got.Record.Text != chatNothingText || got.Record.Source != types.ChatSource {
+		t.Fatal(got)
+	}
+	s.think(context.Background(), types.BrainRequest{RequestID: "failed", Chat: true})
+	if got := records(s)[0]; got.Record.Text != chatFailedText || got.Record.Source != types.ChatSource {
+		t.Fatal(got)
 	}
 }
