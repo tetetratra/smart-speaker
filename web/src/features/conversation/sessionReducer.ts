@@ -164,12 +164,13 @@ function reduceRecords(state: SessionState, records: ConversationRecord[]): Sess
 }
 
 // splitRecords は画面に届いた記録を、どこに出すかで分ける。ユーザーの発話は吹き出し、それ以外はホワイトボードに出す。
+// チャット画面での入力（source が chat）は話しかけられたものではないので、吹き出しに出さず、返答と同じくホワイトボードの記録にする。
 // 世代のない記録は generation_id が 0 で届くので、世代なし（undefined）として扱う。
 export function splitRecords(records: ConversationRecord[]) {
   const utterances: Utterance[] = []
   const others: ConversationRecord[] = []
   for (const record of records) {
-    if (record.role !== 'user') {
+    if (record.role !== 'user' || record.source === 'chat') {
       others.push(record)
       continue
     }
