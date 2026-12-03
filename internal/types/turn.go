@@ -37,6 +37,8 @@ type BrainRequest struct {
 	// GenerationID は、ユーザーの発話から任せたとき、その発話の世代。後から届いた記録への対応なら0。
 	// 0でなければ、世代が進んだ時点で頭脳AIは考えるのをやめる。
 	GenerationID GenerationID
+	// Chat は、チャット画面から直接頼まれた依頼か。返答は Realtime を通さず、画面にそのまま出す本文として返す。
+	Chat bool
 }
 
 // ResponseRequest は、realtime-response への応答依頼。system の item に Notice を足してから応答を作らせる。
@@ -97,6 +99,9 @@ type EventUtteranceCommitted struct{ UtteranceCommitted }
 type EventResponseCandidates struct{ ResponseCandidatesRequest }
 type EventResponseCandidate struct{ ResponseCandidateResult }
 
+// EventBrainCancel は、チャット画面から頼んで頭脳AIが考えている依頼を、すべて打ち切らせる。
+type EventBrainCancel struct{}
+
 func (EventDecisionRequest) isEvent()    {}
 func (EventDecision) isEvent()           {}
 func (EventBrainRequest) isEvent()       {}
@@ -104,6 +109,7 @@ func (EventResponseRequest) isEvent()    {}
 func (EventUtteranceCommitted) isEvent() {}
 func (EventResponseCandidates) isEvent() {}
 func (EventResponseCandidate) isEvent()  {}
+func (EventBrainCancel) isEvent()        {}
 
 // RealtimeSource は、ユーザーの発話・モデルの応答など、Realtime 連携が中身を作った記録の Source。
 const RealtimeSource = "realtime"
@@ -114,6 +120,10 @@ const SessionStartSource = "realtime_session"
 
 // BrainSource は、頭脳AIが出した「話す内容」の記録の Source。
 const BrainSource = "brain"
+
+// ChatSource は、チャット画面での入力と、それへの頭脳AIの返答の記録の Source。
+// 入力は user、返答は agent の記録にする。
+const ChatSource = "chat"
 
 // BrainRequestMetadataKey は、頭脳AIの話す内容の記録に、どの依頼への答えかを入れる Metadata のキー。
 const BrainRequestMetadataKey = "brain_request"
