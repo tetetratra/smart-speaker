@@ -51,9 +51,11 @@ type stage struct {
 	node  *graph.Stage
 	cfg   Config
 	tasks sync.WaitGroup
-	// previous は前回の依頼に渡した履歴と長期メモリ。キャッシュの境目を置く位置を決めるのに使う。依頼は並行して動くので mu で守る。
+	// previous は前回の依頼に渡した履歴と長期メモリ。キャッシュの境目を置く位置を決めるのに使う。
+	// chats は、考えている途中のチャット画面からの依頼を打ち切る関数（依頼の ID ごと）。依頼は並行して動くので、どちらも mu で守る。
 	mu       sync.Mutex
 	previous string
+	chats    map[string]context.CancelFunc
 }
 
 func NewStage(cfg Config) (*graph.Stage, error) {
@@ -93,16 +95,49 @@ func (s *stage) run(ctx context.Context) {
 		if !ok {
 			return
 		}
-		req, ok := e.(types.EventBrainRequest)
-		if !ok {
-			continue
+		switch e := e.(type) {
+		case types.EventBrainCancel:
+			s.cancelChats()
+		case types.EventBrainRequest:
+			// 打ち切りの知らせが考え始める前に届いても取りこぼさないよう、打ち切る関数は受け取った時点で登録する。
+			stop, release := ctx, func() {}
+			if e.Chat {
+				stop, release = s.trackChat(ctx, e.RequestID)
+			}
+			// 考えている間も、後から届いた記録への対応など別の依頼を並行して受ける。
+			s.tasks.Add(1)
+			go func() {
+				defer s.tasks.Done()
+				defer release()
+				s.think(ctx, stop, e.BrainRequest)
+			}()
 		}
-		// 考えている間も、後から届いた記録への対応など別の依頼を並行して受ける。
-		s.tasks.Add(1)
-		go func() {
-			defer s.tasks.Done()
-			s.think(ctx, req.BrainRequest)
-		}()
+	}
+}
+
+// trackChat は、チャット画面からの依頼を打ち切れるようにする。返す関数で登録を外す。
+func (s *stage) trackChat(ctx context.Context, requestID string) (context.Context, func()) {
+	stop, cancel := context.WithCancel(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.chats == nil {
+		s.chats = map[string]context.CancelFunc{}
+	}
+	s.chats[requestID] = cancel
+	return stop, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.chats, requestID)
+		cancel()
+	}
+}
+
+// cancelChats は、考えている途中のチャット画面からの依頼をすべて打ち切る。
+func (s *stage) cancelChats() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, cancel := range s.chats {
+		cancel()
 	}
 }
 
@@ -121,7 +156,9 @@ func (s *stage) stale(req types.BrainRequest) bool {
 
 // think は依頼1件を考え、話す内容を記録として返す。
 // ツールの副作用は取り消せないので、呼んだツールは記録に残す。世代が進んだら、次の API 呼び出しをせずにやめる。
-func (s *stage) think(ctx context.Context, req types.BrainRequest) {
+// stop が取り消されたら（チャット画面で停止されたら）、API の呼び出しを中断してやめる。
+// 実行を始めたツールは途中で止めず、記録も残すので、記録を返すのには stop ではなく ctx を使う。
+func (s *stage) think(ctx, stop context.Context, req types.BrainRequest) {
 	started := time.Now()
 	// 何に対応する依頼かを後から追えるよう、依頼の時点で履歴の最後にある記録（ユーザーの発話や後から届いた結果）をログに残す。
 	if history := s.cfg.History.Snapshot(); len(history) > 0 {
@@ -138,6 +175,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 	input := []json.RawMessage{s.prompt(req.Chat)}
 	previous := ""
 	for step := 0; step < maxSteps; step++ {
+		if stop.Err() != nil && ctx.Err() == nil {
+			s.stopped(ctx, req)
+			return
+		}
 		if s.stale(req) {
 			log.Printf("brain: 依頼 %s は世代が進んだため打ち切りました", req.RequestID)
 			// 打ち切ったことを返し、会話の流れがターンを終えられるようにする（ためていた応答依頼もそこで流れる）。
@@ -146,9 +187,13 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			s.say(ctx, req, abortedText)
 			return
 		}
-		out, err := s.call(ctx, input, previous)
+		out, err := s.call(stop, input, previous)
 		if err != nil {
 			if ctx.Err() != nil {
+				return
+			}
+			if stop.Err() != nil {
+				s.stopped(ctx, req)
 				return
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
@@ -196,6 +241,15 @@ const (
 	chatFailedText  = "エラーのため答えを用意できませんでした。"
 	chatNothingText = "（伝えることはありません）"
 )
+
+// chatStoppedText は、チャット画面で停止されて考えるのをやめたときに、画面へ出す文。
+const chatStoppedText = "停止しました。"
+
+// stopped は、チャット画面で停止されて考えるのをやめたことを返し、画面の応答待ちを終えさせる。
+func (s *stage) stopped(ctx context.Context, req types.BrainRequest) {
+	log.Printf("brain: 依頼 %s はチャット画面で停止されました", req.RequestID)
+	s.say(ctx, req, chatStoppedText)
+}
 
 // abortedText は、ユーザーが話し足して世代が進み、考えるのを打ち切ったときの記録の本文。
 const abortedText = "[ユーザーが話し足したため、頭脳AIは考えるのをやめました]"
