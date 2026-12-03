@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm'
 import { HistoryEntryView } from '../whiteboard/HistoryEntryView'
 import { pendingInput, timelineItems, type TimelineItem } from './timeline'
 import { useChatSession } from './useChatSession'
+import { useVoiceInput } from './useVoiceInput'
 import './ChatScreen.css'
 
 // ChatScreen は、スマホで開いて使うチャット画面。入力は頭脳AIへ直接届き、返答はテキストで出る。
@@ -16,6 +17,8 @@ export function ChatScreen() {
   const [dismissed, setDismissed] = useState<string>()
   const waiting = pending !== undefined && pending !== dismissed
   const [text, setText] = useState('')
+  // 起こした文は、打ちかけの文の後ろに足す。
+  const voice = useVoiceInput(spoken => setText(current => current.trim() ? `${current.trimEnd()} ${spoken}` : spoken))
   const height = useViewportHeight()
   const timelineRef = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
@@ -49,6 +52,7 @@ export function ChatScreen() {
         {items.map(item => <TimelineItemView key={item.id} item={item} onOpen={() => { follow.current = false }} />)}
         {waiting && <div className="chat-thinking">考え中…</div>}
       </div>
+      {voice.error && <div className="chat-error" role="alert">{voice.error}</div>}
       <form className="chat-composer" onSubmit={event => {
         event.preventDefault()
         submit()
@@ -61,6 +65,14 @@ export function ChatScreen() {
           aria-label="メッセージ"
           onChange={event => setText(event.target.value)}
         />
+        <button
+          type="button"
+          className={`chat-button${voice.state === 'recording' ? ' chat-recording' : ''}`}
+          aria-label={voice.state === 'recording' ? '録音を止める' : '音声で入力'}
+          aria-pressed={voice.state === 'recording'}
+          disabled={voice.state === 'transcribing'}
+          onClick={voice.toggle}
+        >{voice.state === 'transcribing' ? '…' : '🎤'}</button>
         {waiting
           ? <button type="button" className="chat-button" aria-label="停止" onClick={() => {
             stop()

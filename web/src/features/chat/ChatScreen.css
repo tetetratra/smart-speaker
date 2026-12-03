@@ -84,6 +84,15 @@
 .chat-timeline .live-tool-entry-body { background: var(--live-panel); }
 .chat-thinking { font-size: 13px; font-weight: 700; color: var(--live-muted); }
 
+.chat-error {
+  flex-shrink: 0;
+  padding: 6px 14px;
+  font-size: 12px;
+  background: var(--ui-danger-bg);
+  color: var(--ui-danger-text);
+  border-top: 1px solid var(--ui-danger-line);
+}
+
 .chat-composer {
   flex-shrink: 0;
   display: flex;
@@ -124,5 +133,8 @@
   align-items: center;
   justify-content: center;
 }
+/* 録音中は、止めるまでマイクを使っていることがわかる色にする。 */
+.chat-recording { background: var(--ui-danger-bg); border-color: var(--ui-danger-line); color: var(--ui-danger-text); }
+.chat-button:disabled { opacity: 0.6; }
 .chat-send { background: var(--ui-accent); border-color: var(--ui-accent); color: var(--ui-accent-text); }
 .chat-send:disabled { background: var(--live-panel-soft); border-color: var(--live-line); color: var(--live-muted); }
