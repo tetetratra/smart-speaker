@@ -20,6 +20,7 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 	mux := http.NewServeMux()
 	memory.RegisterHTTP(mux, memoryStore)
 	registerTTSAPI(mux, services.TTS)
+	registerTranscribeAPI(mux, cfg.APIKey, cfg.Transcription, nil)
 	wakemode.RegisterHTTP(mux, services.WakeMode)
 	wschat.RegisterWakeMode(mux, services.WakeMode)
 	theme.RegisterWS(mux, services.Theme)
