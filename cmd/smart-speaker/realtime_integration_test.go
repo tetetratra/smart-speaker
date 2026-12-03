@@ -37,7 +37,7 @@ func TestRealtimeConversationLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	chat := wschat.NewStage(mux, nil)
+	chat := wschat.NewStage(mux, nil, nil)
 	ttsSelector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "local", URL: fake.URL + "/tts"}}})
 	if err != nil {
 		t.Fatal(err)

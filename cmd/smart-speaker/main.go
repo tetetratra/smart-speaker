@@ -317,6 +317,10 @@ func wireGraph(g *graph.Graph, s appStages) {
 	connect(g, recorder, automation, types.EventConversationInput{})
 	connect(g, automation, recorder, types.EventConversationInput{})
 	connect(g, recorder, chat, types.EventConversationRecordAdded{})
+	// チャット画面での入力は記録係へ、停止は頭脳AIへ渡す。入力は相手に向けたものなので、会話の時計も進める。
+	connect(g, chat, recorder, types.EventConversationInput{})
+	connect(g, chat, clock, types.EventConversationActive{})
+	connect(g, chat, brainNode, types.EventBrainCancel{})
 	output := add(s.output)
 	connect(g, peer, output, types.EventRTCPeerOutputSink{})
 	segment, ttsNode, frame, pace := add(s.segment), add(s.tts), add(s.frame), add(s.pace)

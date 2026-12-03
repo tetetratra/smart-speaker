@@ -27,7 +27,7 @@ func TestDisplaysAreRegisteredAndSelectable(t *testing.T) {
 	defer cancel()
 	store := display.NewStore()
 	mux := http.NewServeMux()
-	stage := NewStage(mux, store)
+	stage := NewStage(mux, store, nil)
 	stage.Run(ctx)
 	defer stage.CloseFn()
 	server := httptest.NewServer(mux)

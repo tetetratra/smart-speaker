@@ -30,7 +30,7 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 		Addr:    cfg.WSAddr,
 		Handler: mux,
 	}
-	chat := wschat.NewStage(mux, services.Displays)
+	chat := wschat.NewStage(mux, services.Displays, services.History)
 	return server, chat, nil
 }
 
