@@ -131,7 +131,7 @@ func (t *Tool) Definition() map[string]any {
 	description := ""
 	switch t.Operation {
 	case "register_job", "update_job":
-		description = "ユーザーが依頼した処理をJavaScriptの予約ジョブとして永続化します。JSへ公開されるアプリの関数はtoolcallとremindだけです。switchbot_execute_sceneなどのツール名そのものはJSの関数ではありません。必ずtoolcallへツール名の文字列と引数オブジェクトを渡します。toolcall(name, args)は登録済みツールを同期で直接実行して結果を返します。失敗はerror付きオブジェクトで返します。非同期ツールは受付結果だけを返し、後続結果も履歴に記録するだけで発話しません。remind(text)はAIに応答させたいときだけ使います。Node.jsのAPIやPromiseによる非同期処理は使えません。scheduleはtypeで指定方法を選び、その種類の項目だけを渡します。afterはseconds（指定秒後）、atはdatetime（時差付きRFC3339日時）、cronはexpression（分・時・日・月・曜日の5項目）とtimezone（通常Asia/Tokyo）を指定します。ユーザーに知らせる必要がない処理はtoolcallだけを使い、remindは呼びません。現在日時から予定を計算し、登録後に次回日時を確認してください。いつ実行するか（「1分後に」「毎朝8時に」など）はscheduleだけで表し、nameとscriptには含めないでください。日時指定の予約は実行後に自動で削除されます。"
+		description = "ユーザーが依頼した処理をJavaScriptの予約ジョブとして永続化します。JSへ公開されるアプリの関数はtoolcallとremindだけです。switchbot_execute_sceneなどのツール名そのものはJSの関数ではありません。必ずtoolcallへツール名の文字列と引数オブジェクトを渡します。toolcall(name, args)は登録済みツールを同期で直接実行して結果を返します。失敗はerror付きオブジェクトで返します。非同期ツールは受付結果だけを返し、後続結果も履歴に記録するだけで発話しません。remind(text)はAIに応答させたいときだけ使います。Node.jsのAPIやPromiseによる非同期処理は使えません。scheduleはtypeで指定方法を選び、その種類の項目だけを渡します。afterはseconds（指定秒後）、atはdatetime（時差付きRFC3339日時）、cronはexpression（分・時・日・月・曜日の5項目）とtimezone（通常Asia/Tokyo）を指定します。ユーザーに知らせる必要がない処理はtoolcallだけを使い、remindは呼びません。現在日時から予定を計算し、登録後に次回日時を確認してください。いつ実行するか（「1分後に」「毎朝8時に」など）はscheduleだけで表し、scriptには含めないでください。日時指定の予約は実行後に自動で削除されます。"
 		description += fmt.Sprintf("\n\nscriptの記述例（時刻と頻度はscheduleに指定）:\n例1: ツールを直接呼び、発話せず画面へ残す。\n%s\n\n例2: AIに応答させるリマインダー。\n%s\n\n例3: scheduleのtypeをevent、sourceをswitchbot_temperatureに指定できる場合、届いた室温の記録を読み、28℃以上のときだけ画面に出してリマインダーで知らせる。\n%s", directScriptExample, remindScriptExample, temperatureScriptExample)
 
 		variants := []any{
