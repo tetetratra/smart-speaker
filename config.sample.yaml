@@ -53,7 +53,7 @@ openai:
 
   brain:
     # 頭脳AI（判断とツール呼び出しを受け持つ Responses API のモデル）。ツールが要る依頼、考える必要がある依頼、
-    # 後から届いた結果・予約ジョブの remind への対応に使います。既定: "gpt-6.1-terra"
+    # 後から届いた結果・スケジュールの remind への対応に使います。既定: "gpt-6.1-terra"
     # model: "gpt-6.1-terra"
     # reasoning effort（"none"・"low"・"medium" など、モデルが受け付ける値）。既定: "low"
     # reasoning_effort: "low"
@@ -73,7 +73,7 @@ memory:
   # model: "gpt-5.6-luna"
 
   # メモリの保存先。既定: "data/memories.json"
-  # wake.store_path、automations.store_path、plugins.mcp.token_path の既定値は、このファイルと同じディレクトリになります。
+  # wake.store_path、schedules.store_path、plugins.mcp.token_path の既定値は、このファイルと同じディレクトリになります。
   # store_path: "data/memories.json"
 
   # 会話を長期メモリ化するまでの経過時間（時間）。30分以上空いた位置で区切った会話の塊ごとに、最後の記録からこの時間がたったら、conversation.idle_timeout_seconds 黙ったときにメモリ化します。既定: 24
@@ -82,9 +82,9 @@ memory:
   # 会話履歴がこの大きさ（バイト）を超えたら、経過時間によらず古い塊からメモリ化します。接続時には履歴を切り詰めずに全部渡します。既定: 40000
   # history_max_bytes: 40000
 
-automations:
-  # 予約ジョブの保存先。既定: memory.store_path と同じディレクトリの "automations.json"
-  # store_path: "data/automations.json"
+schedules:
+  # スケジュールの保存先。既定: memory.store_path と同じディレクトリの "schedules.json"
+  # store_path: "data/schedules.json"
 
 tts:
   # 選べる音声合成の一覧。画面で選んだものは memory.store_path と同じディレクトリの "tts.json" に保存し、再起動後も引き継ぎます。

@@ -14,7 +14,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-// Source は、場所の変化の記録の Source。予約ジョブの schedule.source に指定できる。
+// Source は、場所の変化の記録の Source。スケジュールの trigger.source に指定できる。
 const Source = "user_location"
 
 // Plugin は現在地のプラグイン。居場所はデータの置き場所（Deps.DataDir）の user-location.json に保存し、再起動後も引き継ぐ。

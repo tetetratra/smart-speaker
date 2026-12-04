@@ -29,11 +29,11 @@ func TestToolResultsAndRemindKeepFIFO(t *testing.T) {
 		messages = append(messages, message)
 		return nil
 	})
-	if err := r.Run(context.Background(), "job-1", "室温", `const result = toolcall("read", {count: 2}); remind("値は" + result.value);`); err != nil {
+	if err := r.Run(context.Background(), "schedule-1", "室温", `const result = toolcall("read", {count: 2}); remind("値は" + result.value);`); err != nil {
 		t.Fatal(err)
 	}
 	for _, message := range messages {
-		// ツールの記録の Source はツール名、タイトルはツールが決める。予約の名前は通知にだけ付ける。
+		// ツールの記録の Source はツール名、タイトルはツールが決める。スケジュールの名前は通知にだけ付ける。
 		// remind の記録は、開始の記録と見分けられるよう Source を分ける。
 		isTool := message.Record.Role == types.RoleTool
 		wantSource := Source
@@ -41,11 +41,11 @@ func TestToolResultsAndRemindKeepFIFO(t *testing.T) {
 			wantSource = RemindSource
 		}
 		if (isTool && message.Record.Source != "read") || (!isTool && (message.Record.Source != wantSource || message.Record.Title != "室温")) {
-			t.Fatal("予約の名前とタイトルが引き継がれていません", message)
+			t.Fatal("スケジュールの名前とタイトルが引き継がれていません", message)
 		}
 		var metadata map[string]string
-		if json.Unmarshal(deliveryMetadata(message), &metadata) != nil || metadata["automation_id"] != "job-1" || metadata["run_id"] == "" {
-			t.Fatal("予約の識別情報が引き継がれていません", message)
+		if json.Unmarshal(deliveryMetadata(message), &metadata) != nil || metadata["schedule_id"] != "schedule-1" || metadata["run_id"] == "" {
+			t.Fatal("スケジュールの識別情報が引き継がれていません", message)
 		}
 	}
 	// 開始の記録、ツールの記録（呼び出しと結果で1件）、remind の3件になる。成功したときは終了の通知を送らない。
@@ -86,10 +86,10 @@ func TestTimeoutAndJSFailureLeaveRunHistory(t *testing.T) {
 			var messages []types.ConversationInput
 			r := New(nil, func(_ context.Context, m types.ConversationInput) error { messages = append(messages, m); return nil })
 			r.timeout = 20 * time.Millisecond
-			if err := r.Run(context.Background(), "job", "予約", source); err == nil {
+			if err := r.Run(context.Background(), "schedule", "スケジュール", source); err == nil {
 				t.Fatal("失敗を成功にしました")
 			}
-			if len(messages) != 2 || !strings.Contains(messages[1].Record.Text, "予約ジョブ失敗") {
+			if len(messages) != 2 || !strings.Contains(messages[1].Record.Text, "スケジュール失敗") {
 				t.Fatal(messages)
 			}
 		})
@@ -104,7 +104,7 @@ func TestSynchronousToolTimeoutStopsFollowingCalls(t *testing.T) {
 		return types.ToolResultRecord{Output: json.RawMessage(`{"error":"期限"}`)}
 	}, func(context.Context, types.ConversationInput) error { return nil })
 	r.timeout = 20 * time.Millisecond
-	if err := r.Run(context.Background(), "job", "予約", `toolcall("slow", {}); toolcall("next", {});`); err == nil || calls != 1 {
+	if err := r.Run(context.Background(), "schedule", "スケジュール", `toolcall("slow", {}); toolcall("next", {});`); err == nil || calls != 1 {
 		t.Fatal(err, calls)
 	}
 }
@@ -114,7 +114,7 @@ func TestSourceMapsAreDisabledForCompileAndEval(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := New(nil, func(context.Context, types.ConversationInput) error { return nil })
-	if err := r.Run(context.Background(), "job", "予約", `eval("1;\n//# sourceMappingURL=/dev/zero")`); err != nil {
+	if err := r.Run(context.Background(), "schedule", "スケジュール", `eval("1;\n//# sourceMappingURL=/dev/zero")`); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -128,7 +128,7 @@ func TestRemindDeliveryFailureStopsScript(t *testing.T) {
 		}
 		return nil
 	})
-	if err := r.Run(context.Background(), "job", "予約", `remind("a"); remind("b");`); err == nil || count != 1 {
+	if err := r.Run(context.Background(), "schedule", "スケジュール", `remind("a"); remind("b");`); err == nil || count != 1 {
 		t.Fatal(err, count)
 	}
 }
@@ -146,7 +146,7 @@ func TestCaughtDeliveryFailureStillFailsRun(t *testing.T) {
 				}
 				return nil
 			})
-			if err := r.Run(context.Background(), "id", "予約", source); err == nil {
+			if err := r.Run(context.Background(), "id", "スケジュール", source); err == nil {
 				t.Fatal("catchで受付失敗が成功になりました")
 			}
 			// 記録はツールの結果が出てから送るので、最初のツールは実行される。受付に失敗したあとの次のツールは実行しない。
@@ -166,7 +166,7 @@ func TestSuccessfulRunSendsNoEndNotification(t *testing.T) {
 		messages = append(messages, message)
 		return nil
 	})
-	if err := runner.Run(context.Background(), "job", "通知確認", `toolcall("set_whiteboard",{content:"確認"});`); err != nil {
+	if err := runner.Run(context.Background(), "schedule", "通知確認", `toolcall("set_whiteboard",{content:"確認"});`); err != nil {
 		t.Fatal(err)
 	}
 	notifications := 0
@@ -177,7 +177,7 @@ func TestSuccessfulRunSendsNoEndNotification(t *testing.T) {
 		notifications++
 	}
 	if notifications != 0 || len(messages) != 2 {
-		t.Fatalf("予約の通知が%d件あります: %v", notifications, messages)
+		t.Fatalf("スケジュールの通知が%d件あります: %v", notifications, messages)
 	}
 }
 
@@ -188,10 +188,10 @@ func TestScriptFailureIsNotifiedWithoutToolCalls(t *testing.T) {
 		messages = append(messages, message)
 		return nil
 	})
-	if err := runner.Run(context.Background(), "job", "失敗確認", `const place = undefined; place.name;`); err == nil {
+	if err := runner.Run(context.Background(), "schedule", "失敗確認", `const place = undefined; place.name;`); err == nil {
 		t.Fatal("例外を失敗として返していません")
 	}
-	if len(messages) != 2 || messages[1].Record.Role != types.RoleSystem || messages[1].Record.Error == "" || messages[1].ModelShouldRespond || !strings.HasPrefix(messages[1].Record.Text, "[予約ジョブ失敗: 失敗確認]") {
+	if len(messages) != 2 || messages[1].Record.Role != types.RoleSystem || messages[1].Record.Error == "" || messages[1].ModelShouldRespond || !strings.HasPrefix(messages[1].Record.Text, "[スケジュール失敗: 失敗確認]") {
 		t.Fatal(messages)
 	}
 }
@@ -273,7 +273,7 @@ func TestRunSendsStartRecordFirst(t *testing.T) {
 				messages = append(messages, m)
 				return nil
 			})
-			if err := r.Run(context.Background(), "job", "開始確認", tc.source); err != nil {
+			if err := r.Run(context.Background(), "schedule", "開始確認", tc.source); err != nil {
 				t.Fatal(err)
 			}
 			if len(messages) != tc.count {
@@ -281,15 +281,15 @@ func TestRunSendsStartRecordFirst(t *testing.T) {
 			}
 			start := messages[0]
 			r0 := start.Record
-			if !strings.HasSuffix(r0.ID, "/start") || r0.Role != types.RoleSystem || r0.Source != Source || r0.Title != "開始確認" || r0.Text != "[予約ジョブ開始: 開始確認]" || r0.Error != "" || !r0.External {
+			if !strings.HasSuffix(r0.ID, "/start") || r0.Role != types.RoleSystem || r0.Source != Source || r0.Title != "開始確認" || r0.Text != "[スケジュール開始: 開始確認]" || r0.Error != "" || !r0.External {
 				t.Fatal("開始の記録が不正です", r0)
 			}
 			if start.ModelShouldRespond || start.ModelAlreadyKnows || start.UserAlreadyKnows || start.Subscribable {
 				t.Fatal("開始の記録の扱いが不正です", start)
 			}
 			var first map[string]string
-			if json.Unmarshal(deliveryMetadata(start), &first) != nil || first["automation_id"] != "job" || first["run_id"] == "" {
-				t.Fatal("開始の記録に予約の識別情報がありません", start)
+			if json.Unmarshal(deliveryMetadata(start), &first) != nil || first["schedule_id"] != "schedule" || first["run_id"] == "" {
+				t.Fatal("開始の記録にスケジュールの識別情報がありません", start)
 			}
 			for _, m := range messages[1:] {
 				var meta map[string]string

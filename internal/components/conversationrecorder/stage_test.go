@@ -43,9 +43,9 @@ func TestKnownRecordsAreSavedThenForwardedToFlow(t *testing.T) {
 func TestInputIsSavedBeforeForwardingAndDeliveryIsNotStored(t *testing.T) {
 	for _, quiet := range []bool{false, true} {
 		s := testStage(t)
-		raw := json.RawMessage(`{"automation_id":"job"}`)
+		raw := json.RawMessage(`{"schedule_id":"s1"}`)
 		if quiet {
-			raw = json.RawMessage(`{"delivery":"history_only","automation_id":"job"}`)
+			raw = json.RawMessage(`{"delivery":"history_only","schedule_id":"s1"}`)
 		}
 		e := types.EventConversationInput{ConversationInput: types.ExternalInput(types.ConversationRecord{ID: "result", Role: types.RoleBackground, Source: "web_search", Title: "天気", Text: "検索結果"}, raw)}
 		s.handle(context.Background(), e)
@@ -56,7 +56,7 @@ func TestInputIsSavedBeforeForwardingAndDeliveryIsNotStored(t *testing.T) {
 			t.Fatal(forwarded, records)
 		}
 		metadata := records[0].Metadata["context"].(string)
-		if strings.Contains(metadata, "delivery") || !strings.Contains(metadata, "job") {
+		if strings.Contains(metadata, "delivery") || !strings.Contains(metadata, "s1") {
 			t.Fatal(metadata)
 		}
 		if records[0].Title != "天気" || !records[0].External {

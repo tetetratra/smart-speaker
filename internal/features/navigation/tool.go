@@ -18,12 +18,12 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	}
 	screen, _ := args["screen"].(string)
 	switch screen {
-	case "live", "scenes", "memory", "jobs", "settings":
+	case "live", "scenes", "memory", "schedules", "settings":
 		// wschat が結果の差分を配り、ブラウザが受信時に画面を切り替える。
 		return map[string]any{"screen": screen, "requested": true,
 			"instructions": "画面切替の結果です。ユーザーには「切り替えたよ」など一言だけで伝えてください。表示の完了確認についての補足は不要です。"}, nil
 	default:
-		return nil, fmt.Errorf("screenにはlive・scenes・memory・jobs・settingsのいずれかを指定してください")
+		return nil, fmt.Errorf("screenにはlive・scenes・memory・schedules・settingsのいずれかを指定してください")
 	}
 }
 
@@ -35,13 +35,13 @@ func (t *Tool) Definition() map[string]any {
 - live: ホーム・メイン・アプリ・ホワイトボード
 - scenes: リモコン・SwitchBot
 - memory: メモリ・記録・記憶
-- jobs: 予約・スケジュール・ジョブ
+- schedules: スケジュール・予約・ジョブ
 - settings: 設定
-例: 「アプリに戻って」はlive、「SwitchBotを開いて」はscenes、「記憶の画面を見せて」はmemory、「スケジュール画面を開いて」はjobsです。`,
+例: 「アプリに戻って」はlive、「SwitchBotを開いて」はscenes、「記憶の画面を見せて」はmemory、「スケジュール画面を開いて」はschedulesです。`,
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{"screen": map[string]any{
-				"type": "string", "enum": []string{"live", "scenes", "memory", "jobs", "settings"},
+				"type": "string", "enum": []string{"live", "scenes", "memory", "schedules", "settings"},
 			}},
 			"required": []string{"screen"}, "additionalProperties": false,
 		},

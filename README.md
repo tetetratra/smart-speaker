@@ -12,7 +12,7 @@
 - ホワイトボード：調べた結果や補足を画面に書き出します
 - 外部サービスの操作：SwitchBot での家電操作、Web 検索、設定ファイルに登録した MCP サーバーのツール
 - 長期メモリ：会話から覚えておくことを抽出し、次の会話で使います。「覚えて」「忘れて」と頼むか、AIの提案に了承すると、その場で追加・変更・削除します（画面からも確認・編集できます）
-- 予約ジョブ：「10分後に起こして」「平日8時に〜して」などと会話から登録できます
+- スケジュール：「10分後に起こして」「平日8時に〜して」などと会話から登録できます
 - まどろみモード：発話には反応せず、キャラクターエリアのタップで半覚醒になり、会話が途切れるとまどろみに戻ります
 - 複数の端末：つないだまま、会話の音声（マイクと読み上げ）を受け持つ端末を1台選びます。設定画面か会話で切り替えられ、選ばなければ最後に接続した端末が受け持ちます
 - 手元の Mac の Claude Code に、調べものや文章作成などの作業を頼めます
@@ -45,7 +45,7 @@ docker compose up --build
 | `cmd/smart-speaker` | サーバーの起動処理と部品をつなぐ配線、読み上げ音声の選択などの HTTP API |
 | `cmd/local-verify-realtime` | 外部 API を使わずに動かす確認用のサーバー |
 | `internal/` | 会話処理（`components/realtime`・`conversationflow`・`decision`・`brain` など）、ツールの登録と実行（`tools/`）、会話の状態の保存（`states/`） |
-| `internal/features/<名前>` | 本体に組み込む機能（長期メモリ・まどろみ・予約ジョブ・ホワイトボード・画面切替・応答世代）。ストア・ツール・HTTP など 1 つの機能の部品を 1 つのディレクトリにまとめ、`cmd/smart-speaker` が直接つなぐ |
+| `internal/features/<名前>` | 本体に組み込む機能（長期メモリ・まどろみ・スケジュール・ホワイトボード・画面切替・応答世代）。ストア・ツール・HTTP など 1 つの機能の部品を 1 つのディレクトリにまとめ、`cmd/smart-speaker` が直接つなぐ |
 | `internal/plugin`、`internal/plugins/<名前>` | プラグインの受け口と、各プラグイン（config で有効にし、Plugin interface だけで本体とつながる機能） |
 | `web/` | ブラウザの画面（React）。`web/src` を、画面の切り替えと配線（`app/`）、本体の機能（`features/<名前>`）、任意機能（`plugins/<名前>`）、機能に依存しない土台（`shared/`）に分ける。依存は `app/` → `features/`・`plugins/` → `shared/` の一方向にする |
 | `services/agent-bridge` | Claude Code・Codex 連携のブリッジ |
@@ -161,7 +161,7 @@ flowchart LR
     rtIn["realtime-transcription<br/>Realtime連携（音声入力・文字起こし）"]
     rtOut["realtime-response<br/>Realtime連携（応答生成）"]
     toolset["ツール<br/>（下の図）"]
-    scheduler["automation<br/>予約ジョブ"]
+    scheduler["schedule<br/>スケジュール"]
     runner("script.Runner<br/>スクリプト実行")
     memoryCreator("memory.CreatorHook<br/>古い会話のメモリ化")
     gateway["gateway<br/>グラフの外との境目"]
@@ -174,7 +174,7 @@ flowchart LR
     subgraph g0["ストア"]
         historyStore[("conversationhistory<br/>会話履歴")]
         memoryStore[("memory<br/>長期メモリ")]
-        automationStore[("automations<br/>予約ジョブ")]
+        scheduleStore[("schedules<br/>スケジュール")]
     end
 
     memoryCreator <==>|"HTTPS<br/>メモリ抽出"| openaiResponses
@@ -198,8 +198,8 @@ flowchart LR
     rtOut -->|"EventResponseCandidate<br/>できあがった候補の文章"| flow
     flow -->|"EventGenerationChanged<br/>割り込みと判定して世代を進めた（遮られた記録を足させる）"| rtOut
     flow -->|"EventResponseRequest<br/>応答依頼（使う候補の文章・頭脳AIの話す内容）<br/>※候補を作れなかったら、判定のあとに応答を作らせる<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
-    recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（schedule.source が一致するジョブを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
-    scheduler -->|"ジョブのスクリプトを実行"| runner
+    recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（trigger.source が一致するスケジュールを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
+    scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"remind・ツールの呼び出しと結果・スクリプトの失敗"| scheduler
     scheduler -->|"EventConversationInput{ModelShouldRespond: true}<br/>remind<br/>EventConversationInput{}<br/>スクリプトから呼んだツールの記録・スクリプトの失敗"| recorder
     toolset -->|"Deliver<br/>Claude Codeの通知"| gateway
@@ -216,7 +216,7 @@ flowchart LR
     memoryCreator <-.->|"保存済みメモリの参照<br/>抽出結果の追加、更新、削除"| memoryStore
     recorder -->|"EventConversationRecordAdded<br/>画面に出す記録の追加"| chat
     chat ==>|"WebSocket<br/>記録の追加<br/>（ユーザーの発話は吹き出し、それ以外はホワイトボード）"| browser
-    scheduler <-.->|"期限の来た予約の読み出し・次回時刻の保存"| automationStore
+    scheduler <-.->|"期限の来たスケジュールの読み出し・次回時刻の保存"| scheduleStore
 ```
 
 ### ツール
@@ -224,7 +224,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     brain["brain<br/>頭脳AI"]
-    scheduler["automation<br/>予約ジョブ"]
+    scheduler["schedule<br/>スケジュール"]
     runner("script.Runner<br/>スクリプト実行")
     gateway["gateway<br/>グラフの外との境目"]
 
@@ -237,7 +237,7 @@ flowchart LR
         themeTool["set_theme<br/>画面の色"]
         displayTool["list_display<br/>select_display<br/>会話する端末"]
         volumeTool["【再生音量】<br/>get_playback_volume<br/>set_playback_volume"]
-        automationTool["register_job<br/>list_jobs<br/>update_job<br/>delete_job<br/>test_job<br/>予約"]
+        scheduleTool["register_schedule<br/>list_schedules<br/>update_schedule<br/>delete_schedule<br/>test_schedule<br/>スケジュール"]
         navigationTool["navigate_screen<br/>画面切替"]
         whiteboardTool["set_whiteboard<br/>ホワイトボード表示"]
         locationTool["【現在地】<br/>get_current_location"]
@@ -255,12 +255,12 @@ flowchart LR
     displayStore[("display<br/>接続中の端末・会話する端末（メモリのみ）")]
     themeStore[("theme<br/>画面の色（ライト・ダーク）")]
     volumeStore[("【再生音量】<br/>playbackvolume<br/>全端末の再生音量")]
-    automationStore[("automations<br/>予約ジョブ")]
+    scheduleStore[("schedules<br/>スケジュール")]
     locationStore[("【現在地】<br/>userlocation<br/>ユーザーの居場所")]
     browser{{"ブラウザ<br/>web/"}}
 
     brain -->|"ツール呼び出し（Web 検索は Responses API 組み込みのものを使う）"| toolset
-    scheduler -->|"ジョブのスクリプトを実行"| runner
+    scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"スクリプトからのツール呼び出し"| toolset
 
     claudeCodeTool <==>|"HTTP<br/>依頼・承認・取消・参照"| agentBridge
@@ -278,7 +278,7 @@ flowchart LR
     themeStore <==>|"WebSocket<br/>/ws/theme<br/>接続時・変更時の配信、画面からの変更"| browser
     volumeTool <-.->|"参照・切替"| volumeStore
     volumeStore <==>|"WebSocket<br/>/ws/playback-volume<br/>接続時・変更時の配信、画面からの変更"| browser
-    automationTool <-.->|"登録・一覧・更新・削除"| automationStore
+    scheduleTool <-.->|"登録・一覧・更新・削除"| scheduleStore
     locationTool -.->|"最後に受信した場所・更新日時の参照"| locationStore
     navigationTool ==>|"WebSocket<br/>/ws/chat の会話履歴の差分<br/>画面切替の依頼"| browser
     whiteboardTool ==>|"WebSocket<br/>会話履歴経由<br/>ホワイトボードの内容"| browser
@@ -314,9 +314,9 @@ flowchart LR
             bubble["SpeechBubble<br/>吹き出し"]
         end
         subgraph settings["SettingsScreen 設定画面"]
-            parts["状態表示・会話する端末・まどろみ・テーマ<br/>読み上げ音声・再生音量・MCP サーバー<br/>リモコン・メモリ・予約へのボタン"]
+            parts["状態表示・会話する端末・まどろみ・テーマ<br/>読み上げ音声・再生音量・MCP サーバー<br/>リモコン・メモリ・スケジュールへのボタン"]
         end
-        pages["ほかの画面<br/>メモリ・予約・リモコン"]
+        pages["ほかの画面<br/>メモリ・スケジュール・リモコン"]
     end
 
     subgraph server["サーバー"]
@@ -350,7 +350,7 @@ flowchart LR
     volume <==>|"playback_volume・set_playback_volume<br/>再生音量の配信・変更"| wsVolume
     settings <==>|"requestJSON<br/>/api/tts・/api/mcp/servers"| httpAPI
     settings ==>|"location.href<br/>/oauth/mcp/start?server=…<br/>認可を始める（画面ごと移動し、終わると設定画面へ戻る）"| oauthMCP
-    pages <==>|"requestJSON<br/>/api/memories・/api/jobs・/api/switchbot/scenes"| httpAPI
+    pages <==>|"requestJSON<br/>/api/memories・/api/schedules・/api/switchbot/scenes"| httpAPI
 ```
 
 ## 会話フロー

@@ -1,4 +1,4 @@
-package automation
+package schedule
 
 import (
 	"context"
@@ -7,16 +7,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tetetratra/smart-speaker/internal/features/automations"
+	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-// 購読可能な記録だけで、schedule.source が一致するジョブが動き、event に記録の中身が渡る。
-func TestSubscribableRecordRunsMatchingJob(t *testing.T) {
+// 購読可能な記録だけで、trigger.source が一致するスケジュールが動き、event に記録の中身が渡る。
+func TestSubscribableRecordRunsMatchingSchedule(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	ran := make(chan automations.Delivery, 4)
-	service, err := automations.New(filepath.Join(t.TempDir(), "jobs.json"), func(_ context.Context, d automations.Delivery) error {
+	ran := make(chan schedules.Delivery, 4)
+	service, err := schedules.New(filepath.Join(t.TempDir(), "schedules.json"), func(_ context.Context, d schedules.Delivery) error {
 		ran <- d
 		return nil
 	})
@@ -24,7 +24,7 @@ func TestSubscribableRecordRunsMatchingJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	service.SetSources(map[string]string{"user_location": "場所が変わった"})
-	if _, err := service.Create(automations.Spec{Name: "帰宅", Script: `remind("x")`, Schedule: automations.Schedule{Source: "user_location"}}, time.Now()); err != nil {
+	if _, err := service.Create(schedules.Spec{Name: "帰宅", Script: `remind("x")`, Trigger: schedules.Trigger{Source: "user_location"}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	s := New(service)
@@ -49,20 +49,20 @@ func TestSubscribableRecordRunsMatchingJob(t *testing.T) {
 			t.Fatalf("event の中身が不正: %s", d.Event)
 		}
 	case <-ctx.Done():
-		t.Fatal("ジョブが動きません")
+		t.Fatal("スケジュールが動きません")
 	}
 	select {
 	case d := <-ran:
-		t.Fatalf("余計にジョブが動きました: %#v", d)
+		t.Fatalf("余計にスケジュールが動きました: %#v", d)
 	case <-time.After(100 * time.Millisecond):
 	}
 }
 
-// 予約ジョブの実行結果は記録係（conversationrecorder）へ流し、購読可能にはしない。
+// スケジュールの実行結果は記録係（conversationrecorder）へ流し、購読可能にはしない。
 func TestDeliverEmitsNonSubscribableInput(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	service, err := automations.New(filepath.Join(t.TempDir(), "jobs.json"), nil)
+	service, err := schedules.New(filepath.Join(t.TempDir(), "schedules.json"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

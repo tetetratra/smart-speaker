@@ -7,7 +7,7 @@ const navigationRecord = (screen: string) => ({
 })
 
 test('画面切替ツールの成功結果から、最後に依頼された画面を選ぶ', () => {
-  for (const screen of ['live', 'scenes', 'memory', 'jobs', 'settings']) {
+  for (const screen of ['live', 'scenes', 'memory', 'schedules', 'settings']) {
     assert.equal(screenFromMessage({ type: 'conversation_records', records: [navigationRecord(screen)] }), screen)
   }
   assert.equal(screenFromMessage({ type: 'conversation_records', records: [navigationRecord('scenes'), navigationRecord('live')] }), 'live')
@@ -34,20 +34,20 @@ test('失敗・別のツール・不正な結果では画面を切り替えな�
 test('?ui= の値から画面を決める', () => {
   assert.equal(screenFromLocation('?ui=memory', '/'), 'memory')
   assert.equal(screenFromLocation('?ui=scenes', '/'), 'scenes')
-  assert.equal(screenFromLocation('?ui=jobs', '/'), 'jobs')
+  assert.equal(screenFromLocation('?ui=schedules', '/'), 'schedules')
   assert.equal(screenFromLocation('?ui=settings', '/'), 'settings')
   assert.equal(screenFromLocation('', '/'), 'live')
   assert.equal(screenFromLocation('?ui=unknown', '/'), 'live')
 })
 
 test('古いパスで開いた場合も受け付ける', () => {
-  assert.equal(screenFromLocation('', '/jobs/'), 'jobs')
+  assert.equal(screenFromLocation('', '/schedules/'), 'schedules')
   assert.equal(screenFromLocation('?ui=unknown', '/memory'), 'memory')
 })
 
 test('画面の URL を作るとき ui 以外のクエリを残す', () => {
   assert.equal(screenURL('memory', ''), '/?ui=memory')
-  assert.equal(screenURL('memory', '?debug=1&ui=jobs'), '/?debug=1&ui=memory')
-  assert.equal(screenURL('live', '?ui=jobs'), '/')
-  assert.equal(screenURL('live', '?debug=1&ui=jobs'), '/?debug=1')
+  assert.equal(screenURL('memory', '?debug=1&ui=schedules'), '/?debug=1&ui=memory')
+  assert.equal(screenURL('live', '?ui=schedules'), '/')
+  assert.equal(screenURL('live', '?debug=1&ui=schedules'), '/?debug=1')
 })

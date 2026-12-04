@@ -11,7 +11,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-// 温度・湿度・明るさの変化の記録の Source。予約ジョブの schedule.source に指定できる。
+// 温度・湿度・明るさの変化の記録の Source。スケジュールの trigger.source に指定できる。
 const (
 	TemperatureSource = "switchbot_temperature"
 	HumiditySource    = "switchbot_humidity"

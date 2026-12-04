@@ -1,4 +1,4 @@
-package automations
+package schedules
 
 import (
 	"encoding/json"
@@ -12,16 +12,16 @@ import (
 	"time"
 )
 
-// RegisterHTTP は、画面から予約ジョブを一覧・追加・変更・削除する API を mux に登録する。
+// RegisterHTTP は、画面からスケジュールを一覧・追加・変更・削除する API を mux に登録する。
 func RegisterHTTP(mux *http.ServeMux, service *Service) {
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if service == nil {
-			http.Error(w, "予約機能を利用できません", 503)
+			http.Error(w, "スケジュール機能を利用できません", 503)
 			return
 		}
-		id := strings.TrimPrefix(r.URL.Path, "/api/jobs/")
-		collection := r.URL.Path == "/api/jobs"
+		id := strings.TrimPrefix(r.URL.Path, "/api/schedules/")
+		collection := r.URL.Path == "/api/schedules"
 		testing := !collection && strings.HasSuffix(id, "/test")
 		if testing {
 			id = strings.TrimSuffix(id, "/test")
@@ -62,29 +62,29 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 			}
 			writeJSON(w, 200, map[string]any{"status": "succeeded"})
 		case collection && r.Method == http.MethodGet:
-			writeJSON(w, 200, map[string]any{"jobs": service.List(), "sources": automationSourceList(service)})
+			writeJSON(w, 200, map[string]any{"schedules": service.List(), "sources": triggerSourceList(service)})
 		case collection && r.Method == http.MethodPost:
 			var spec Spec
 			if !decode(&spec) {
 				return
 			}
-			job, err := service.Create(spec, time.Now())
+			schedule, err := service.Create(spec, time.Now())
 			if err != nil {
 				fail(err)
 				return
 			}
-			writeJSON(w, 201, map[string]any{"job": job})
+			writeJSON(w, 201, map[string]any{"schedule": schedule})
 		case !collection && !testing && r.Method == http.MethodPut:
 			var spec Spec
 			if !decode(&spec) {
 				return
 			}
-			job, err := service.Update(id, spec, time.Now())
+			schedule, err := service.Update(id, spec, time.Now())
 			if err != nil {
 				fail(err)
 				return
 			}
-			writeJSON(w, 200, map[string]any{"job": job})
+			writeJSON(w, 200, map[string]any{"schedule": schedule})
 		case !collection && !testing && r.Method == http.MethodDelete:
 			if err := service.Delete(id); err != nil {
 				fail(err)
@@ -102,22 +102,22 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 			w.WriteHeader(405)
 		}
 	}
-	mux.HandleFunc("/api/jobs", handler)
-	mux.HandleFunc("/api/jobs/", handler)
+	mux.HandleFunc("/api/schedules", handler)
+	mux.HandleFunc("/api/schedules/", handler)
 }
 
-// automationSource は、画面の予約の編集で schedule.source に選べる記録の Source。
-type automationSource struct {
+// triggerSource は、画面のスケジュールの編集で trigger.source に選べる記録の Source。
+type triggerSource struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
 
-// automationSourceList は、schedule.source に指定できる記録の Source を名前順に並べて返す。
-func automationSourceList(service *Service) []automationSource {
+// triggerSourceList は、trigger.source に指定できる記録の Source を名前順に並べて返す。
+func triggerSourceList(service *Service) []triggerSource {
 	sources := service.Sources()
-	list := make([]automationSource, 0, len(sources))
+	list := make([]triggerSource, 0, len(sources))
 	for name, description := range sources {
-		list = append(list, automationSource{Name: name, Description: description})
+		list = append(list, triggerSource{Name: name, Description: description})
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	return list

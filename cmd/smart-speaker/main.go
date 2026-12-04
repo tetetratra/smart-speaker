@@ -13,7 +13,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/app"
 	"github.com/tetetratra/smart-speaker/internal/components/audioframe"
 	"github.com/tetetratra/smart-speaker/internal/components/audiopace"
-	"github.com/tetetratra/smart-speaker/internal/components/automation"
 	"github.com/tetetratra/smart-speaker/internal/components/brain"
 	"github.com/tetetratra/smart-speaker/internal/components/conversationclock"
 	"github.com/tetetratra/smart-speaker/internal/components/conversationflow"
@@ -23,14 +22,15 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/realtime"
 	"github.com/tetetratra/smart-speaker/internal/components/rtcout"
 	"github.com/tetetratra/smart-speaker/internal/components/rtcpeer"
+	"github.com/tetetratra/smart-speaker/internal/components/schedule"
 	"github.com/tetetratra/smart-speaker/internal/components/speechsegment"
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
-	"github.com/tetetratra/smart-speaker/internal/features/automations"
-	"github.com/tetetratra/smart-speaker/internal/features/automations/script"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
+	"github.com/tetetratra/smart-speaker/internal/features/schedules"
+	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
@@ -81,7 +81,7 @@ func main() {
 	if unknown := plugin.UnknownNames(services.Plugins, cfg.PluginConfigNames()); len(unknown) > 0 {
 		log.Fatalf("config: config.yaml の plugins に、組み込まれていないプラグインの名前があります: %s", strings.Join(unknown, ", "))
 	}
-	services.Automations, err = automations.New(cfg.AutomationStorePath, func(ctx context.Context, delivery automations.Delivery) error {
+	services.Schedules, err = schedules.New(cfg.ScheduleStorePath, func(ctx context.Context, delivery schedules.Delivery) error {
 		if delivery.Test {
 			return services.Runner.TestWithEvent(ctx, delivery.ID, delivery.Name, delivery.Script, delivery.Event)
 		}
@@ -90,10 +90,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	services.Automations.SetSources(plugin.Sources(services.Plugins))
-	// 予約ジョブはグラフのコンポーネントで、実行結果は gateway を通さず記録係へ送る。
+	services.Schedules.SetSources(plugin.Sources(services.Plugins))
+	// スケジュールはグラフのコンポーネントで、実行結果は gateway を通さず記録係へ送る。
 	// Runner はコンポーネントより先に作るので、コンポーネントだけ先に作って送り口を渡す。
-	services.AutomationStage = automation.New(services.Automations)
+	services.ScheduleStage = schedule.New(services.Schedules)
 	services.WakeMode, err = wakemode.NewStore(cfg.WakeModeStorePath, wakemode.DefaultSettings())
 	if err != nil {
 		log.Fatal(err)
@@ -105,7 +105,7 @@ func main() {
 	services.Displays = display.NewStore()
 	services.Tools = buildToolRegistry(memoryStore, services)
 	executor := execution.NewDynamic(services.Tools.Handlers)
-	services.Runner = script.New(executor.Execute, services.AutomationStage.Deliver).WithTitle(executor.Title)
+	services.Runner = script.New(executor.Execute, services.ScheduleStage.Deliver).WithTitle(executor.Title)
 	server, chatStage, err := buildHTTPServer(cfg, memoryStore, services)
 	if err != nil {
 		log.Fatal(err)
@@ -149,11 +149,11 @@ func closeStages(stages ...*graph.Stage) {
 }
 
 type appStages struct {
-	chat, rtcpeer, session, transcription, response, recorder, flow, decision, brain, clock, segment, tts, frame, pace, output, gateway, automation *graph.Stage
+	chat, rtcpeer, session, transcription, response, recorder, flow, decision, brain, clock, segment, tts, frame, pace, output, gateway, schedule *graph.Stage
 }
 
 func (s appStages) all() []*graph.Stage {
-	return []*graph.Stage{s.chat, s.rtcpeer, s.session, s.transcription, s.response, s.recorder, s.flow, s.decision, s.brain, s.clock, s.segment, s.tts, s.frame, s.pace, s.output, s.gateway, s.automation}
+	return []*graph.Stage{s.chat, s.rtcpeer, s.session, s.transcription, s.response, s.recorder, s.flow, s.decision, s.brain, s.clock, s.segment, s.tts, s.frame, s.pace, s.output, s.gateway, s.schedule}
 }
 
 func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Store, services runtimeServices) (appStages, error) {
@@ -227,8 +227,8 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 		return appStages{}, err
 	}
 	stages.gateway = gw.Stage()
-	if services.AutomationStage != nil {
-		stages.automation = services.AutomationStage.Stage()
+	if services.ScheduleStage != nil {
+		stages.schedule = services.ScheduleStage.Stage()
 	}
 	stages.recorder = conversationrecorder.NewStage(conversationrecorder.Config{History: historyStore})
 	// 会話の時計は、最後に相手に向けた合図があってから一定時間たったら、それぞれの処理を呼ぶ。
@@ -271,11 +271,11 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *registry.Registry {
 	plugins := services.Plugins
 	return registry.New(registry.Config{AppContext: services.AppContext,
-		WakeMode:    services.WakeMode,
-		Theme:       services.Theme,
-		Displays:    services.Displays,
-		Automations: services.Automations,
-		Memory:      memoryStore,
+		WakeMode:  services.WakeMode,
+		Theme:     services.Theme,
+		Displays:  services.Displays,
+		Schedules: services.Schedules,
+		Memory:    memoryStore,
 		// MCP の認可の直後に増えたツールも使えるよう、プラグインのツールは呼ぶたびに集め直す。
 		PluginTools: func() []tools.Handler { return plugin.Tools(plugins) },
 	})
@@ -313,9 +313,9 @@ func wireGraph(g *graph.Graph, s appStages) {
 	connect(g, response, flow, types.EventResponseCandidate{})
 	gw := add(s.gateway)
 	connect(g, gw, recorder, types.EventConversationInput{})
-	automation := add(s.automation)
-	connect(g, recorder, automation, types.EventConversationInput{})
-	connect(g, automation, recorder, types.EventConversationInput{})
+	schedule := add(s.schedule)
+	connect(g, recorder, schedule, types.EventConversationInput{})
+	connect(g, schedule, recorder, types.EventConversationInput{})
 	connect(g, recorder, chat, types.EventConversationRecordAdded{})
 	output := add(s.output)
 	connect(g, peer, output, types.EventRTCPeerOutputSink{})

@@ -23,7 +23,7 @@ type Config struct {
 	WakeModeStorePath       string
 	ThemeStorePath          string
 	APIKey                  string
-	AutomationStorePath     string
+	ScheduleStorePath       string
 	ConversationHistoryPath string
 	RealtimeModel           string
 	RealtimeVAD             string
@@ -109,7 +109,7 @@ var legacyEnvVars = map[string]string{
 	"OPENAI_REALTIME_ENDPOINT":          "openai.realtime.endpoint",
 	"OPENAI_MEMORY_MODEL":               "memory.model",
 	"MEMORY_STORE_PATH":                 "memory.store_path",
-	"AUTOMATIONS_STORE_PATH":            "automations.store_path",
+	"SCHEDULES_STORE_PATH":              "schedules.store_path",
 	"CONVERSATION_IDLE_TIMEOUT_SECONDS": "conversation.idle_timeout_seconds",
 	"TTS_PROVIDER":                      "tts.provider",
 	"VOICEVOX_ENDPOINT":                 "tts.providers",
@@ -197,9 +197,9 @@ type configFile struct {
 		MemorizeAfterHours *int   `yaml:"memorize_after_hours"`
 		HistoryMaxBytes    *int   `yaml:"history_max_bytes"`
 	} `yaml:"memory"`
-	Automations struct {
+	Schedules struct {
 		StorePath string `yaml:"store_path"`
-	} `yaml:"automations"`
+	} `yaml:"schedules"`
 	TTS struct {
 		Providers []struct {
 			ID     string `yaml:"id"`
@@ -285,7 +285,7 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		},
 		WakeModeStorePath:       stringOr(file.Wake.StorePath, filepath.Join(dataDir, "wake-mode.json")),
 		ThemeStorePath:          filepath.Join(dataDir, "theme.json"),
-		AutomationStorePath:     stringOr(file.Automations.StorePath, filepath.Join(dataDir, "automations.json")),
+		ScheduleStorePath:       stringOr(file.Schedules.StorePath, filepath.Join(dataDir, "schedules.json")),
 		ConversationHistoryPath: filepath.Join(dataDir, "conversation-history.json"),
 		Memory:                  memoryCfg,
 		ConversationIdleTimeout: idleTimeout,

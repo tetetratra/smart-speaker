@@ -3,10 +3,10 @@ package registry
 import (
 	"context"
 
-	"github.com/tetetratra/smart-speaker/internal/features/automations"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/navigation"
+	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
@@ -27,12 +27,12 @@ type entry struct {
 
 // Config はツールの生成に必要な設定を持ちます。
 type Config struct {
-	AppContext  context.Context
-	WakeMode    *wakemode.Store
-	Theme       *theme.Store
-	Displays    *display.Store
-	Automations *automations.Service
-	Memory      *memory.Store
+	AppContext context.Context
+	WakeMode   *wakemode.Store
+	Theme      *theme.Store
+	Displays   *display.Store
+	Schedules  *schedules.Service
+	Memory     *memory.Store
 	// PluginTools は、いま使えるプラグインのツールを返す。Definitions と Handlers のたびに呼ぶ。
 	// tools.DefinitionProvider を実装しないものは登録しない。
 	PluginTools func() []tools.Handler
@@ -64,9 +64,9 @@ func New(cfg Config) *Registry {
 			toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 		}
 	}
-	if cfg.Automations != nil {
-		for _, operation := range []string{"register_job", "list_jobs", "update_job", "delete_job", "test_job"} {
-			t := &automations.Tool{Service: cfg.Automations, Operation: operation}
+	if cfg.Schedules != nil {
+		for _, operation := range []string{"register_schedule", "list_schedules", "update_schedule", "delete_schedule", "test_schedule"} {
+			t := &schedules.Tool{Service: cfg.Schedules, Operation: operation}
 			toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 		}
 	}

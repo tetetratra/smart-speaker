@@ -14,11 +14,11 @@ const (
 	RoleTool = "tool"
 	// RoleBackground は、頼んだ処理（Web 検索、Claude Code など）から、あとで届く結果や知らせ。
 	RoleBackground = "background"
-	// RoleSystem は、アプリ自身からの知らせ（予約ジョブの開始・remind・失敗、発話が遮られた記録、居場所の変化など）。
+	// RoleSystem は、アプリ自身からの知らせ（スケジュールの開始・remind・失敗、発話が遮られた記録、居場所の変化など）。
 	RoleSystem = "system"
 )
 
-// Role は送り元の種類で決める。予約ジョブから呼ばれたか（history_only）では変えない。
+// Role は送り元の種類で決める。スケジュールから呼ばれたか（history_only）では変えない。
 // 古い履歴ファイルには tool_call / tool_result の記録が残っているが、変換はしない。
 
 // ConversationRecord は LLM に渡す会話履歴の1件です。
@@ -27,14 +27,14 @@ type ConversationRecord struct {
 	Role         string
 	Text         string
 	GenerationID GenerationID
-	// Source は記録の中身を作った機能。ツールの記録ならツール名、それ以外は automation・claude_code・realtime など。
+	// Source は記録の中身を作った機能。ツールの記録ならツール名、それ以外は schedule・claude_code・realtime など。
 	// ツール名に合わせて、スネークケースの1語にする。
 	Source    string
 	Metadata  map[string]any
 	CreatedAt time.Time
 	// 以下は画面の表示用。Text はモデル向けに今の形のまま残し、同じ内容を重ねて持つ。
 	// 古い履歴ファイルには無い項目なので、空なら保存しない。
-	// Title は何についての記録か（予定の件名、検索のクエリ、予約ジョブの名前など）。件名がなければ空。
+	// Title は何についての記録か（予定の件名、検索のクエリ、スケジュールの名前など）。件名がなければ空。
 	Title     string `json:",omitempty"`
 	External  bool   `json:",omitempty"`
 	CallID    string `json:",omitempty"`

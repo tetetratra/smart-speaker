@@ -78,7 +78,7 @@ test("続きの依頼は resume を使い、タグは付け直さない", async 
 });
 
 test("開始応答より早い承認依頼と完了の両方に開始時のcontextを付ける", async () => {
-  const context = { delivery: "history_only", automation_id: "a1", nested: { unknown: [1, "日本語", null] } };
+  const context = { delivery: "history_only", schedule_id: "a1", nested: { unknown: [1, "日本語", null] } };
   const expected = structuredClone(context);
   let startReturned = false;
   const { manager, broker, events, finished } = setup(async function* (options) {

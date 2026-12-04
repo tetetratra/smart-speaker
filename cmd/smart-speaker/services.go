@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"github.com/tetetratra/smart-speaker/internal/components/automation"
 	"github.com/tetetratra/smart-speaker/internal/components/gateway"
+	"github.com/tetetratra/smart-speaker/internal/components/schedule"
 
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
-	"github.com/tetetratra/smart-speaker/internal/features/automations"
-	"github.com/tetetratra/smart-speaker/internal/features/automations/script"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
+	"github.com/tetetratra/smart-speaker/internal/features/schedules"
+	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
@@ -29,10 +29,10 @@ type runtimeServices struct {
 	// Theme は全画面で共通の色（ライト・ダーク）。
 	Theme *theme.Store
 	// Displays は接続中の端末と、会話の音声を受け持つ端末。nil なら全端末で音声をやりとりする。
-	Displays    *display.Store
-	Automations *automations.Service
-	// AutomationStage は予約ジョブのコンポーネント。nil ならグラフに載せない。
-	AutomationStage *automation.Stage
+	Displays  *display.Store
+	Schedules *schedules.Service
+	// ScheduleStage はスケジュールのコンポーネント。nil ならグラフに載せない。
+	ScheduleStage *schedule.Stage
 	// Gateway はグラフの外とグラフの境目。nil なら buildStages で作る。
 	Gateway *gateway.Gateway
 	// Deliver は Gateway を通して会話へ1件届ける。Claude Codeの通知・位置の変化が使う。

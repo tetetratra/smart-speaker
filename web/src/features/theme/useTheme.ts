@@ -12,7 +12,7 @@ export type ThemeState = {
 }
 
 // 画面の色をサーバーから購読し、<html data-theme> に反映する。
-// 予約ジョブなどで切り替わったときも、すべての画面に同じ値が届く。
+// スケジュールなどで切り替わったときも、すべての画面に同じ値が届く。
 export function useTheme(): ThemeState {
   const [mode, setMode] = useState<ThemeMode>()
   const [error, setError] = useState('')

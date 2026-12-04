@@ -49,7 +49,7 @@ test("4xxは再送しない", async () => {
 });
 
 test("contextの未知キーと入れ子は同じevent_idの再送でも保持する", async () => {
-  const context = { delivery: "history_only", automation_id: "a1", unknown: { values: [null, 1, "あ"] } };
+  const context = { delivery: "history_only", schedule_id: "a1", unknown: { values: [null, 1, "あ"] } };
   const { n, bodies } = notifier([new Error("down"), 503, 202]);
   assert.equal(await n.send({ ...event, context }, new Date(60_000)), true);
   assert.equal(bodies.length, 3);
