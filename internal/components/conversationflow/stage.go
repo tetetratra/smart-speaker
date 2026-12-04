@@ -1,6 +1,6 @@
 // Package conversationflow は会話の流れを決める。会話の記録（conversationrecorder が保存したもの）を受け取り、
 // ユーザーの発話なら振り分け（decision）を頼み、判定結果に応じて頭脳AI（brain）に任せたり、realtime-response に応答を頼んだりする。
-// 後から届いた結果や知らせで応答を求めるもの（ModelShouldRespond）は、頭脳AIに回す。
+// 後から届いた結果や知らせで応答を求めるもの（ModelShouldRespond）と、チャット画面での入力は、頭脳AIに回す。
 //
 // 書き起こし・振り分けを待ってから応答を作ると、一次応答まで時間がかかる。そこで、発話が確定した時点で
 // 「そのまま返す場合の応答」と「頭脳AIに任せる場合の一次応答」の候補を realtime-response に作らせておき、
@@ -139,6 +139,12 @@ func (s *stage) candidateReady(ctx context.Context, r types.ResponseCandidateRes
 func (s *stage) record(ctx context.Context, input types.ConversationInput) {
 	record := input.Record
 	switch {
+	case record.Source == types.ChatSource:
+		// チャット画面での入力は、振り分けを通さず頭脳AIに任せる。世代は進めないので、音声の読み上げは止めない。
+		// 頭脳AIの返答（agent）は画面に出す本文で、Realtime には渡さない。
+		if record.Role == types.RoleUser {
+			s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: uuid.NewString(), Chat: true}})
+		}
 	case !input.ModelAlreadyKnows && input.ModelShouldRespond:
 		// 後から届いた結果や知らせへの対応は、頭脳AIが会話の履歴を読んで考える。
 		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: uuid.NewString()}})

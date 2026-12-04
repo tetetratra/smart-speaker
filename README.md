@@ -10,6 +10,7 @@
 
 - 音声での会話。話しはじめると、読み上げ中の返答を止めて聞き取ります
 - ホワイトボード：調べた結果や補足を画面に書き出します
+- チャット画面：スマホで `/?ui=chat` を開くと、文字（またはボタンで切り替える音声入力）で頭脳AIに直接頼め、返答は文字で出ます。スピーカーとの会話も同じ履歴で並びます
 - 外部サービスの操作：SwitchBot での家電操作、Web 検索、設定ファイルに登録した MCP サーバーのツール
 - 長期メモリ：会話から覚えておくことを抽出し、次の会話で使います。「覚えて」「忘れて」と頼むか、AIの提案に了承すると、その場で追加・変更・削除します（画面からも確認・編集できます）
 - 予約ジョブ：「10分後に起こして」「平日8時に〜して」などと会話から登録できます
@@ -146,6 +147,7 @@ flowchart LR
 ユーザーが話し始めると、読み上げは捨てずに一時停止します。判定が「もう少し聞く」「応答しない」（相槌など）なら止めた位置から再開し、頭脳AIもそのまま考え続けます。「そのまま返す」「頭脳AIに任せる」なら、会話の流れが世代を進めて、止めていた読み上げと前のターンを捨てます。
 判定を待ってから応答を作ると遅れるので、会話の流れは発話が確定した時点で、そのまま返す場合の応答と一次応答の候補を realtime-response に作らせておき、判定が出たら使うほうを話させます。何を・いつ・どの順で話すかは会話の流れが決め、realtime（session・transcription・response）は Realtime API とのやりとりだけを受け持ちます。
 記録はすべて記録係（conversationrecorder）が保存してから会話の流れへ渡すので、振り分けと頭脳AIが読む履歴には、今回の発話や頭脳AIの話す内容が入っています。
+チャット画面からの入力は振り分けを通さず、会話の流れがそのまま頭脳AIに任せます。頭脳AIは返答を読み上げさせず、画面に出す本文として記録します。停止ボタンを押すと、考えている途中のチャットの依頼だけを打ち切ります。
 会話が続いているかは、会話の時計（conversationclock）の1か所で測ります。時計が進むのは、振り分けが相手にすると判定した発話（独り言・物音などの ignore 以外）と、タップで半覚醒になったときだけです。最後に進んでから一定時間たったら、時計がセッションの張り直し・まどろみに戻す・メモリ化を呼びます。
 
 ```mermaid
@@ -182,7 +184,7 @@ flowchart LR
     brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの Web 検索"| openaiResponses
     rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話（Realtime が会話の外の応答で書き起こしたもの）"| recorder
     rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録（割り込みと判定されたあとに足す）"| recorder
-    brain -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録・話す内容"| recorder
+    brain -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録・話す内容<br/>チャットへの返答（画面に出す）"| recorder
     recorder -->|"EventConversationInput<br/>保存した記録（すべて）"| flow
     flow -->|"EventDecisionRequest<br/>ユーザーの発話の判定依頼<br/>（話している途中で止めたかの印つき）"| decision
     decision -->|"EventDecision<br/>そのまま返す・頭脳AIに任せる・もう少し聞く・応答しない"| flow
@@ -191,7 +193,7 @@ flowchart LR
     clock -->|"TalkAction<br/>会話のたびに最後の会話の時刻を知らせる<br/>（張り直すかは realtime-session が決める）"| rtSession
     rtSession -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>セッション開始の目印（振り分けが今のセッションの範囲を知るため）"| recorder
     clock -->|"IdleAction<br/>会話が途切れたら、古い会話をメモリ化させる"| memoryCreator
-    flow -->|"EventBrainRequest<br/>判定で任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応"| brain
+    flow -->|"EventBrainRequest<br/>判定で任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応<br/>チャットの入力（Chat: true）"| brain
     brain -->|"ツール呼び出し"| toolset
     rtIn -->|"EventUtteranceCommitted<br/>発話が確定した（書き起こしはまだ）"| flow
     flow -->|"EventResponseCandidates<br/>判定を待たずに、そのまま返す応答と一次応答の候補を作らせる"| rtOut
@@ -215,7 +217,11 @@ flowchart LR
     memoryStore -.->|"推論に渡す長期メモリ"| brain
     memoryCreator <-.->|"保存済みメモリの参照<br/>抽出結果の追加、更新、削除"| memoryStore
     recorder -->|"EventConversationRecordAdded<br/>画面に出す記録の追加"| chat
-    chat ==>|"WebSocket<br/>記録の追加<br/>（ユーザーの発話は吹き出し、それ以外はホワイトボード）"| browser
+    chat ==>|"WebSocket<br/>記録の追加<br/>（メイン画面では、ユーザーの発話は吹き出し、それ以外はホワイトボード）"| browser
+    browser ==>|"WebSocket<br/>chat_input・chat_stop<br/>チャット画面の入力・停止"| chat
+    chat -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>チャットの入力"| recorder
+    chat -->|"EventConversationActive<br/>チャットの入力があった"| clock
+    chat -->|"EventBrainCancel<br/>チャットの依頼の停止"| brain
     scheduler <-.->|"期限の来た予約の読み出し・次回時刻の保存"| automationStore
 ```
 
@@ -318,6 +324,11 @@ flowchart LR
         end
         pages["ほかの画面<br/>メモリ・予約・リモコン"]
     end
+    subgraph chatApp["ChatApp チャット画面（?ui=chat。App とは別に描き、音声接続をしない）"]
+        chatScreen["ChatScreen<br/>タイムライン・入力欄"]
+        chatSession["useChatSession<br/>チャットの接続と会話の記録"]
+        voiceInput["useVoiceInput<br/>録音・文字起こし"]
+    end
 
     subgraph server["サーバー"]
         chat{{"wschat<br/>/ws/chat"}}
@@ -351,6 +362,10 @@ flowchart LR
     settings <==>|"requestJSON<br/>/api/tts・/api/mcp/servers"| httpAPI
     settings ==>|"location.href<br/>/oauth/mcp/start?server=…<br/>認可を始める（画面ごと移動し、終わると設定画面へ戻る）"| oauthMCP
     pages <==>|"requestJSON<br/>/api/memories・/api/jobs・/api/switchbot/scenes"| httpAPI
+    chatSession -->|"会話の記録・送信・停止"| chatScreen
+    voiceInput -->|"起こした文を入力欄に足す"| chatScreen
+    chatSession <==>|"load_history・conversation_history<br/>開いたときに会話履歴を読み込む<br/>chat_input・chat_stop・conversation_records<br/>入力・停止・記録の追加"| chat
+    voiceInput ==>|"fetch<br/>/api/transcribe<br/>録音を文字に起こす"| httpAPI
 ```
 
 ## 会話フロー

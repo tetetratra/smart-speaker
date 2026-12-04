@@ -241,3 +241,9 @@ test('返答待ち中に音声の検出・終了が重なっても、確定し�
   assert.equal(state.waitingForResponse, true)
   assert.equal(bubbleOf(state).visible, true)
 })
+
+test('チャット画面での入力は吹き出しに出さず、ホワイトボードの記録にする', () => {
+  const chat = { ...record('c1', 'user', 'チャットの入力'), source: 'chat' }
+  const { utterances, others } = splitRecords([chat])
+  assert.deepEqual([utterances, others.map(r => r.id)], [[], ['c1']])
+})

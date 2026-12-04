@@ -60,6 +60,12 @@ openai:
     # テスト用の Responses API の接続先。通常は指定しません。既定: なし（OpenAI の公式エンドポイント）
     # endpoint: ""
 
+  transcription:
+    # チャット画面で録音した声を文字にする、文字起こし API のモデル。既定: "gpt-transcribe"
+    # model: "gpt-transcribe"
+    # テスト用の接続先。通常は指定しません。既定: なし（OpenAI の公式エンドポイント）
+    # endpoint: ""
+
 conversation:
   # 古い会話履歴を長期メモリ化する無操作時間（秒）。この時間黙ったときに、memory.memorize_after_hours・memory.history_max_bytes の条件に当たる会話をメモリ化します。0 で無効。既定: 1800
   # idle_timeout_seconds: 1800

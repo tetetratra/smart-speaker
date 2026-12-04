@@ -41,6 +41,10 @@ func New(ctx context.Context) (*Backend, http.Handler) {
 	mux.HandleFunc("/realtime", b.realtime)
 	mux.HandleFunc("/decisions", b.decisions)
 	mux.HandleFunc("/responses", b.responses)
+	mux.HandleFunc("/audio/transcriptions", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"text": "文字起こしの確認"})
+	})
 	// TTSのアダプタの代わり。どの文でも同じ合成音のWAVを返す。
 	mux.HandleFunc("/tts", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "audio/wav")
@@ -229,14 +233,36 @@ func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{"answers": []any{map[string]any{"type": "choice", "name": "turn", "choice": choice, "confidence": 1}}})
 }
 
+// chatMarker は、チャット画面からの依頼の入力にだけ入る文字列（依頼の文で最後のチャットの入力を指すところ）。
+const chatMarker = "最後の user(chat) の記録"
+
+// slowPrefix で始まるチャットの入力には、停止を確かめられるよう、すぐには返答しない。
+const slowPrefix = "ゆっくり"
+
+// chatAnswer は、偽の頭脳AIがチャットへ返す Markdown の本文。
+const chatAnswer = "**頭脳AIの答え**です。\n\n- 箇条書きの1つ目\n- 箇条書きの2つ目\n\n| 項目 | 値 |\n|---|---|\n| 天気 | 晴れ |\n"
+
 // responses は頭脳AI（Responses API）の代わり。ホワイトボードの依頼なら set_whiteboard を呼び、結果が届いたら話す内容を返す。
+// チャット画面からの依頼は、ツールを呼ばずに Markdown の本文を返す。
 func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
 	var payload struct{ Input []map[string]any }
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload) != nil || len(payload.Input) == 0 {
 		http.Error(w, "invalid", 400)
 		return
 	}
-	prompt, _ := payload.Input[0]["content"].(string)
+	prompt := inputText(payload.Input[0]["content"])
+	if strings.Contains(prompt, chatMarker) {
+		if i := strings.LastIndex(prompt, "user(chat): "); i >= 0 && strings.HasPrefix(prompt[i+len("user(chat): "):], slowPrefix) {
+			select {
+			case <-time.After(30 * time.Second):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": chatAnswer}}}}})
+		return
+	}
 	content := ""
 	if i := strings.LastIndex(prompt, whiteboardPrefix); i >= 0 {
 		content, _, _ = strings.Cut(prompt[i+len(whiteboardPrefix):], "\n")
@@ -249,6 +275,22 @@ func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"output": output})
+}
+
+// inputText は、入力のメッセージの content（文字列か、input_text の部分の配列）を1つの文字列にする。
+func inputText(content any) string {
+	if text, ok := content.(string); ok {
+		return text
+	}
+	var text strings.Builder
+	parts, _ := content.([]any)
+	for _, part := range parts {
+		if m, ok := part.(map[string]any); ok {
+			s, _ := m["text"].(string)
+			text.WriteString(s)
+		}
+	}
+	return text.String()
 }
 
 func toneWAV() []byte {

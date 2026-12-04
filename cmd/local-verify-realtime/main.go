@@ -54,6 +54,8 @@ openai:
     endpoint: %q
   brain:
     endpoint: %q
+  transcription:
+    endpoint: %q
 conversation:
   idle_timeout_seconds: 0
 memory:
@@ -62,7 +64,7 @@ tts:
   providers:
     - id: local
       url: %q
-`, *addr, "ws://"+*fixtureAddr+"/realtime", base+"/decisions", base+"/responses", filepath.Join(dir, "memories.json"), base+"/tts")
+`, *addr, "ws://"+*fixtureAddr+"/realtime", base+"/decisions", base+"/responses", base+"/audio/transcriptions", filepath.Join(dir, "memories.json"), base+"/tts")
 	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
 		log.Fatal(err)
 	}

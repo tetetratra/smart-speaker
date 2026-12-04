@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { screenFromLocation, screenFromMessage, screenURL } from './routes.ts'
+import { isChatLocation, screenFromLocation, screenFromMessage, screenURL } from './routes.ts'
 
 const navigationRecord = (screen: string) => ({
   role: 'tool', source: 'navigate_screen', output: JSON.stringify({ screen, requested: true }),
@@ -50,4 +50,11 @@ test('画面の URL を作るとき ui 以外のクエリを残す', () => {
   assert.equal(screenURL('memory', '?debug=1&ui=jobs'), '/?debug=1&ui=memory')
   assert.equal(screenURL('live', '?ui=jobs'), '/')
   assert.equal(screenURL('live', '?debug=1&ui=jobs'), '/?debug=1')
+})
+
+test('?ui=chat のときだけチャット画面を開く', () => {
+  assert.equal(isChatLocation('?ui=chat'), true)
+  assert.equal(isChatLocation('?ui=chat&debug=1'), true)
+  assert.equal(isChatLocation(''), false)
+  assert.equal(isChatLocation('?ui=settings'), false)
 })

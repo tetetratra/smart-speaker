@@ -1,14 +1,10 @@
 import React, { useEffect, useMemo, useRef } from 'react'
 import type { PlaybackSpeech } from '../conversation/sessionReducer'
 import { createWhiteboardAutoScroll, whiteboardScrollSpeed, WHITEBOARD_FIXED_SPEED, type SpeechTiming, type WhiteboardAutoScroll } from './autoScroll'
-import { entryTone, whiteboardEvents, type HistoryEntry } from './history'
+import { whiteboardEvents, type HistoryEntry } from './history'
+import { HistoryEntryView } from './HistoryEntryView'
 import './Whiteboard.css'
 export type { HistoryEntry } from './history'
-
-function prettyJSON(value: string) {
-  if (!value) return '（なし）'
-  try { return JSON.stringify(JSON.parse(value), null, 2) } catch { return value }
-}
 
 // speech は今再生中の読み上げ区間。書き込みのスクロールの速さを読み上げに合わせるのに使う。
 export function Whiteboard({ tools, speech }: { tools: HistoryEntry[]; speech?: PlaybackSpeech }) {
@@ -77,35 +73,7 @@ export function Whiteboard({ tools, speech }: { tools: HistoryEntry[]; speech?: 
           if (event.kind === 'board') {
             return <div key={event.id} className="live-board-event live-board-entry">{event.content}</div>
           }
-          const entry = event.entry
-          const title = entry.title?.trim()
-          const tone = entryTone(entry)
-          return (
-            <details key={event.id} className="live-board-event live-tool-entry" onToggle={event => {
-              if (event.currentTarget.open) follow.current = false
-            }}>
-              <summary className={`live-tool-toast ${tone}`}>
-                <span className="live-tool-toast-tool">
-                  <span className="live-tool-entry-name">{entry.name}{title && ': '}</span>
-                  {title && <span className="live-tool-entry-title" title={entry.title!}>{title}</span>}
-                </span>
-                <span className="live-tool-entry-status">▾</span>
-              </summary>
-              <div className="live-tool-entry-body">
-                {entry.kind === 'inbound' ? <>
-                  <p>{new Date(event.timestamp).toLocaleString('ja-JP')}<br />出どころ: {entry.name}{entry.error && <><br />失敗: {entry.error}</>}</p>
-                  <h3>モデルに渡した本文</h3>
-                  <pre>{entry.text}</pre>
-                </> : <>
-                  <p>{new Date(event.timestamp).toLocaleString('ja-JP')}{entry.error && '（失敗）'}<br />呼び出しID: {entry.call_id || '（なし）'}</p>
-                  <h3>引数</h3>
-                  <pre>{prettyJSON(entry.arguments)}</pre>
-                  <h3>レスポンス</h3>
-                  <pre>{prettyJSON(entry.output)}</pre>
-                </>}
-              </div>
-            </details>
-          )
+          return <HistoryEntryView key={event.id} entry={event.entry} timestamp={event.timestamp} onOpen={() => { follow.current = false }} />
         })}
       </div>
     </div>

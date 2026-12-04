@@ -248,3 +248,27 @@ func TestPausedSpeechIsPassedToDecision(t *testing.T) {
 		t.Fatal(req)
 	}
 }
+
+// チャット画面での入力は、振り分けを通さず頭脳AIに任せる。世代は進めず、読み上げも止めない。
+func TestChatInputGoesStraightToBrain(t *testing.T) {
+	s := testStage()
+	gen := s.cfg.Generation.Current()
+	s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{
+		Record: types.ConversationRecord{Role: types.RoleUser, Source: types.ChatSource, Text: "明日の予定は？"}, ModelAlreadyKnows: true}})
+	req := s.next(t).(types.EventBrainRequest)
+	if !req.Chat || req.GenerationID != 0 || req.RequestID == "" {
+		t.Fatal(req)
+	}
+	s.none(t)
+	if s.cfg.Generation.Current() != gen || s.turn != nil || s.judging != nil {
+		t.Fatal("音声の会話の状態が変わりました")
+	}
+}
+
+// 頭脳AIのチャットへの返答は画面に出すだけで、Realtime には渡さない。
+func TestChatAnswerIsNotSpoken(t *testing.T) {
+	s := testStage()
+	s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{
+		Record: types.ConversationRecord{Role: types.RoleAgent, Source: types.ChatSource, Text: "明日は予定がありません。"}, ModelAlreadyKnows: true}})
+	s.none(t)
+}

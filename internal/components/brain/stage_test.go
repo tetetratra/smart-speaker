@@ -87,7 +87,7 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 	}}
 	tool := &lightTool{}
 	s := testStage(t, api, tool)
-	s.think(context.Background(), types.BrainRequest{RequestID: "req1", GenerationID: s.cfg.Generation.Current()})
+	s.think(context.Background(), context.Background(), types.BrainRequest{RequestID: "req1", GenerationID: s.cfg.Generation.Current()})
 	if len(tool.calls) != 1 || tool.calls[0]["scene"] != "消灯" {
 		t.Fatal(tool.calls)
 	}
@@ -144,7 +144,7 @@ func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 	s := testStage(t, &fakeAPI{}, &lightTool{})
 	parts := func() []map[string]any {
 		var m map[string]any
-		_ = json.Unmarshal(s.prompt(), &m)
+		_ = json.Unmarshal(s.prompt(false), &m)
 		var out []map[string]any
 		for _, part := range m["content"].([]any) {
 			out = append(out, part.(map[string]any))
@@ -183,12 +183,12 @@ func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 func TestThinkReportsNothingToSayAndFailure(t *testing.T) {
 	api := &fakeAPI{replies: []string{`{"output":[]}`, `broken`}}
 	s := testStage(t, api, &lightTool{})
-	s.think(context.Background(), types.BrainRequest{RequestID: "empty"})
+	s.think(context.Background(), context.Background(), types.BrainRequest{RequestID: "empty"})
 	empty := records(s)[0]
 	if empty.Record.Text != nothingToSayText || api.payloads[0]["model"] != "brain-model" {
 		t.Fatal(empty)
 	}
-	s.think(context.Background(), types.BrainRequest{RequestID: "failed"})
+	s.think(context.Background(), context.Background(), types.BrainRequest{RequestID: "failed"})
 	failed := records(s)[0]
 	if failed.Record.Text != failedText {
 		t.Fatal(failed)
@@ -204,7 +204,7 @@ func TestThinkStopsWhenGenerationAdvances(t *testing.T) {
 	s := testStage(t, api, tool)
 	gen := s.cfg.Generation.Current()
 	s.cfg.Executor = execution.New(map[string]tools.Handler{"switchbot_execute_scene": advancing{tool: tool, gen: s.cfg.Generation}})
-	s.think(context.Background(), types.BrainRequest{RequestID: "req1", GenerationID: gen})
+	s.think(context.Background(), context.Background(), types.BrainRequest{RequestID: "req1", GenerationID: gen})
 	got := records(s)
 	if len(api.payloads) != 1 || len(got) != 2 || got[0].Record.Role != types.RoleTool || got[1].Record.Text != abortedText {
 		t.Fatal(len(api.payloads), got)
@@ -233,5 +233,118 @@ func TestSpeakableRemovesCitationsLinksAndEmphasis(t *testing.T) {
 		if got := speakable(in); got != want {
 			t.Fatalf("%q => %q", in, got)
 		}
+	}
+}
+
+// チャット画面からの依頼には、Realtime を通さずに画面へ出す agent(chat) の記録で返す。リンクと Markdown は残し、引用の印だけを取り除く。
+// 指示とツールは音声の依頼と同じにして、末尾の依頼の文だけをチャット用にする。
+func TestChatRequestReturnsVisibleAnswer(t *testing.T) {
+	api := &fakeAPI{replies: []string{
+		`{"output":[{"type":"message","content":[{"type":"output_text","text":"**明日**は晴れ。[気象庁](https://www.jma.go.jp/) citeturn0search0"}]}]}`,
+	}}
+	s := testStage(t, api, &lightTool{})
+	s.think(context.Background(), context.Background(), types.BrainRequest{RequestID: "chat1", Chat: true})
+	got := records(s)
+	if len(got) != 1 {
+		t.Fatal(got)
+	}
+	answer := got[0]
+	if answer.Record.Role != types.RoleAgent || answer.Record.Source != types.ChatSource || answer.UserAlreadyKnows || !answer.ModelAlreadyKnows ||
+		answer.Record.Text != "**明日**は晴れ。[気象庁](https://www.jma.go.jp/)" || answer.Record.Metadata[types.BrainRequestMetadataKey] != "chat1" {
+		t.Fatal(answer)
+	}
+	payload := api.payloads[0]
+	prompt := promptText(payload)
+	if !strings.Contains(prompt, chatRequestInstructions) || strings.Contains(prompt, requestInstructions) || payload["instructions"] != "頭脳AIの指示" {
+		t.Fatal("依頼の文がチャット用になっていません", prompt)
+	}
+}
+
+// チャット画面からの依頼で答えを用意できなかったときは、画面にそのまま出す文で返す。
+func TestChatRequestReportsNothingToSayAndFailure(t *testing.T) {
+	api := &fakeAPI{replies: []string{`{"output":[]}`, `broken`}}
+	s := testStage(t, api, &lightTool{})
+	s.think(context.Background(), context.Background(), types.BrainRequest{RequestID: "empty", Chat: true})
+	if got := records(s)[0]; got.Record.Text != chatNothingText || got.Record.Source != types.ChatSource {
+		t.Fatal(got)
+	}
+	s.think(context.Background(), context.Background(), types.BrainRequest{RequestID: "failed", Chat: true})
+	if got := records(s)[0]; got.Record.Text != chatFailedText || got.Record.Source != types.ChatSource {
+		t.Fatal(got)
+	}
+}
+
+// blockingAPI は、応答を返さずに、release が閉じるか呼び出しが取り消されるまで待つ API。
+type blockingAPI struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	b.started <- struct{}{}
+	select {
+	case <-b.release:
+		_, _ = w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"答え"}]}]}`))
+	case <-r.Context().Done():
+	}
+}
+
+// runStage は、依頼を受ける run を動かし、依頼を送るチャネルを返す。
+func runStage(t *testing.T, api http.Handler) (*stage, chan types.Event) {
+	t.Helper()
+	s := testStage(t, &fakeAPI{}, &lightTool{})
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+	s.cfg.Endpoint, s.cfg.Client = server.URL, server.Client()
+	upstream := make(chan types.Event)
+	s.node.Upstream = upstream
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	return s, upstream
+}
+
+func nextRecord(t *testing.T, s *stage) types.ConversationRecord {
+	t.Helper()
+	select {
+	case e := <-s.node.Downstream:
+		return e.(types.EventConversationInput).Record
+	case <-time.After(5 * time.Second):
+		t.Fatal("記録が返ってきません")
+		return types.ConversationRecord{}
+	}
+}
+
+// チャット画面で停止されたら、API の応答を待たずにやめて「停止しました」を返す。
+func TestChatRequestStopsOnCancel(t *testing.T) {
+	api := &blockingAPI{started: make(chan struct{}, 1), release: make(chan struct{})}
+	s, upstream := runStage(t, api)
+	// テストのサーバーを閉じられるよう、最後に待たせている応答を解く。
+	t.Cleanup(func() { close(api.release) })
+	upstream <- types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: "chat1", Chat: true}}
+	<-api.started
+	upstream <- types.EventBrainCancel{}
+	if got := nextRecord(t, s); got.Text != chatStoppedText || got.Source != types.ChatSource || got.Role != types.RoleAgent {
+		t.Fatal(got)
+	}
+}
+
+// 停止で打ち切るのはチャット画面からの依頼だけで、音声の会話からの依頼は考え続ける。
+func TestCancelDoesNotStopVoiceRequest(t *testing.T) {
+	api := &blockingAPI{started: make(chan struct{}, 1), release: make(chan struct{})}
+	s, upstream := runStage(t, api)
+	upstream <- types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: "voice1"}}
+	<-api.started
+	upstream <- types.EventBrainCancel{}
+	close(api.release)
+	if got := nextRecord(t, s); got.Text != "答え" || got.Source != types.BrainSource {
+		t.Fatal(got)
 	}
 }

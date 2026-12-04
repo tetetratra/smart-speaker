@@ -12,10 +12,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"nhooyr.io/websocket"
 
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/graph"
+	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -23,13 +25,15 @@ import (
 // pushes graph events to the connected client, and receives WebRTC signaling
 // messages from the client.
 // displays には接続した端末を登録し、端末の一覧と選択の変更を各接続へ送る。nil なら端末を扱わない。
-func NewStage(mux *http.ServeMux, displays *display.Store) *graph.Stage {
+// チャット画面からの入力と停止も受け取り、会話の記録と頭脳AIへ流す。history は、チャット画面を開いたときに送る会話履歴。
+func NewStage(mux *http.ServeMux, displays *display.Store, history *conversationhistory.Store) *graph.Stage {
 	holder := &connHolder{}
 	c := &chatWS{
 		upstream:   make(chan types.Event),
 		downstream: make(chan types.Event),
 		holder:     holder,
 		displays:   displays,
+		history:    history,
 	}
 	mux.HandleFunc("/ws/chat", c.handleWS)
 	c.node = &graph.Stage{
@@ -105,6 +109,7 @@ type chatWS struct {
 	downstream chan types.Event
 	holder     *connHolder
 	displays   *display.Store
+	history    *conversationhistory.Store
 	once       sync.Once
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -274,6 +279,7 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			SDP       string                 `json:"sdp"`
 			Candidate *types.RTCIceCandidate `json:"candidate"`
 			Name      string                 `json:"name"`
+			Text      string                 `json:"text"`
 		}
 		if err := json.Unmarshal(data, &msg); err != nil {
 			log.Printf("wschat client message parse error: %v", err)
@@ -299,6 +305,17 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
+		switch msg.Type {
+		case "chat_input":
+			c.chatInput(r.Context(), msg.Text)
+			continue
+		case "chat_stop":
+			c.send(r.Context(), types.EventBrainCancel{})
+			continue
+		case "load_history":
+			c.sendHistory(r.Context(), connID)
+			continue
+		}
 		if c.displays == nil {
 			continue
 		}
@@ -313,6 +330,40 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// send は、画面から受けた操作をグラフへ流す。接続かステージが閉じたら諦める。
+func (c *chatWS) send(ctx context.Context, e types.Event) {
+	select {
+	case c.downstream <- e:
+	case <-ctx.Done():
+	case <-c.ctx.Done():
+	}
+}
+
+// chatInput は、チャット画面で入力された文を、ユーザーの入力の記録として会話に入れる。頭脳AIへの依頼は、記録を受けた会話の流れが出す。
+// Realtime を通さないので、モデルはもう知っている（ModelAlreadyKnows）ものとして記録係に保存させる。
+// 相手に向けた入力なので、会話の時計も進める（チャットの途中で古い会話がメモリ化されないように）。
+func (c *chatWS) chatInput(ctx context.Context, text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	record := types.ConversationRecord{ID: "chat/" + uuid.NewString(), Role: types.RoleUser, Text: text, Source: types.ChatSource, CreatedAt: time.Now()}
+	c.send(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, ModelAlreadyKnows: true}})
+	c.send(ctx, types.EventConversationActive{})
+}
+
+// sendHistory は、会話履歴をすべて、頼んだ接続にだけ送る。チャット画面を開いたときに、これまでのやりとりを並べるのに使う。
+// メイン画面には送らない。古い navigate_screen の記録で画面が切り替わったりしないように、届いた記録の差分（conversation_records）とは種類を分ける。
+func (c *chatWS) sendHistory(ctx context.Context, connID string) {
+	records := []map[string]any{}
+	if c.history != nil {
+		for _, record := range c.history.Snapshot() {
+			records = append(records, recordMessage(record))
+		}
+	}
+	c.writeMessage(ctx, map[string]any{"type": "conversation_history", "records": records}, connID)
 }
 
 // sendDisplays は、接続した直後と、端末の一覧や選択が変わるたびに、その接続へ一覧を送る。

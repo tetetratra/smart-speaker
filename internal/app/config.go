@@ -33,6 +33,7 @@ type Config struct {
 	DecisionsModel    string
 	DecisionsEndpoint string
 	Brain             BrainConfig
+	Transcription     TranscriptionConfig
 	Memory            MemoryConfig
 	// SystemPrompt は Realtime（ユーザーと話す音声のモデル）へ、BrainSystemPrompt は頭脳AIへ渡すシステムプロンプト。
 	SystemPrompt            string
@@ -54,6 +55,13 @@ type BrainConfig struct {
 	// ReasoningEffort は Responses API の reasoning.effort。
 	ReasoningEffort string
 	// Endpoint はテスト用の Responses API の接続先。空なら OpenAI の公式エンドポイント。
+	Endpoint string
+}
+
+// TranscriptionConfig は、チャット画面で録音した声を文字にする、OpenAI の文字起こし API の設定。
+type TranscriptionConfig struct {
+	Model string
+	// Endpoint はテスト用の接続先。空なら OpenAI の公式エンドポイント。
 	Endpoint string
 }
 
@@ -186,6 +194,10 @@ type configFile struct {
 			ReasoningEffort string `yaml:"reasoning_effort"`
 			Endpoint        string `yaml:"endpoint"`
 		} `yaml:"brain"`
+		Transcription struct {
+			Model    string `yaml:"model"`
+			Endpoint string `yaml:"endpoint"`
+		} `yaml:"transcription"`
 	} `yaml:"openai"`
 	Conversation struct {
 		IdleTimeoutSeconds *int `yaml:"idle_timeout_seconds"`
@@ -282,6 +294,10 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 			Endpoint:        strings.TrimSpace(file.OpenAI.Brain.Endpoint),
 			Model:           stringOr(file.OpenAI.Brain.Model, "gpt-6.1-terra"),
 			ReasoningEffort: stringOr(file.OpenAI.Brain.ReasoningEffort, "low"),
+		},
+		Transcription: TranscriptionConfig{
+			Model:    stringOr(file.OpenAI.Transcription.Model, "gpt-transcribe"),
+			Endpoint: strings.TrimSpace(file.OpenAI.Transcription.Endpoint),
 		},
 		WakeModeStorePath:       stringOr(file.Wake.StorePath, filepath.Join(dataDir, "wake-mode.json")),
 		ThemeStorePath:          filepath.Join(dataDir, "theme.json"),

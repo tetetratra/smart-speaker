@@ -3,6 +3,8 @@ import ReactDOM from 'react-dom/client'
 // テーマを先に読み込み、各コンポーネントの CSS がその後に来るようにする。
 import './shared/theme.css'
 import { App } from './app/App'
+import { ChatApp } from './app/ChatApp'
+import { isChatLocation } from './app/routes'
 
 const rootEl = document.getElementById('root')
 if (!rootEl) {
@@ -17,6 +19,6 @@ if ('serviceWorker' in navigator) {
 }
 ReactDOM.createRoot(rootEl).render(
   <React.StrictMode>
-    <App />
+    {isChatLocation(window.location.search) ? <ChatApp /> : <App />}
   </React.StrictMode>,
 )
