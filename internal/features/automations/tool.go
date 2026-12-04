@@ -148,7 +148,7 @@ func (t *Tool) Definition() map[string]any {
 			variants = append(variants, scheduleVariant("event", map[string]any{"source": map[string]any{"type": "string", "enum": names}}))
 			description += "\n\nscheduleのtypeにeventとsourceを指定すると、時刻ではなくその種類の記録が会話に届くたびに実行され、実行後も削除されません。スクリプトではevent変数で届いた記録（source・title・text・metadata・created_atを持つオブジェクト）を読めるので、条件の絞り込みはスクリプトの中で書きます。指定できるsource:\n" + strings.Join(lines, "\n")
 		}
-		props = map[string]any{"name": map[string]any{"type": "string", "description": "予約の内容を表す短い名前。時刻・頻度は含めない。例: 室温を知らせる"}, "script": map[string]any{"type": "string", "description": "予定時刻に実行するJavaScript。ツール説明の3例を参考にtoolcallとremindを使う。ツール名を直接JSの関数として呼ばない。時刻や頻度はscheduleに指定する。"}, "schedule": map[string]any{"anyOf": variants}}
+		props = map[string]any{"name": map[string]any{"type": "string", "description": "予約の内容を表す短い名前。例: 室温を知らせる"}, "script": map[string]any{"type": "string", "description": "予定時刻に実行するJavaScript。ツール説明の3例を参考にtoolcallとremindを使う。ツール名を直接JSの関数として呼ばない。時刻や頻度はscheduleに指定する。"}, "schedule": map[string]any{"anyOf": variants}}
 		required = []string{"name", "script", "schedule"}
 		if t.Operation == "update_job" {
 			props["id"] = map[string]any{"type": "string"}
