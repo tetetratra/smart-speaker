@@ -76,7 +76,7 @@ func TestBuildConfigDefaults(t *testing.T) {
 		"Memory.Model":           {cfg.Memory.Model, "gpt-5.6-luna"},
 		"Memory.StorePath":       {cfg.Memory.StorePath, "data/memories.json"},
 		"WakeModeStorePath":      {cfg.WakeModeStorePath, "data/wake-mode.json"},
-		"AutomationStorePath":    {cfg.AutomationStorePath, "data/automations.json"},
+		"ScheduleStorePath":      {cfg.ScheduleStorePath, "data/schedules.json"},
 		"WSAddr":                 {cfg.WSAddr, ":8081"},
 		"WebDistDir":             {cfg.WebDistDir, "web/dist"},
 	}
@@ -124,8 +124,8 @@ memory:
   store_path: /app/data/memories.json
   memorize_after_hours: 48
   history_max_bytes: 60000
-automations:
-  store_path: /tmp/automations.json
+schedules:
+  store_path: /tmp/schedules.json
 tts:
   providers:
     - id: zundamon
@@ -141,15 +141,15 @@ wake:
 	cfg := mustLoadFromYAML(t, content, minimalEnv)
 
 	checks := map[string][2]string{
-		"WSAddr":              {cfg.WSAddr, ":9090"},
-		"WebDistDir":          {cfg.WebDistDir, "dist"},
-		"RealtimeModel":       {cfg.RealtimeModel, "comparison-model"},
-		"RealtimeVAD":         {cfg.RealtimeVAD, "server_vad"},
-		"RealtimeEndpoint":    {cfg.RealtimeEndpoint, "ws://127.0.0.1:1234"},
-		"Memory.Model":        {cfg.Memory.Model, "gpt-memory"},
-		"Memory.StorePath":    {cfg.Memory.StorePath, "/app/data/memories.json"},
-		"AutomationStorePath": {cfg.AutomationStorePath, "/tmp/automations.json"},
-		"WakeModeStorePath":   {cfg.WakeModeStorePath, "/tmp/wake.json"},
+		"WSAddr":            {cfg.WSAddr, ":9090"},
+		"WebDistDir":        {cfg.WebDistDir, "dist"},
+		"RealtimeModel":     {cfg.RealtimeModel, "comparison-model"},
+		"RealtimeVAD":       {cfg.RealtimeVAD, "server_vad"},
+		"RealtimeEndpoint":  {cfg.RealtimeEndpoint, "ws://127.0.0.1:1234"},
+		"Memory.Model":      {cfg.Memory.Model, "gpt-memory"},
+		"Memory.StorePath":  {cfg.Memory.StorePath, "/app/data/memories.json"},
+		"ScheduleStorePath": {cfg.ScheduleStorePath, "/tmp/schedules.json"},
+		"WakeModeStorePath": {cfg.WakeModeStorePath, "/tmp/wake.json"},
 	}
 	for name, c := range checks {
 		if c[0] != c[1] {
@@ -180,8 +180,8 @@ wake:
 
 func TestBuildConfigDerivesStorePathsFromMemoryStorePath(t *testing.T) {
 	cfg := mustLoadFromYAML(t, "memory:\n  store_path: /app/data/memories.json\n", minimalEnv)
-	if cfg.WakeModeStorePath != "/app/data/wake-mode.json" || cfg.AutomationStorePath != "/app/data/automations.json" {
-		t.Fatalf("store paths = %q, %q", cfg.WakeModeStorePath, cfg.AutomationStorePath)
+	if cfg.WakeModeStorePath != "/app/data/wake-mode.json" || cfg.ScheduleStorePath != "/app/data/schedules.json" {
+		t.Fatalf("store paths = %q, %q", cfg.WakeModeStorePath, cfg.ScheduleStorePath)
 	}
 }
 

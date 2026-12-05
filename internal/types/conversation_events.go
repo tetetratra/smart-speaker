@@ -14,8 +14,8 @@ type ConversationInput struct {
 	ModelShouldRespond bool
 	// UserAlreadyKnows は、ユーザーがもう知っている（画面に出さない）ことを表す。
 	UserAlreadyKnows bool
-	// Subscribable は、予約ジョブが購読できる記録であることを表す。記録係（conversationrecorder）が記録したあと、予約ジョブへも流す。
-	// 立てるのは記録を作って送る側だけ。予約ジョブの実行結果には立てない（自分の結果で発火し続けないように）。
+	// Subscribable は、スケジュールが購読できる記録であることを表す。記録係（conversationrecorder）が記録したあと、スケジュールへも流す。
+	// 立てるのは記録を作って送る側だけ。スケジュールの実行結果には立てない（自分の結果で発火し続けないように）。
 	Subscribable bool
 }
 

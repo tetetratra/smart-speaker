@@ -1,4 +1,4 @@
-package automations
+package schedules
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 	_ "time/tzdata"
 )
 
-type Schedule struct {
+type Trigger struct {
 	AfterSeconds int64     `json:"after_seconds,omitempty"`
 	At           time.Time `json:"at,omitzero"`
 	Cron         string    `json:"cron,omitempty"`
@@ -17,7 +17,7 @@ type Schedule struct {
 	Timezone string `json:"timezone,omitempty"`
 }
 
-func (s Schedule) next(now time.Time, creating bool) (time.Time, error) {
+func (s Trigger) next(now time.Time, creating bool) (time.Time, error) {
 	if s.Timezone == "" {
 		s.Timezone = "Asia/Tokyo"
 	}
@@ -41,7 +41,7 @@ func (s Schedule) next(now time.Time, creating bool) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("after_seconds・at・cron・sourceのいずれか1つを指定してください")
 	}
 	if s.Source != "" {
-		// 記録で動くジョブには次回の日時がない。
+		// 記録で動くスケジュールには次回の日時がない。
 		return time.Time{}, nil
 	}
 	if s.AfterSeconds != 0 {

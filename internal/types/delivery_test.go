@@ -6,12 +6,12 @@ import (
 )
 
 func TestExternalInputDecidesRespondAndKeepsMetadata(t *testing.T) {
-	quiet := ExternalInput(ConversationRecord{ID: "a", Role: RoleSystem, Text: "記録だけ"}, json.RawMessage(`{"delivery":"history_only","automation_id":"job"}`))
+	quiet := ExternalInput(ConversationRecord{ID: "a", Role: RoleSystem, Text: "記録だけ"}, json.RawMessage(`{"delivery":"history_only","schedule_id":"s1"}`))
 	if quiet.ModelShouldRespond || quiet.ModelAlreadyKnows || quiet.UserAlreadyKnows || !quiet.Record.External || quiet.Record.Role != RoleSystem {
 		t.Fatal(quiet)
 	}
 	// delivery は制御情報なので残さず、識別情報だけを付随情報に残す。
-	if quiet.Record.Metadata["context"] != `{"automation_id":"job"}` {
+	if quiet.Record.Metadata["context"] != `{"schedule_id":"s1"}` {
 		t.Fatal(quiet.Record.Metadata)
 	}
 	respond := ExternalInput(ConversationRecord{ID: "b", Role: RoleBackground}, nil)

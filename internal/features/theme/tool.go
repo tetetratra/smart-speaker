@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// Toolは画面の色を切り替える。主に予約ジョブから toolcall("set_theme", {mode: "dark"}) のように呼ぶ。
+// Toolは画面の色を切り替える。主にスケジュールから toolcall("set_theme", {mode: "dark"}) のように呼ぶ。
 type Tool struct{ Store *Store }
 
 func (t *Tool) Name() string { return "set_theme" }
@@ -27,7 +27,7 @@ func (t *Tool) Definition() map[string]any {
 	return map[string]any{
 		"type":        "function",
 		"name":        t.Name(),
-		"description": "ユーザーの依頼または登録済み予約ジョブに従って、すべての画面の色をライト（light）かダーク（dark）に切り替えます。",
+		"description": "ユーザーの依頼または登録済みスケジュールに従って、すべての画面の色をライト（light）かダーク（dark）に切り替えます。",
 		"parameters": map[string]any{
 			"type":                 "object",
 			"properties":           map[string]any{"mode": map[string]any{"type": "string", "enum": []string{Light, Dark}}},

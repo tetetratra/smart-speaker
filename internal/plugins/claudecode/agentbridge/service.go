@@ -64,7 +64,7 @@ func (s *Service) HandleEvent(ctx context.Context, event Event) error {
 	if s.seen[event.EventID] {
 		return nil
 	}
-	// Claude Code の通知は、呼び出し元（予約ジョブからか）によらず background にする。
+	// Claude Code の通知は、呼び出し元（スケジュールからか）によらず background にする。
 	// 通知の種類（承認の依頼・完了・失敗）は本文と Error で分かるので、Source には含めない。
 	prompt := types.ConversationRecord{ID: "bridge/" + event.EventID, Role: types.RoleBackground, Source: s.Agent().Source(), Title: event.Title}
 	switch event.Type {

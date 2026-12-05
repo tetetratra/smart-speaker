@@ -8,7 +8,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-// Executor は会話と予約で共有する、1回分のツール実行処理。
+// Executor は会話とスケジュールで共有する、1回分のツール実行処理。
 type Executor struct {
 	// handlers は、いま使えるツールを返す。MCP の認可の直後などにツールが増えるので、呼ぶたびに取り直す。
 	handlers func() map[string]tools.Handler

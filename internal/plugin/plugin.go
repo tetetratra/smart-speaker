@@ -55,7 +55,7 @@ type InstructionProvider interface {
 }
 
 // SourceProvider は、購読できる記録（ConversationInput.Subscribable）を会話へ入れるプラグイン。
-// Source と、その記録の説明（予約ジョブのツール説明と画面に出す）を返す。
+// Source と、その記録の説明（スケジュールのツール説明と画面に出す）を返す。
 type SourceProvider interface {
 	SubscribableSources() map[string]string
 }

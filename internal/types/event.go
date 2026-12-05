@@ -78,7 +78,7 @@ type RTCPeerOutputSink struct {
 	Connected    bool
 }
 
-// ToolRequest はツール1回分の呼び出し。頭脳AIと予約ジョブのスクリプトが、ツールの実行器（execution.Executor）に渡す。
+// ToolRequest はツール1回分の呼び出し。頭脳AIとスケジュールのスクリプトが、ツールの実行器（execution.Executor）に渡す。
 type ToolRequest struct {
 	ToolCallID   string
 	Name         string

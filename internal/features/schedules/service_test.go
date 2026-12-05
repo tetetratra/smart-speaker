@@ -1,4 +1,4 @@
-package automations
+package schedules
 
 import (
 	"context"
@@ -18,19 +18,19 @@ func TestCronAndTimezone(t *testing.T) {
 		{"2026-11-06T08:00:00+09:00", "0 8 * * 1-5", "2026-11-09T08:00:00+09:00"},
 		{"2026-11-06T23:59:00+09:00", "0 0 * * *", "2026-11-07T00:00:00+09:00"},
 	} {
-		next, err := (Schedule{Cron: tt.cron, Timezone: "Asia/Tokyo"}).next(stamp(tt.now), true)
+		next, err := (Trigger{Cron: tt.cron, Timezone: "Asia/Tokyo"}).next(stamp(tt.now), true)
 		if err != nil || !next.Equal(stamp(tt.want)) {
 			t.Fatal(next, err, tt.want)
 		}
 	}
-	for _, schedule := range []Schedule{{Cron: "bad"}, {Cron: "* * * * *", AfterSeconds: 5}, {Timezone: "bad-zone", AfterSeconds: 5}, {At: stamp("2020-01-01T00:00:00Z")}, {AfterSeconds: -1}} {
-		if _, err := schedule.next(time.Now(), true); err == nil {
-			t.Fatal("不正な予約を受理しました", schedule)
+	for _, trigger := range []Trigger{{Cron: "bad"}, {Cron: "* * * * *", AfterSeconds: 5}, {Timezone: "bad-zone", AfterSeconds: 5}, {At: stamp("2020-01-01T00:00:00Z")}, {AfterSeconds: -1}} {
+		if _, err := trigger.next(time.Now(), true); err == nil {
+			t.Fatal("不正なスケジュールを受理しました", trigger)
 		}
 	}
 }
 func TestPersistedOneShotRunsOnlyOnceAndRetainsScript(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "jobs.json")
+	path := filepath.Join(t.TempDir(), "schedules.json")
 	var deliveries []Delivery
 	deliver := func(_ context.Context, d Delivery) error { deliveries = append(deliveries, d); return nil }
 	service, err := New(path, deliver)
@@ -38,7 +38,7 @@ func TestPersistedOneShotRunsOnlyOnceAndRetainsScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := stamp("2026-11-06T08:00:00+09:00")
-	job, err := service.Create(Spec{Name: "目覚まし", Script: `remind("ユーザーを起こして")`, Schedule: Schedule{AfterSeconds: 600}}, now)
+	schedule, err := service.Create(Spec{Name: "目覚まし", Script: `remind("ユーザーを起こして")`, Trigger: Trigger{AfterSeconds: 600}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,12 +46,12 @@ func TestPersistedOneShotRunsOnlyOnceAndRetainsScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restored.List()[0].ID != job.ID || !restored.List()[0].NextRunAt.Equal(now.Add(10*time.Minute)) {
+	if restored.List()[0].ID != schedule.ID || !restored.List()[0].NextRunAt.Equal(now.Add(10*time.Minute)) {
 		t.Fatal(restored.List())
 	}
 	_ = restored.RunDue(context.Background(), now.Add(9*time.Minute))
 	if len(deliveries) != 0 {
-		t.Fatal("予定前に実行しました")
+		t.Fatal("実行日時の前に実行しました")
 	}
 	_ = restored.RunDue(context.Background(), now.Add(10*time.Minute))
 	again, err := New(path, deliver)
@@ -63,13 +63,13 @@ func TestPersistedOneShotRunsOnlyOnceAndRetainsScript(t *testing.T) {
 		t.Fatal(deliveries)
 	}
 	if len(again.List()) != 0 {
-		t.Fatal("実行済みの日時指定の予約が残りました", again.List())
+		t.Fatal("実行済みの日時指定のスケジュールが残りました", again.List())
 	}
 }
 func TestFailedOneShotIsAlsoDeleted(t *testing.T) {
-	service, _ := New(filepath.Join(t.TempDir(), "jobs.json"), func(context.Context, Delivery) error { return errors.New("受付できません") })
+	service, _ := New(filepath.Join(t.TempDir(), "schedules.json"), func(context.Context, Delivery) error { return errors.New("受付できません") })
 	now := stamp("2026-11-06T08:00:00+09:00")
-	if _, err := service.Create(Spec{Name: "室温", Script: `remind("室温を伝える")`, Schedule: Schedule{AfterSeconds: 60}}, now); err != nil {
+	if _, err := service.Create(Spec{Name: "室温", Script: `remind("室温を伝える")`, Trigger: Trigger{AfterSeconds: 60}}, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.RunDue(context.Background(), now.Add(time.Minute)); err != nil {
@@ -81,12 +81,12 @@ func TestFailedOneShotIsAlsoDeleted(t *testing.T) {
 }
 func TestMissedCronCoalescesAndConcurrentTicksDoNotDuplicate(t *testing.T) {
 	var count atomic.Int32
-	service, _ := New(filepath.Join(t.TempDir(), "jobs.json"), func(context.Context, Delivery) error {
+	service, _ := New(filepath.Join(t.TempDir(), "schedules.json"), func(context.Context, Delivery) error {
 		count.Add(1)
 		return nil
 	})
 	now := stamp("2026-11-02T07:00:00+09:00")
-	_, err := service.Create(Spec{Name: "仕事モード", Script: `toolcall("set_wake_word_required", {required:true})`, Schedule: Schedule{Cron: "0 8 * * 1-5"}}, now)
+	_, err := service.Create(Spec{Name: "仕事モード", Script: `toolcall("set_wake_word_required", {required:true})`, Trigger: Trigger{Cron: "0 8 * * 1-5"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,23 +109,23 @@ func TestMissedCronCoalescesAndConcurrentTicksDoNotDuplicate(t *testing.T) {
 func TestFailedPersistenceDoesNotExecuteAndCRUDPersists(t *testing.T) {
 	dir := t.TempDir()
 	parent := filepath.Join(dir, "blocked")
-	path := filepath.Join(parent, "jobs.json")
+	path := filepath.Join(parent, "schedules.json")
 	var count int
 	service, _ := New(path, func(context.Context, Delivery) error { count++; return errors.New("受付できません") })
 	_ = os.WriteFile(parent, []byte("保存を妨げるファイル"), 0600)
-	spec := Spec{Name: "予約", Script: `remind("実行して")`, Schedule: Schedule{AfterSeconds: 1}}
+	spec := Spec{Name: "スケジュール", Script: `remind("実行して")`, Trigger: Trigger{AfterSeconds: 1}}
 	now := time.Now()
 	if _, err := service.Create(spec, now); err == nil || len(service.List()) != 0 {
-		t.Fatal("保存失敗の予約が残りました")
+		t.Fatal("保存失敗のスケジュールが残りました")
 	}
 	_ = os.Remove(parent)
-	spec.Schedule = Schedule{Cron: "* * * * *"}
-	job, err := service.Create(spec, now)
+	spec.Trigger = Trigger{Cron: "* * * * *"}
+	schedule, err := service.Create(spec, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	spec.Script = `remind("変更後")`
-	if _, err := service.Update(job.ID, spec, now); err != nil {
+	if _, err := service.Update(schedule.ID, spec, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.RunDue(context.Background(), now.Add(2*time.Minute)); err != nil {
@@ -134,7 +134,7 @@ func TestFailedPersistenceDoesNotExecuteAndCRUDPersists(t *testing.T) {
 	if service.List()[0].LastStatus != "failed" || service.List()[0].LastError == "" {
 		t.Fatal(service.List())
 	}
-	if err := service.Delete(job.ID); err != nil {
+	if err := service.Delete(schedule.ID); err != nil {
 		t.Fatal(err)
 	}
 	restored, err := New(path, nil)
@@ -144,7 +144,7 @@ func TestFailedPersistenceDoesNotExecuteAndCRUDPersists(t *testing.T) {
 }
 func TestPastAtErrorIncludesCurrentTime(t *testing.T) {
 	now := stamp("2026-11-07T11:40:00+09:00")
-	_, err := (Schedule{At: stamp("2026-11-07T02:37:00Z"), Timezone: "Asia/Tokyo"}).next(now, true)
+	_, err := (Trigger{At: stamp("2026-11-07T02:37:00Z"), Timezone: "Asia/Tokyo"}).next(now, true)
 	want := "過去の日時です（指定: 2026-11-07T11:37:00+09:00、現在: 2026-11-07T11:40:00+09:00）。現在より後の日時を指定してください"
 	if err == nil || err.Error() != want {
 		t.Fatal(err)
@@ -152,15 +152,15 @@ func TestPastAtErrorIncludesCurrentTime(t *testing.T) {
 }
 
 func TestScriptValidationRejectsSyntaxAndOldFormat(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "jobs.json")
+	path := filepath.Join(t.TempDir(), "schedules.json")
 	service, err := New(path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Create(Spec{Name: "不正", Script: "function (", Schedule: Schedule{AfterSeconds: 10}}, time.Now()); err == nil {
+	if _, err := service.Create(Spec{Name: "不正", Script: "function (", Trigger: Trigger{AfterSeconds: 10}}, time.Now()); err == nil {
 		t.Fatal("構文エラーを保存しました")
 	}
-	if err := os.WriteFile(path, []byte(`[{"id":"old","name":"旧予約","instruction":"古い指示","schedule":{"cron":"* * * * *"}}]`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`[{"id":"old","name":"旧スケジュール","instruction":"古い指示","trigger":{"cron":"* * * * *"}}]`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := New(path, nil); err == nil {
@@ -168,23 +168,23 @@ func TestScriptValidationRejectsSyntaxAndOldFormat(t *testing.T) {
 	}
 }
 
-func TestSourceJobRunsOnMatchingRecordAndRemains(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "jobs.json")
+func TestSourceScheduleRunsOnMatchingRecordAndRemains(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
 	var deliveries []Delivery
 	service, err := New(path, func(_ context.Context, d Delivery) error { deliveries = append(deliveries, d); return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := stamp("2026-11-06T08:00:00+09:00")
-	if _, err := service.Create(Spec{Name: "帰宅したら", Script: `remind("x")`, Schedule: Schedule{Source: "user_location"}}, now); err == nil {
+	if _, err := service.Create(Spec{Name: "帰宅したら", Script: `remind("x")`, Trigger: Trigger{Source: "user_location"}}, now); err == nil {
 		t.Fatal("購読できないsourceを受理しました")
 	}
 	service.SetSources(map[string]string{"user_location": "場所が変わった"})
-	job, err := service.Create(Spec{Name: "帰宅したら", Script: `remind("x")`, Schedule: Schedule{Source: "user_location"}}, now)
-	if err != nil || !job.NextRunAt.IsZero() {
-		t.Fatal(job, err)
+	schedule, err := service.Create(Spec{Name: "帰宅したら", Script: `remind("x")`, Trigger: Trigger{Source: "user_location"}}, now)
+	if err != nil || !schedule.NextRunAt.IsZero() {
+		t.Fatal(schedule, err)
 	}
-	if _, err := service.Create(Spec{Name: "二重指定", Script: `remind("x")`, Schedule: Schedule{Source: "user_location", Cron: "0 8 * * *"}}, now); err == nil {
+	if _, err := service.Create(Spec{Name: "二重指定", Script: `remind("x")`, Trigger: Trigger{Source: "user_location", Cron: "0 8 * * *"}}, now); err == nil {
 		t.Fatal("sourceとcronの二重指定を受理しました")
 	}
 	// 時刻では動かない。
@@ -200,7 +200,7 @@ func TestSourceJobRunsOnMatchingRecordAndRemains(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(deliveries) != 2 || deliveries[0].ID != job.ID || string(deliveries[0].Event) != `{"n":1}` {
+	if len(deliveries) != 2 || deliveries[0].ID != schedule.ID || string(deliveries[0].Event) != `{"n":1}` {
 		t.Fatal(deliveries)
 	}
 	// 動いたあとも消えず、結果が記録される。再起動後も読み込める。
@@ -208,8 +208,8 @@ func TestSourceJobRunsOnMatchingRecordAndRemains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	jobs := reloaded.List()
-	if len(jobs) != 1 || jobs[0].LastStatus != "succeeded" || jobs[0].Schedule.Source != "user_location" {
-		t.Fatal(jobs)
+	schedules := reloaded.List()
+	if len(schedules) != 1 || schedules[0].LastStatus != "succeeded" || schedules[0].Trigger.Source != "user_location" {
+		t.Fatal(schedules)
 	}
 }

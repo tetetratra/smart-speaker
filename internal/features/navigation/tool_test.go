@@ -7,7 +7,7 @@ import (
 
 func TestToolRun(t *testing.T) {
 	tool := &Tool{}
-	for _, screen := range []string{"live", "scenes", "memory", "jobs", "settings"} {
+	for _, screen := range []string{"live", "scenes", "memory", "schedules", "settings"} {
 		t.Run(screen, func(t *testing.T) {
 			out, err := tool.Run(context.Background(), map[string]any{"screen": screen})
 			if err != nil || out["screen"] != screen || out["requested"] != true {

@@ -1,4 +1,4 @@
-// Package script は予約用の同期JavaScriptを実行する。
+// Package script はスケジュール用の同期JavaScriptを実行する。
 package script
 
 import (
@@ -16,7 +16,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-const Source = "automation"
+const Source = "schedule"
 
 // RemindSource は、remind が会話へ流す記録の Source。画面の見出しで、開始の記録などと見分けられるようにする。
 const RemindSource = "remind"
@@ -49,7 +49,7 @@ func (r *Runner) toolTitle(name string, arguments json.RawMessage) string {
 
 // Compile はファイルやURLからsource mapを読み込まずに構文を検証する。
 func Compile(source string) (*goja.Program, error) {
-	tree, err := parser.ParseFile(nil, "automation.js", source, 0, parser.WithDisableSourceMaps)
+	tree, err := parser.ParseFile(nil, "schedule.js", source, 0, parser.WithDisableSourceMaps)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func (r *Runner) TestWithEvent(ctx context.Context, id, name, source string, eve
 func (r *Runner) RunWithEvent(parent context.Context, id, name, source string, event json.RawMessage) (runErr error) {
 	runID := uuid.NewString()
 	var deliveryErr error
-	metadata := map[string]string{"delivery": "history_only", "automation_id": id, "run_id": runID}
+	metadata := map[string]string{"delivery": "history_only", "schedule_id": id, "run_id": runID}
 	publish := func(ctx context.Context, record types.ConversationRecord, meta map[string]string) error {
 		if r.deliver == nil {
 			return fmt.Errorf("履歴の送信経路がありません")
@@ -103,7 +103,7 @@ func (r *Runner) RunWithEvent(parent context.Context, id, name, source string, e
 	}
 	// 実行のたびに、まず開始を会話へ記録する。後に続くツールの記録などと同じ run_id を持つ。
 	// 何もしなかった実行でも記録する（条件に合わなかったことも追えるように、例外は作らない）。
-	_ = publish(parent, types.ConversationRecord{ID: "start", Role: types.RoleSystem, Title: name, Text: "[予約ジョブ開始: " + name + "]"}, metadata)
+	_ = publish(parent, types.ConversationRecord{ID: "start", Role: types.RoleSystem, Title: name, Text: "[スケジュール開始: " + name + "]"}, metadata)
 	// スクリプトそのものが失敗したとき（構文エラー・例外・打ち切りなど）だけ、失敗を会話へ知らせる。
 	// 成功したときは終了の記録を出さない（開始の記録と、remind やツールの記録で動いたことが分かるため）。
 	// ツールの失敗はツールの結果の error で分かり、スクリプトは続くので、ここには来ない。
@@ -111,7 +111,7 @@ func (r *Runner) RunWithEvent(parent context.Context, id, name, source string, e
 		if runErr == nil {
 			return
 		}
-		text := "[予約ジョブ失敗: " + name + "] " + runErr.Error()
+		text := "[スケジュール失敗: " + name + "] " + runErr.Error()
 		_ = publish(parent, types.ConversationRecord{ID: "end", Role: types.RoleSystem, Title: name, Text: text, Error: runErr.Error()}, metadata)
 	}()
 	program, err := Compile(source)
@@ -122,7 +122,7 @@ func (r *Runner) RunWithEvent(parent context.Context, id, name, source string, e
 	defer cancel()
 	vm := goja.New()
 	vm.SetParserOptions(parser.WithDisableSourceMaps)
-	// 予約は同期JSだけを扱い、Promise APIは提供しない。
+	// スケジュールは同期JSだけを扱い、Promise APIは提供しない。
 	_ = vm.Set("Promise", goja.Undefined())
 	if len(event) > 0 {
 		var value any
@@ -160,7 +160,7 @@ func (r *Runner) RunWithEvent(parent context.Context, id, name, source string, e
 			return vm.ToValue(map[string]any{"error": "引数をJSONオブジェクトで指定してください"})
 		}
 		callID := uuid.NewString()
-		meta := map[string]string{"delivery": "history_only", "automation_id": id, "run_id": runID, "call_id": callID, "tool_name": name}
+		meta := map[string]string{"delivery": "history_only", "schedule_id": id, "run_id": runID, "call_id": callID, "tool_name": name}
 		deliveryContext, _ := json.Marshal(meta)
 		req := types.ToolRequest{ToolCallID: callID, Name: name, Arguments: raw}
 		result := types.ToolResultRecord{ToolCallID: callID, Name: name, Output: json.RawMessage(`{"error":"ツールの実行経路がありません"}`)}
@@ -196,8 +196,8 @@ func (r *Runner) RunWithEvent(parent context.Context, id, name, source string, e
 		if r.deliver == nil {
 			panic(vm.NewGoError(fmt.Errorf("通知の送信経路がありません")))
 		}
-		reminderContext, _ := json.Marshal(map[string]string{"automation_id": id, "run_id": runID})
-		prompt := types.ConversationRecord{ID: uuid.NewString(), Role: types.RoleSystem, Source: RemindSource, Title: name, Text: "[アプリの予約ジョブ: " + name + "]\n予定時刻になりました。次の指示を今すぐ実行してください。指示に時刻や「〜後に」などの表現が含まれていても、それは予約時の表現なので、新しい予約の登録や予約内容の復唱はしないでください。\n指示: " + text}
+		reminderContext, _ := json.Marshal(map[string]string{"schedule_id": id, "run_id": runID})
+		prompt := types.ConversationRecord{ID: uuid.NewString(), Role: types.RoleSystem, Source: RemindSource, Title: name, Text: "[アプリのスケジュール: " + name + "]\n実行時刻になりました。次の指示を今すぐ実行してください。指示に時刻や「〜後に」などの表現が含まれていても、それは登録時の表現なので、新しいスケジュールの登録や内容の復唱はしないでください。\n指示: " + text}
 		if err := r.deliver(ctx, types.ExternalInput(prompt, reminderContext)); err != nil {
 			if deliveryErr == nil {
 				deliveryErr = err

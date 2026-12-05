@@ -1,6 +1,6 @@
-// Package conversationrecorder は会話の記録を保存して配る。記録は realtime・頭脳AI・gateway・予約ジョブから、イベントとして届く。
-// 保存した記録（EventConversationInput）は、すべて会話の流れ（conversationflow）と予約ジョブのコンポーネントへ流す。
-// どう応答させるかは会話の流れが決め、予約ジョブ側は購読可能な記録だけを扱う。
+// Package conversationrecorder は会話の記録を保存して配る。記録は realtime・頭脳AI・gateway・スケジュールから、イベントとして届く。
+// 保存した記録（EventConversationInput）は、すべて会話の流れ（conversationflow）とスケジュールのコンポーネントへ流す。
+// どう応答させるかは会話の流れが決め、スケジュール側は購読可能な記録だけを扱う。
 package conversationrecorder
 
 import (
