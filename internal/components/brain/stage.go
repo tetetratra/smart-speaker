@@ -191,13 +191,13 @@ const nothingToSayText = "伝える内容はない。直前の発話に続けて
 const abortedText = "[ユーザーが話し足したため、頭脳AIは考えるのをやめました]"
 
 // say は話す内容を記録として返す。
-// 話す内容は realtime-response が話し言葉にして伝え、その発話が画面に出るので、この記録は画面に出さない。
+// 頭脳AIが用意した内容を画面でも確認できるよう、realtime-response に渡す本文を記録係から画面へ送る。
 func (s *stage) say(ctx context.Context, req types.BrainRequest, text string) {
 	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
 	text = speakable(text)
 	log.Printf("brain: 依頼 %s 応答 %q", req.RequestID, text)
 	s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano()), Role: types.RoleBackground, Text: text,
-		GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, true)
+		GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, false)
 }
 
 // prompt は会話の履歴と長期メモリを1件の入力にする。先頭がそろうよう、変わりにくい長期メモリを先に、増えていく会話を後に置く。

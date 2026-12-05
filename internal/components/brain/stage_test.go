@@ -79,7 +79,7 @@ func records(s *stage) []types.ConversationInput {
 	return got
 }
 
-// ツールを呼んで結果を次の呼び出しに戻し、最後に話す内容を記録として返す。ツールの記録は画面に出す。
+// ツールを呼んで結果を次の呼び出しに戻し、最後に話す内容を記録として返す。ツールの記録と話す内容は画面に出す。
 func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 	api := &fakeAPI{replies: []string{
 		`{"id":"resp_1","output":[{"type":"reasoning","id":"rs_1"},{"type":"function_call","call_id":"call1","name":"switchbot_execute_scene","arguments":"{\"scene\":\"消灯\"}"}]}`,
@@ -99,7 +99,7 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 		t.Fatal(call)
 	}
 	answer := got[1]
-	if answer.Record.Source != types.BrainSource || answer.Record.Text != "寝室の電気を消したよ。" || answer.Record.Metadata[types.BrainRequestMetadataKey] != "req1" || !answer.UserAlreadyKnows {
+	if answer.Record.Source != types.BrainSource || answer.Record.Text != "寝室の電気を消したよ。" || answer.Record.Metadata[types.BrainRequestMetadataKey] != "req1" || answer.UserAlreadyKnows || !answer.ModelAlreadyKnows {
 		t.Fatal(answer)
 	}
 	first := api.payloads[0]
