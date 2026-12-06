@@ -65,20 +65,20 @@ func motionWebhookHandler(deliver func(context.Context, types.ConversationInput)
 }
 
 // ensureWebhook は、Webhook の送信先に url が登録されていなければ登録する。
-// 失敗したらログに残すだけにする（受け口は開いておき、登録は次の起動でやり直す）。
+// 登録に失敗したらログに残すだけにする（受け口は開いておき、登録は次の起動でやり直す）。
 func ensureWebhook(parent context.Context, client *Client, url string) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
+	// 送信先が1件も登録されていないと、照会は失敗（statusCode 190）になる（実機で確認）。
+	// 失敗の理由を見分けられないので、照会に失敗しても登録は試す。
 	urls, err := client.QueryWebhookURLs(ctx)
 	if err != nil {
-		log.Printf("switchbot: Webhook の送信先を照会できません: %v", err)
-		return
-	}
-	if slices.Contains(urls, url) {
+		log.Printf("switchbot: Webhook の送信先を照会できないため、登録を試します: %v", err)
+	} else if slices.Contains(urls, url) {
 		return
 	}
 	if err := client.SetupWebhook(ctx, url); err != nil {
-		log.Printf("switchbot: Webhook の送信先を登録できません（登録済みの送信先: %d件）: %v", len(urls), err)
+		log.Printf("switchbot: Webhook の送信先を登録できません: %v", err)
 		return
 	}
 	log.Println("switchbot: Webhook の送信先を登録しました")

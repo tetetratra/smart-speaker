@@ -57,7 +57,7 @@ func TestMotionWebhookHandler(t *testing.T) {
 	}
 }
 
-// 人感センサーがあり webhook_url があれば、未登録の送信先を登録し、URL のパスで受ける。
+// 人感センサーがあり webhook_url があれば、送信先が未登録なら登録し（照会に失敗しても試す）、URL のパスで受ける。
 func TestPluginMotionWebhook(t *testing.T) {
 	const webhookURL = "https://speaker.example.ts.net:8443/switchbot/webhook/secret"
 	for _, tt := range []struct {
@@ -68,7 +68,9 @@ func TestPluginMotionWebhook(t *testing.T) {
 		wantSetup  bool
 		wantWatch  bool
 	}{
-		{name: "未登録なら登録", devices: []Device{{DeviceID: "m", DeviceType: "Motion Sensor"}}, webhookURL: webhookURL, wantSetup: true, wantWatch: true},
+		// 実機では、送信先が1件もないと照会が statusCode 190 で失敗する。
+		{name: "未登録（照会が失敗）なら登録", devices: []Device{{DeviceID: "m", DeviceType: "Motion Sensor"}}, webhookURL: webhookURL, wantSetup: true, wantWatch: true},
+		{name: "別の送信先だけなら登録", devices: []Device{{DeviceID: "m", DeviceType: "Motion Sensor"}}, webhookURL: webhookURL, registered: []string{"https://other.example/hook"}, wantSetup: true, wantWatch: true},
 		{name: "登録済みなら何もしない", devices: []Device{{DeviceID: "m", DeviceType: "Motion Sensor"}}, webhookURL: webhookURL, registered: []string{webhookURL}, wantWatch: true},
 		{name: "人感センサーなし", devices: []Device{{DeviceID: "x", DeviceType: "Meter"}}, webhookURL: webhookURL},
 		{name: "URLなし", devices: []Device{{DeviceID: "m", DeviceType: "Motion Sensor"}}},
@@ -84,6 +86,10 @@ func TestPluginMotionWebhook(t *testing.T) {
 				case "/v1.1/webhook/queryWebhook":
 					if !tt.wantWatch {
 						t.Error("監視しないのに送信先を照会しています")
+					}
+					if tt.registered == nil {
+						_, _ = w.Write([]byte(`{"statusCode":190,"body":{},"message":""}`))
+						return
 					}
 					_ = json.NewEncoder(w).Encode(map[string]any{"statusCode": 100, "body": map[string]any{"urls": tt.registered}})
 				case "/v1.1/webhook/setupWebhook":
