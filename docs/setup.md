@@ -102,7 +102,7 @@ SwitchBot アプリでトークンとシークレットを発行し、`SWITCHBOT
 
 シーンは起動時に SwitchBot から取得します。シーンを足したら、サーバーを再起動します。
 
-人感センサーの通知は、インターネットから届く Webhook で受けます。受けるには、受け口を公開して `plugins.switchbot.webhook_url` を書きます（[デプロイ](deploy.md#switchbot-の人感センサー)を参照）。
+人感センサーの通知は、インターネットから届く Webhook で受けます。記録には SwitchBot アプリで付けたセンサーの名前が入るので、置いた場所が分かる名前を付けておきます（名前は起動時に取得します）。受けるには、受け口を公開して `plugins.switchbot.webhook_url` を書きます（[デプロイ](deploy.md#switchbot-の人感センサー)を参照）。
 
 ### 読み上げの声
 

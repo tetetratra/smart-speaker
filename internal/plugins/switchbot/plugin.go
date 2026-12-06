@@ -35,6 +35,8 @@ type Plugin struct {
 	watching bool
 	// webhookPath は人感センサーの Webhook を受けるパス。監視しないときは空。
 	webhookPath string
+	// motionNames は人感センサーの deviceId から名前（SwitchBot アプリで付けたもの）を引く表。起動時の一覧から作る。
+	motionNames map[string]string
 	deliver     func(context.Context, types.ConversationInput) error
 }
 
@@ -82,10 +84,11 @@ func newPlugin(deps plugin.Deps, client *Client, webhookURL string) *Plugin {
 		p.watching = true
 		go newSensorWatcher(client, deviceID, deps.Deliver).run(ctx, sensorInterval)
 	}
-	if webhookURL != "" && hasMotionSensor(devices) {
+	if names := motionSensorNames(devices); webhookURL != "" && len(names) > 0 {
 		// webhook_url は New で検査済み。公開する URL とサーバーが受けるパスを同じにする。
 		u, _ := url.Parse(webhookURL)
 		p.webhookPath = u.Path
+		p.motionNames = names
 		ensureWebhook(ctx, client, webhookURL)
 	}
 	return p
@@ -97,15 +100,19 @@ func listDevices(parent context.Context, client *Client) ([]Device, error) {
 	return client.ListDevices(ctx)
 }
 
-// hasMotionSensor は、一覧に人感センサーがあるかを返す。なければ、Webhook を登録しても届く通知がない。
-func hasMotionSensor(devices []Device) bool {
+// motionSensorNames は、一覧の人感センサーの deviceId から名前を引く表を返す。
+// 空なら、Webhook を登録しても届く通知がない。
+func motionSensorNames(devices []Device) map[string]string {
+	names := map[string]string{}
 	for _, device := range devices {
 		if device.DeviceType == "Motion Sensor" {
-			return true
+			names[device.DeviceID] = strings.TrimSpace(device.DeviceName)
 		}
 	}
-	log.Println("switchbot: 人感センサーが見つからないため、Webhook の受信を開始しません")
-	return false
+	if len(names) == 0 {
+		log.Println("switchbot: 人感センサーが見つからないため、Webhook の受信を開始しません")
+	}
+	return names
 }
 
 // findHub2 は一覧の最初の Hub 2 を選ぶ。複数あれば、採用した機器をログに残す。
@@ -161,7 +168,7 @@ func (p *Plugin) RegisterHTTP(mux *http.ServeMux) {
 	}
 	registerSwitchBotSceneAPI(mux, client)
 	if p.webhookPath != "" {
-		mux.Handle(p.webhookPath, motionWebhookHandler(p.deliver, time.Now))
+		mux.Handle(p.webhookPath, motionWebhookHandler(p.deliver, p.motionNames, time.Now))
 	}
 }
 
@@ -173,7 +180,7 @@ func (p *Plugin) SubscribableSources() map[string]string {
 		sources[LightSource] = "Hub 2 で測った部屋の明るさが2段階以上変わった（event.metadata.light_level に明るさ1〜20。照明を消すと小さく、明るくつけると大きくなる）。サーバー起動直後にも現在の値が1件届く"
 	}
 	if p.webhookPath != "" {
-		sources[MotionSource] = "人感センサーが、動きのない状態のあとで人の動きを検知した"
+		sources[MotionSource] = "人感センサーが、動きのない状態のあとで人の動きを検知した（event.metadata.device_name にセンサーの名前）"
 	}
 	return sources
 }
