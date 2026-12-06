@@ -27,7 +27,7 @@ func TestMotionWebhookHandler(t *testing.T) {
 		wantText   string
 		wantName   string
 	}{
-		{name: "検知", method: http.MethodPost, body: `{"eventType":"changeReport","eventVersion":"1","context":{"deviceType":"WoPresence","deviceMac":"B0E9FEBDC4EE","detectionState":"DETECTED","battery":100,"timeOfSample":1}}`, wantStatus: http.StatusOK, wantRecord: true, wantTitle: "人を検知（玄関）", wantText: "人感センサー「玄関」が人を検知しました。", wantName: "玄関"},
+		{name: "検知", method: http.MethodPost, body: `{"eventType":"changeReport","eventVersion":"1","context":{"deviceType":"WoPresence","deviceMac":"B0E9FEBDC4EE","detectionState":"DETECTED","battery":100,"timeOfSample":1}}`, wantStatus: http.StatusOK, wantRecord: true, wantTitle: "人を検知（玄関）", wantText: "玄関が人を検知しました。", wantName: "玄関"},
 		{name: "表にない機器の検知", method: http.MethodPost, body: `{"context":{"deviceType":"WoPresence","deviceMac":"UNKNOWN","detectionState":"DETECTED"}}`, wantStatus: http.StatusOK, wantRecord: true, wantTitle: "人を検知", wantText: "人感センサーが人を検知しました。"},
 		{name: "検知なし", method: http.MethodPost, body: `{"context":{"deviceType":"WoPresence","detectionState":"NOT_DETECTED"}}`, wantStatus: http.StatusOK},
 		{name: "Hub 2", method: http.MethodPost, body: `{"context":{"deviceType":"WoHub2","temperature":20}}`, wantStatus: http.StatusOK},

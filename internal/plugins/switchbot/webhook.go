@@ -55,7 +55,7 @@ func motionWebhookHandler(deliver func(context.Context, types.ConversationInput)
 		var metadata map[string]any
 		if name := names[event.Context.DeviceMac]; name != "" {
 			title = fmt.Sprintf("人を検知（%s）", name)
-			text = fmt.Sprintf("人感センサー「%s」が人を検知しました。", name)
+			text = fmt.Sprintf("%sが人を検知しました。", name)
 			metadata = map[string]any{"device_name": name}
 		}
 		input := types.ConversationInput{
