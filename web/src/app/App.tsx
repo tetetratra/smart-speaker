@@ -15,13 +15,13 @@ import { SettingsScreen } from './SettingsScreen'
 export function App() {
   const [screen, navigate] = useScreen()
   const [playbackVolumeLevel, setPlaybackVolumeLevel] = usePlaybackVolume()
-  const wakeMode = useWakeMode()
   const theme = useTheme()
   const onMessage = useCallback((message: unknown) => {
     const next = screenFromMessage(message)
     if (next) navigate(next)
   }, [navigate])
   const voice = useVoiceSession(playbackVolumeGains[playbackVolumeLevel], onMessage)
+  const wakeMode = useWakeMode(voice.state.connection === 'online')
   const goLive = useCallback(() => navigate('live'), [navigate])
   return (
     <>

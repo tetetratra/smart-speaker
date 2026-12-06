@@ -17,7 +17,7 @@ export type WakeModeState = {
 }
 
 // まどろみ設定をサーバーから購読する。メイン画面（キャラクターエリアの暗さ）と設定画面（トグル）で共有する。
-export function useWakeMode(): WakeModeState {
+export function useWakeMode(connected: boolean): WakeModeState {
   const [mode, setMode] = useState<WakeMode>()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
@@ -26,6 +26,14 @@ export function useWakeMode(): WakeModeState {
   const writing = useRef(false)
   const modeRef = useRef<WakeMode>()
   modeRef.current = mode
+
+  // 接続したら会話を始められるようにする。設定の受信前でも、API側がまどろみオンの場合だけ半覚醒にする。
+  useEffect(() => {
+    if (!connected) return
+    void wakeNow().catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : '半覚醒にできませんでした')
+    })
+  }, [connected])
 
   useEffect(() => {
     const socket = createSocket(wsURL('/ws/wake-mode'), {
