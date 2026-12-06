@@ -3,6 +3,7 @@ package switchbot
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -16,13 +17,14 @@ import (
 const MotionSource = "switchbot_motion"
 
 const motionInstructions = `## SwitchBotの人感センサー
-- switchbot_motionの記録「人を検知しました。」は、人感センサーが、動きのない状態のあとで人の動きを検知したときに届きます。`
+- switchbot_motionの記録は、人感センサーが、動きのない状態のあとで人の動きを検知したときに届きます。`
 
 // webhookEvent は SwitchBot から届く Webhook の本文のうち、使う項目。
 // 仕様: https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/sensors/motion-sensor.md
 type webhookEvent struct {
 	Context struct {
 		DeviceType     string `json:"deviceType"`
+		DeviceMac      string `json:"deviceMac"`
 		DetectionState string `json:"detectionState"`
 	} `json:"context"`
 }
@@ -32,7 +34,10 @@ type webhookEvent struct {
 // SwitchBot の Webhook はアカウントのすべての機器の通知を同じ URL へ送るので、Hub 2 などの通知も届く。
 // 検知がなくなった通知（NOT_DETECTED）は会話に要らないので捨てる。
 // 捨てた通知にも 200 を返す（SwitchBot に失敗と受け取られないように）。
-func motionWebhookHandler(deliver func(context.Context, types.ConversationInput) error, now func() time.Time) http.HandlerFunc {
+//
+// 通知には機器の名前がないので、names（deviceId から名前を引く表）で引き、どこで検知したかを記録に入れる。
+// 通知の deviceMac はデバイス一覧の deviceId と同じ値（実機で確認）。表にない機器（起動後に足したものなど）は名前なしにする。
+func motionWebhookHandler(deliver func(context.Context, types.ConversationInput) error, names map[string]string, now func() time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -46,13 +51,21 @@ func motionWebhookHandler(deliver func(context.Context, types.ConversationInput)
 		if event.Context.DeviceType != "WoPresence" || event.Context.DetectionState != "DETECTED" {
 			return
 		}
+		title, text := "人を検知", "人感センサーが人を検知しました。"
+		var metadata map[string]any
+		if name := names[event.Context.DeviceMac]; name != "" {
+			title = fmt.Sprintf("人を検知（%s）", name)
+			text = fmt.Sprintf("人感センサー「%s」が人を検知しました。", name)
+			metadata = map[string]any{"device_name": name}
+		}
 		input := types.ConversationInput{
 			Record: types.ConversationRecord{
 				ID:        "switchbot/" + uuid.NewString(),
 				Role:      types.RoleSystem,
 				Source:    MotionSource,
-				Title:     "人を検知",
-				Text:      "人を検知しました。",
+				Title:     title,
+				Text:      text,
+				Metadata:  metadata,
 				CreatedAt: now(),
 				External:  true,
 			},
