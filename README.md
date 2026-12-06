@@ -169,6 +169,7 @@ flowchart LR
     gateway["gateway<br/>グラフの外との境目"]
     locationAPI("【現在地】<br/>位置情報API<br/>POST /api/location")
     hub2Watcher("【SwitchBot】<br/>Hub 2 の監視<br/>起動時と1分おき")
+    motionWebhook("【SwitchBot】<br/>人感センサーの Webhook<br/>POST webhook_url のパス")
     switchBot{{"SwitchBot API<br/>https://api.switch-bot.com"}}
     chat["wschat<br/>画面連携"]
     browser{{"ブラウザ<br/>web/"}}
@@ -208,7 +209,10 @@ flowchart LR
     locationAPI -->|"Deliver<br/>居場所の変化"| gateway
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
     hub2Watcher -->|"Deliver<br/>温度・湿度・明るさの段階の変化"| gateway
-    gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化"| recorder
+    motionWebhook -->|"HTTPS<br/>送信先の登録（起動時、未登録なら）"| switchBot
+    switchBot -->|"HTTPS（Tailscale Funnel 経由）<br/>機器の状態の変化"| motionWebhook
+    motionWebhook -->|"Deliver<br/>人を検知した"| gateway
+    gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化・人の検知"| recorder
     memoryCreator -->|"Deliver<br/>メモリ化したことの通知"| gateway
     recorder -.->|"記録の保存"| historyStore
     memoryCreator <-.->|"時間がたった古い会話や<br/>大きくなりすぎた履歴の読み出し<br/>メモリ化した記録の削除"| historyStore

@@ -168,3 +168,11 @@ plugins:
     #       API_KEY: "${SOME_API_KEY}"
     #     # false にすると接続しません。既定: true
     #     enabled: false
+
+  # SwitchBot。トークンとシークレットは環境変数 SWITCHBOT_TOKEN・SWITCHBOT_SECRET で渡します。
+  # Hub 2 の温度・湿度・明るさは、設定しなくても起動時に自動で見つけて監視します。
+  switchbot:
+    # 人感センサーの通知を受ける Webhook の URL。インターネットから届く HTTPS の URL を書きます（docs/deploy.md を参照）。
+    # アカウントに人感センサーがあれば、起動時にこの URL を SwitchBot に登録し、URL のパスで通知を受けます。
+    # 通知には署名がないので、パスには推測されにくい文字列を入れます。既定: なし（人感センサーは監視しない）
+    # webhook_url: "https://<マシン名>.<tailnet名>.ts.net:8443/switchbot/webhook/<ランダムな文字列>"

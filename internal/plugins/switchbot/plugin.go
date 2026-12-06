@@ -2,22 +2,27 @@
 //
 // 登録済みのシーンを実行する AI ツールを持つ。
 // Hub 2 の温度・湿度・明るさは1分おきに取得し、段階が変わったら計測値ごとに購読できる記録として会話へ入れる。
+// 人感センサーは SwitchBot の Webhook で受け、人を検知したら購読できる記録として会話へ入れる（webhook.go）。
 // 画面のリモコン（web/src/plugins/switchbot）向けに、シーンの一覧・実行の HTTP API も持つ。
 //
 // トークンとシークレットは環境変数 SWITCHBOT_TOKEN・SWITCHBOT_SECRET で渡す。
-// Hub 2 は起動時にデバイス一覧から自動で見つける。
+// Hub 2 と人感センサーは起動時にデバイス一覧から自動で見つける。
+// 人感センサーは、config.yaml の plugins.switchbot.webhook_url があるときだけ監視する。
 package switchbot
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/tools"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 const name = "switchbot"
@@ -28,15 +33,27 @@ type Plugin struct {
 	scenes []Scene
 	// watching は Hub 2 の計測値を監視しているか。
 	watching bool
+	// webhookPath は人感センサーの Webhook を受けるパス。監視しないときは空。
+	webhookPath string
+	deliver     func(context.Context, types.ConversationInput) error
 }
 
 // New は SwitchBot のプラグインを作る。有効なら、起動時にシーンの一覧を取得する。
 // デバイス一覧に Hub 2 があれば、計測値の監視を始める（deps.Deliver がなければ始めない）。
+// 人感センサーがあり webhook_url が設定されていれば、Webhook の送信先を登録して受け口を開く。
 func New(deps plugin.Deps) (*Plugin, error) {
-	// 設定項目はないが、未知のキーを黙って無視しないよう検査する。
-	var cfg struct{}
+	var cfg struct {
+		// WebhookURL は SwitchBot に登録する Webhook の送信先。インターネットから届く URL を書く。
+		WebhookURL string `yaml:"webhook_url"`
+	}
 	if err := deps.DecodeConfig(name, &cfg); err != nil {
 		return nil, err
+	}
+	webhookURL := strings.TrimSpace(cfg.WebhookURL)
+	if webhookURL != "" {
+		if u, err := url.Parse(webhookURL); err != nil || u.Scheme == "" || u.Host == "" || u.Path == "" || u.Path == "/" {
+			return nil, fmt.Errorf("plugins.switchbot.webhook_url はパスを含む URL で指定してください: %q", webhookURL)
+		}
 	}
 	token := strings.TrimSpace(os.Getenv("SWITCHBOT_TOKEN"))
 	secret := strings.TrimSpace(os.Getenv("SWITCHBOT_SECRET"))
@@ -44,33 +61,55 @@ func New(deps plugin.Deps) (*Plugin, error) {
 		log.Println("switchbot: token or secret not set; switchbot tools disabled")
 		return &Plugin{}, nil
 	}
-	return newPlugin(deps, NewSwitchbotClient(token, secret)), nil
+	return newPlugin(deps, NewSwitchbotClient(token, secret), webhookURL), nil
 }
 
-func newPlugin(deps plugin.Deps, client *Client) *Plugin {
+func newPlugin(deps plugin.Deps, client *Client, webhookURL string) *Plugin {
 	ctx := deps.AppContext
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	p := &Plugin{client: client, scenes: loadScenes(ctx, client)}
-	if deps.Deliver != nil {
-		if deviceID := findHub2(ctx, client); deviceID != "" {
-			p.watching = true
-			go newSensorWatcher(client, deviceID, deps.Deliver).run(ctx, sensorInterval)
-		}
+	p := &Plugin{client: client, scenes: loadScenes(ctx, client), deliver: deps.Deliver}
+	if deps.Deliver == nil {
+		return p
+	}
+	devices, err := listDevices(ctx, client)
+	if err != nil {
+		log.Printf("switchbot: デバイス一覧を取得できないため、Hub 2 と人感センサーの監視を開始しません: %v", err)
+		return p
+	}
+	if deviceID := findHub2(devices); deviceID != "" {
+		p.watching = true
+		go newSensorWatcher(client, deviceID, deps.Deliver).run(ctx, sensorInterval)
+	}
+	if webhookURL != "" && hasMotionSensor(devices) {
+		// webhook_url は New で検査済み。公開する URL とサーバーが受けるパスを同じにする。
+		u, _ := url.Parse(webhookURL)
+		p.webhookPath = u.Path
+		ensureWebhook(ctx, client, webhookURL)
 	}
 	return p
 }
 
-// findHub2 は一覧の最初の Hub 2 を選ぶ。複数あれば、採用した機器をログに残す。
-func findHub2(parent context.Context, client *Client) string {
+func listDevices(parent context.Context, client *Client) ([]Device, error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
-	devices, err := client.ListDevices(ctx)
-	if err != nil {
-		log.Printf("switchbot: デバイス一覧を取得できないため、Hub 2 の監視を開始しません: %v", err)
-		return ""
+	return client.ListDevices(ctx)
+}
+
+// hasMotionSensor は、一覧に人感センサーがあるかを返す。なければ、Webhook を登録しても届く通知がない。
+func hasMotionSensor(devices []Device) bool {
+	for _, device := range devices {
+		if device.DeviceType == "Motion Sensor" {
+			return true
+		}
 	}
+	log.Println("switchbot: 人感センサーが見つからないため、Webhook の受信を開始しません")
+	return false
+}
+
+// findHub2 は一覧の最初の Hub 2 を選ぶ。複数あれば、採用した機器をログに残す。
+func findHub2(devices []Device) string {
 	var selected Device
 	count := 0
 	for _, device := range devices {
@@ -121,17 +160,22 @@ func (p *Plugin) RegisterHTTP(mux *http.ServeMux) {
 		client = p.client
 	}
 	registerSwitchBotSceneAPI(mux, client)
+	if p.webhookPath != "" {
+		mux.Handle(p.webhookPath, motionWebhookHandler(p.deliver, time.Now))
+	}
 }
 
 func (p *Plugin) SubscribableSources() map[string]string {
-	if !p.watching {
-		return nil
+	sources := map[string]string{}
+	if p.watching {
+		sources[TemperatureSource] = "Hub 2 の室温が1℃刻みで変わった（event.metadata.temperature に計測値の数値）。サーバー起動直後にも現在の値が1件届く"
+		sources[HumiditySource] = "Hub 2 の湿度が5%刻みで変わった（event.metadata.humidity に計測値の数値）。サーバー起動直後にも現在の値が1件届く"
+		sources[LightSource] = "Hub 2 で測った部屋の明るさが2段階以上変わった（event.metadata.light_level に明るさ1〜20。照明を消すと小さく、明るくつけると大きくなる）。サーバー起動直後にも現在の値が1件届く"
 	}
-	return map[string]string{
-		TemperatureSource: "Hub 2 の室温が1℃刻みで変わった（event.metadata.temperature に計測値の数値）。サーバー起動直後にも現在の値が1件届く",
-		HumiditySource:    "Hub 2 の湿度が5%刻みで変わった（event.metadata.humidity に計測値の数値）。サーバー起動直後にも現在の値が1件届く",
-		LightSource:       "Hub 2 で測った部屋の明るさが2段階以上変わった（event.metadata.light_level に明るさ1〜20。照明を消すと小さく、明るくつけると大きくなる）。サーバー起動直後にも現在の値が1件届く",
+	if p.webhookPath != "" {
+		sources[MotionSource] = "人感センサーが、動きのない状態のあとで人の動きを検知した"
 	}
+	return sources
 }
 
 // Instructions は、有効なシーン操作とセンサー監視について、利用方法を伝える。
@@ -142,6 +186,9 @@ func (p *Plugin) Instructions() string {
 	}
 	if p.watching {
 		sections = append(sections, sensorInstructions)
+	}
+	if p.webhookPath != "" {
+		sections = append(sections, motionInstructions)
 	}
 	return strings.Join(sections, "\n\n")
 }

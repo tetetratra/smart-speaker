@@ -43,3 +43,19 @@ WebRTC 用の UDP ポート `50000-50100` はホストへ公開しますが、�
 ## 外部サービスの認可と準備
 
 - stdio の MCP サーバー（`command`）は、本番では Docker コンテナの中で動きます。使うコマンドをイメージに入れておく必要があります。
+
+### SwitchBot の人感センサー
+
+SwitchBot は人感センサーの通知をインターネットから Webhook で送ってくるので、受け口だけを Tailscale Funnel で公開します。
+Funnel はポート単位で公開するため、画面を出している 443 とは別の 8443 を使い、Webhook のパスだけを転送します。
+
+1. 推測されにくい文字列を作ります（例: `openssl rand -hex 16`）。以下の `<ランダムな文字列>` に使います。
+2. 本番サーバーで、Webhook のパスだけを公開します。初めて Funnel を使うときは、tailnet での許可を求められます。
+
+   ```sh
+   sudo tailscale funnel --bg --https=8443 --set-path=/switchbot/webhook/<ランダムな文字列> http://127.0.0.1:8081/switchbot/webhook/<ランダムな文字列>
+   ```
+
+3. `config.yaml` の `plugins.switchbot.webhook_url` に `https://<マシン名>.<tailnet名>.ts.net:8443/switchbot/webhook/<ランダムな文字列>` を書き、デプロイします。
+   起動時に、アカウントに人感センサーがあれば、この URL を SwitchBot に登録します。
+   別の URL がすでに登録されていて登録できなかったときは、サーバーのログに残ります。

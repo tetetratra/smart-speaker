@@ -75,7 +75,7 @@ func TestPluginSensorInstructionsWithoutScenes(t *testing.T) {
 	}
 }
 
-// 設定項目がなくなっても、指定された未知のキーを黙って無視しない。
+// 未知のキーを黙って無視せず、webhook_url はパスを含む URL だけを受け付ける。
 func TestPluginRejectsUnknownConfig(t *testing.T) {
 	t.Setenv("SWITCHBOT_TOKEN", "")
 	for _, tt := range []struct {
@@ -85,6 +85,9 @@ func TestPluginRejectsUnknownConfig(t *testing.T) {
 		{yaml: "{}"},
 		{yaml: "device_map: {hub2: id}", wantErr: true},
 		{yaml: "unknown: true", wantErr: true},
+		{yaml: "webhook_url: https://speaker.example.ts.net:8443/switchbot/webhook/secret"},
+		{yaml: "webhook_url: https://speaker.example.ts.net:8443", wantErr: true},
+		{yaml: "webhook_url: /switchbot/webhook", wantErr: true},
 	} {
 		deps := plugin.Deps{Config: func(name string, v any) error {
 			if name != "switchbot" {
@@ -148,7 +151,7 @@ func TestPluginWatchesHub2(t *testing.T) {
 					return nil
 				}
 			}
-			p := newPlugin(deps, newTestClient(server))
+			p := newPlugin(deps, newTestClient(server), "")
 			if got := strings.Contains(p.Instructions(), sensorInstructions); got != (tt.wantID != "") {
 				t.Fatalf("センサーの指示文の有無 = %v、監視対象 = %q", got, tt.wantID)
 			}

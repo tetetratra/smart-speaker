@@ -1,6 +1,7 @@
 package switchbot
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -191,6 +192,49 @@ func (c *Client) ExecuteScene(ctx context.Context, sceneID string) (map[string]a
 		"http_status": resp.StatusCode,
 		"scene_id":    sceneID,
 	}, nil
+}
+
+// QueryWebhookURLs は、アカウントに登録された Webhook の送信先を返す。
+func (c *Client) QueryWebhookURLs(ctx context.Context) ([]string, error) {
+	out, err := postWebhookAPI[struct {
+		URLs []string `json:"urls"`
+	}](ctx, c, "queryWebhook", map[string]any{"action": "queryUrl"})
+	if err != nil {
+		return nil, err
+	}
+	return out.URLs, nil
+}
+
+// SetupWebhook は、アカウントのすべての機器の通知を url へ送るよう登録する。
+func (c *Client) SetupWebhook(ctx context.Context, url string) error {
+	_, err := postWebhookAPI[json.RawMessage](ctx, c, "setupWebhook", map[string]any{"action": "setupWebhook", "url": url, "deviceList": "ALL"})
+	return err
+}
+
+// postWebhookAPI は /v1.1/webhook/<name> へ payload を POST し、応答の body を返す。
+func postWebhookAPI[T any](ctx context.Context, c *Client, name string, payload map[string]any) (T, error) {
+	var zero T
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return zero, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/v1.1/webhook/"+name, bytes.NewReader(body))
+	if err != nil {
+		return zero, err
+	}
+	if err := c.applyAuth(req); err != nil {
+		return zero, err
+	}
+	resp, err := c.do(req)
+	if err != nil {
+		return zero, err
+	}
+	defer resp.Body.Close()
+	out, err := decodeAPIResponse[T](resp)
+	if err != nil {
+		return zero, err
+	}
+	return out.Body, nil
 }
 
 func (c *Client) signPayload(timestamp, nonce string) (string, error) {
