@@ -78,21 +78,21 @@
   }
   .live-bubble::after {
     right: auto;
-    bottom: auto;
+    bottom: -6px;
     left: 50%;
-    top: -6px;
+    top: auto;
     width: 11px;
     height: 11px;
-    border-right: none;
-    border-bottom: none;
-    border-left: 1px solid var(--live-line);
-    border-top: 1px solid var(--live-line);
+    border-right: 1px solid var(--live-line);
+    border-bottom: 1px solid var(--live-line);
+    border-left: none;
+    border-top: none;
     transform: translateX(-50%) rotate(45deg);
   }
   .live-bubble-ai-speaking::after {
-    border-right-color: transparent;
-    border-bottom-color: transparent;
-    border-left-color: var(--live-toggle-on);
-    border-top-color: var(--live-toggle-on);
+    border-right-color: var(--live-toggle-on);
+    border-bottom-color: var(--live-toggle-on);
+    border-left-color: transparent;
+    border-top-color: transparent;
   }
 }
