@@ -50,7 +50,7 @@ function setup(options: { timeout?: number; startTimeout?: number; slots?: TaskS
   return { rpc, events, broker, tasks, finished };
 }
 
-test("新規依頼はsandbox・承認・構造化出力を指定し、応答前の完了も一度だけ通知する", async () => {
+test("新規依頼はsandbox・自動審査・構造化出力を指定し、応答前の完了も一度だけ通知する", async () => {
   const s = setup();
   s.rpc.onStart = () => { s.rpc.output(); s.rpc.done(); s.rpc.done(); };
   const context = { delivery: "history_only", nested: { values: [1, 2] } };
@@ -64,19 +64,29 @@ test("新規依頼はsandbox・承認・構造化出力を指定し、応答前�
   assert.deepEqual(s.events, [{ type: "completed", summary: "終わりました", details: ["確認済み"], task_id: accepted.task_id, session_id: SESSION, request: "調べて", context: expected }]);
   const start = s.rpc.calls.find(([m]) => m === "thread/start")![1]!;
   assert.equal(start.approvalPolicy, "on-request");
-  assert.equal(start.approvalsReviewer, "user");
+  assert.equal(start.approvalsReviewer, "auto_review");
   assert.equal(start.sandbox, "workspace-write");
   assert.equal(start.model, undefined);
   const turn = s.rpc.calls.find(([m]) => m === "turn/start")![1]!;
+  assert.equal(turn.approvalPolicy, "on-request");
+  assert.equal(turn.approvalsReviewer, "auto_review");
   assert.deepEqual(turn.sandboxPolicy, { type: "workspaceWrite", writableRoots: ["/work"], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false });
   assert.ok(turn.outputSchema);
   assert.ok(s.rpc.closed);
 });
 
-test("再開は元の候補ディレクトリを使い、作業中の追加はsteer成功後だけ受け付ける", async () => {
+test("再開は元の候補ディレクトリで自動審査を指定し、作業中の追加はsteer成功後だけ受け付ける", async () => {
   const s = setup();
   const first = await s.tasks.start("続き", SESSION, "work");
   assert.equal(first.workdir, "speaker");
+  const resume = s.rpc.calls.find(([m]) => m === "thread/resume")![1]!;
+  assert.equal(resume.approvalPolicy, "on-request");
+  assert.equal(resume.approvalsReviewer, "auto_review");
+  assert.equal(resume.sandbox, "workspace-write");
+  const turn = s.rpc.calls.find(([m]) => m === "turn/start")![1]!;
+  assert.equal(turn.approvalPolicy, "on-request");
+  assert.equal(turn.approvalsReviewer, "auto_review");
+  assert.deepEqual(turn.sandboxPolicy, { type: "workspaceWrite", writableRoots: ["/speaker"], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false });
   const appended = await s.tasks.start("ついで", SESSION);
   assert.deepEqual(appended, { ...first, status: "appended" });
   assert.deepEqual(s.rpc.calls.find(([m]) => m === "turn/steer")![1], { threadId: SESSION, expectedTurnId: "turn1", input: [{ type: "text", text: "ついで" }] });

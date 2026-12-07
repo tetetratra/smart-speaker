@@ -68,7 +68,7 @@ export class CodexTasks {
         task.workdir = found;
       }
       const params = {
-        cwd: task.workdir.path, sandbox: "workspace-write", approvalPolicy: "on-request", approvalsReviewer: "user",
+        cwd: task.workdir.path, sandbox: "workspace-write", approvalPolicy: "on-request", approvalsReviewer: "auto_review",
         developerInstructions: APPEND_SYSTEM_PROMPT + "\n声で回答できない選択式の質問や計画承認は使わず、必要な確認は結果に書いてください。",
       };
       const { thread } = await rpc.request<{ thread: CodexThread }>(resume ? "thread/resume" : "thread/start", {
@@ -180,7 +180,7 @@ export class CodexTasks {
       if (task.abort.signal.aborted) throw new Error("作業を中止しました");
       const { turn } = await rpc.request<{ turn: CodexTurn }>("turn/start", {
         threadId: task.sessionId, input: textInput(input), outputSchema: OUTPUT_SCHEMA,
-        approvalPolicy: "on-request", approvalsReviewer: "user",
+        approvalPolicy: "on-request", approvalsReviewer: "auto_review",
         sandboxPolicy: { type: "workspaceWrite", writableRoots: [task.workdir.path], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false },
       });
       task.turnId ??= turn.id;
