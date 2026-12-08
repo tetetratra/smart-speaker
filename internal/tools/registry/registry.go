@@ -138,11 +138,26 @@ func (r *Registry) Names() []string {
 	return names
 }
 func (r *Registry) Builtins() []actions.Action {
+	entries := r.builtinEntries()
+	counts := map[string]int{}
+	for _, e := range entries {
+		counts[e.handler.Name()]++
+	}
+	seen := map[string]bool{}
 	list := make([]actions.Action, 0)
-	for _, e := range r.builtinEntries() {
+	for _, e := range entries {
+		name := e.handler.Name()
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
 		raw, _ := json.Marshal(e.def["parameters"])
 		description, _ := e.def["description"].(string)
-		list = append(list, actions.Action{ID: "builtin:" + e.handler.Name(), Kind: "builtin", Spec: actions.Spec{Name: e.handler.Name(), Description: description, Parameters: raw, AICallable: true}})
+		callable := counts[name] == 1
+		if !callable {
+			description = "名前が重複しているため実行できません。MCPのallowed_toolsやサーバー名を変更して重複を解消してください。"
+		}
+		list = append(list, actions.Action{ID: "builtin:" + name, Kind: "builtin", Spec: actions.Spec{Name: name, Description: description, Parameters: raw, AICallable: callable}})
 	}
 	return list
 }
