@@ -77,6 +77,7 @@ func TestBuildConfigDefaults(t *testing.T) {
 		"Memory.StorePath":       {cfg.Memory.StorePath, "data/memories.json"},
 		"WakeModeStorePath":      {cfg.WakeModeStorePath, "data/wake-mode.json"},
 		"ScheduleStorePath":      {cfg.ScheduleStorePath, "data/schedules.json"},
+		"ActionStorePath":        {cfg.ActionStorePath, "data/actions.json"},
 		"WSAddr":                 {cfg.WSAddr, ":8081"},
 		"WebDistDir":             {cfg.WebDistDir, "web/dist"},
 	}
@@ -126,6 +127,8 @@ memory:
   history_max_bytes: 60000
 schedules:
   store_path: /tmp/schedules.json
+actions:
+  store_path: /tmp/actions.json
 tts:
   providers:
     - id: zundamon
@@ -149,6 +152,7 @@ wake:
 		"Memory.Model":      {cfg.Memory.Model, "gpt-memory"},
 		"Memory.StorePath":  {cfg.Memory.StorePath, "/app/data/memories.json"},
 		"ScheduleStorePath": {cfg.ScheduleStorePath, "/tmp/schedules.json"},
+		"ActionStorePath":   {cfg.ActionStorePath, "/tmp/actions.json"},
 		"WakeModeStorePath": {cfg.WakeModeStorePath, "/tmp/wake.json"},
 	}
 	for name, c := range checks {
