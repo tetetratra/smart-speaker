@@ -51,6 +51,7 @@ export function SettingsScreen(props: {
           <nav className="settings-navigation" aria-label="各画面への移動">
             <button onClick={() => navigate('scenes')} className="live-admin-btn">リモコン</button>
             <button onClick={() => navigate('memory')} className="live-admin-btn">メモリ</button>
+            <button onClick={() => navigate('actions')} className="live-admin-btn">アクション</button>
             <button onClick={() => navigate('schedules')} className="live-admin-btn">スケジュール</button>
           </nav>
         </SettingsSection>

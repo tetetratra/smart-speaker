@@ -3,6 +3,7 @@ import { useVoiceSession } from '../features/conversation/useVoiceSession'
 import { useWakeMode } from '../features/wakemode/useWakeMode'
 import { useTheme } from '../features/theme/useTheme'
 import { MemoryScreen } from '../features/memory/MemoryScreen'
+import { ActionScreen } from '../features/actions/ActionScreen'
 import { ScheduleScreen } from '../features/schedules/ScheduleScreen'
 import { playbackVolumeGains, usePlaybackVolume } from '../plugins/playbackvolume/usePlaybackVolume'
 import { SceneScreen } from '../plugins/switchbot/SceneScreen'
@@ -30,6 +31,7 @@ export function App() {
         <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} />
       </div>
       {screen === 'memory' && <MemoryScreen onBack={goLive} />}
+      {screen === 'actions' && <ActionScreen onBack={goLive} />}
       {screen === 'schedules' && <ScheduleScreen onBack={goLive} />}
       {screen === 'scenes' && <SceneScreen onBack={goLive} />}
       {screen === 'settings' && (
