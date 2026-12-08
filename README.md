@@ -205,8 +205,8 @@ flowchart LR
     recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（trigger.source が一致するスケジュールを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"アクションの呼び出しと結果・スクリプトの失敗"| scheduler
-    scheduler -->|"EventConversationInput{}<br/>スクリプトから呼んだアクションの記録・スクリプトの失敗"| recorder
-    toolset -->|"Deliver<br/>Claude Codeの通知<br/>publish_event のイベント<br/>remind の対応依頼"| gateway
+    scheduler -->|"EventConversationInput{}<br/>スクリプトから呼んだアクションの記録・スクリプトの失敗<br/>EventConversationInput{ModelShouldRespond: true}<br/>remind の対応依頼（先行記録と同じ待機列）"| recorder
+    toolset -->|"Deliver<br/>Claude Codeの通知<br/>publish_event のイベント<br/>会話からの remind の対応依頼"| gateway
     locationAPI -->|"Deliver<br/>居場所の変化"| gateway
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
     hub2Watcher -->|"Deliver<br/>温度・湿度・明るさの段階の変化"| gateway
@@ -256,7 +256,7 @@ flowchart LR
         volumeTool["【再生音量】<br/>get_playback_volume<br/>set_playback_volume"]
         scheduleTool["register_schedule<br/>list_schedules<br/>update_schedule<br/>delete_schedule<br/>test_schedule<br/>スケジュール"]
         eventTool["publish_event<br/>会話へのイベント発行"]
-        remindTool["remind<br/>頭脳AIへ対応を依頼"]
+        remindTool["remind<br/>頭脳AIへ対応を依頼<br/>スケジュールでは先行記録と同じ待機列"]
         actionTool["list_actions<br/>register_action<br/>update_action<br/>delete_action<br/>自作アクションの管理"]
         customAction["自作アクション<br/>同期JavaScriptの関数本体<br/>名前で別のアクションも呼べる"]
         navigationTool["navigate_screen<br/>画面切替"]
@@ -282,9 +282,9 @@ flowchart LR
     browser{{"ブラウザ<br/>web/"}}
 
     customAction <-.->|"定義の参照"| actionStore
-    customAction -->|"Deliver<br/>子アクションの実行記録"| gateway
+    customAction -->|"Deliver（会話からの実行時）<br/>子アクションの実行記録"| gateway
     actionTool <-.->|"一覧・追加・編集・削除"| actionStore
-    remindTool -->|"Deliver<br/>頭脳AIへの対応依頼"| gateway
+    remindTool -->|"Deliver（会話からの実行時）<br/>頭脳AIへの対応依頼"| gateway
 
     brain -->|"公開されたアクションの呼び出し（Web 検索は Responses API 組み込みのものを使う）"| toolset
     scheduler -->|"スケジュールのスクリプトを実行"| runner

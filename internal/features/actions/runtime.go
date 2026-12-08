@@ -57,6 +57,9 @@ func (h *handler) Run(ctx context.Context, args map[string]any) (map[string]any,
 			if r.Title != nil {
 				title = r.Title(req.Name, req.Arguments)
 			}
+			if deliveryErr != nil {
+				return deliveryErr
+			}
 			if r.Deliver == nil {
 				deliveryErr = fmt.Errorf("履歴の送信経路がありません")
 			} else {
