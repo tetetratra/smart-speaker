@@ -73,7 +73,7 @@ memory:
   # model: "gpt-5.6-luna"
 
   # メモリの保存先。既定: "data/memories.json"
-  # wake.store_path、schedules.store_path、plugins.mcp.token_path の既定値は、このファイルと同じディレクトリになります。
+  # wake.store_path、schedules.store_path、actions.store_path、plugins.mcp.token_path の既定値は、このファイルと同じディレクトリになります。
   # store_path: "data/memories.json"
 
   # 会話を長期メモリ化するまでの経過時間（時間）。30分以上空いた位置で区切った会話の塊ごとに、最後の記録からこの時間がたったら、conversation.idle_timeout_seconds 黙ったときにメモリ化します。既定: 24
@@ -85,6 +85,10 @@ memory:
 schedules:
   # スケジュールの保存先。既定: memory.store_path と同じディレクトリの "schedules.json"
   # store_path: "data/schedules.json"
+
+actions:
+  # 自作アクションの保存先。既定: memory.store_path と同じディレクトリの "actions.json"
+  # store_path: "data/actions.json"
 
 tts:
   # 選べる音声合成の一覧。画面で選んだものは memory.store_path と同じディレクトリの "tts.json" に保存し、再起動後も引き継ぎます。

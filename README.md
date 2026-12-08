@@ -34,6 +34,7 @@ docker compose up --build
 ## 手順書
 
 - [セットアップとローカル起動](docs/setup.md)：設定、起動、テスト、外部サービス連携の設定
+- [アクションとスケジュール](docs/actions.md)：自作処理の登録、呼び出し、既存スケジュールの移行
 - [本番環境へのデプロイ](docs/deploy.md)
 - [agent-bridge](services/agent-bridge/README.md)：Claude Code・Codex 連携のために Mac で常駐させるブリッジ
 - [tts-voicevox](services/tts-voicevox/README.md)・[tts-elevenlabs](services/tts-elevenlabs/README.md)：音声合成のアダプタ
@@ -47,7 +48,7 @@ docker compose up --build
 | `cmd/smart-speaker` | サーバーの起動処理と部品をつなぐ配線、読み上げ音声の選択などの HTTP API |
 | `cmd/local-verify-realtime` | 外部 API を使わずに動かす確認用のサーバー |
 | `internal/` | 会話処理（`components/realtime`・`conversationflow`・`decision`・`brain` など）、ツールの登録と実行（`tools/`）、会話の状態の保存（`states/`） |
-| `internal/features/<名前>` | 本体に組み込む機能（長期メモリ・まどろみ・スケジュール・ホワイトボード・画面切替・応答世代）。ストア・ツール・HTTP など 1 つの機能の部品を 1 つのディレクトリにまとめ、`cmd/smart-speaker` が直接つなぐ |
+| `internal/features/<名前>` | 本体に組み込む機能（長期メモリ・まどろみ・スケジュール・アクション・ホワイトボード・画面切替・応答世代）。ストア・ツール・HTTP など 1 つの機能の部品を 1 つのディレクトリにまとめ、`cmd/smart-speaker` が直接つなぐ |
 | `internal/plugin`、`internal/plugins/<名前>` | プラグインの受け口と、各プラグイン（config で有効にし、Plugin interface だけで本体とつながる機能） |
 | `web/` | ブラウザの画面（React）。`web/src` を、画面の切り替えと配線（`app/`）、本体の機能（`features/<名前>`）、任意機能（`plugins/<名前>`）、機能に依存しない土台（`shared/`）に分ける。依存は `app/` → `features/`・`plugins/` → `shared/` の一方向にする |
 | `services/agent-bridge` | Claude Code・Codex 連携のブリッジ |
@@ -203,16 +204,16 @@ flowchart LR
     flow -->|"EventResponseRequest<br/>応答依頼（使う候補の文章・頭脳AIの話す内容）<br/>※候補を作れなかったら、判定のあとに応答を作らせる<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
     recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（trigger.source が一致するスケジュールを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
     scheduler -->|"スケジュールのスクリプトを実行"| runner
-    runner -->|"remind・ツールの呼び出しと結果・スクリプトの失敗"| scheduler
-    scheduler -->|"EventConversationInput{ModelShouldRespond: true}<br/>remind<br/>EventConversationInput{}<br/>スクリプトから呼んだツールの記録・スクリプトの失敗"| recorder
-    toolset -->|"Deliver<br/>Claude Codeの通知"| gateway
+    runner -->|"アクションの呼び出しと結果・スクリプトの失敗"| scheduler
+    scheduler -->|"EventConversationInput{}<br/>スクリプトから呼んだアクションの記録・スクリプトの失敗"| recorder
+    toolset -->|"Deliver<br/>Claude Codeの通知<br/>publish_event のイベント<br/>remind の対応依頼"| gateway
     locationAPI -->|"Deliver<br/>居場所の変化"| gateway
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
     hub2Watcher -->|"Deliver<br/>温度・湿度・明るさの段階の変化"| gateway
     motionWebhook -->|"HTTPS<br/>送信先の登録（起動時、未登録なら）"| switchBot
     switchBot -->|"HTTPS（Tailscale Funnel 経由）<br/>機器の状態の変化"| motionWebhook
     motionWebhook -->|"Deliver<br/>人を検知した"| gateway
-    gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化・人の検知"| recorder
+    gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化・人の検知<br/>publish_event のイベント"| recorder
     memoryCreator -->|"Deliver<br/>メモリ化したことの通知"| gateway
     recorder -.->|"記録の保存"| historyStore
     memoryCreator <-.->|"時間がたった古い会話や<br/>大きくなりすぎた履歴の読み出し<br/>メモリ化した記録の削除"| historyStore
@@ -225,7 +226,17 @@ flowchart LR
     scheduler <-.->|"期限の来たスケジュールの読み出し・次回時刻の保存"| scheduleStore
 ```
 
-### ツール
+### アクションとツール
+
+アクションは、スケジュールやほかのアクションから名前で呼び出せる処理です。
+頭脳AIに直接公開するアクションをツールとして渡します。
+一覧画面には既存のツールと自作JavaScriptを並べ、自作の定義だけを保存します。
+書き方と移行手順は、上で案内した[アクションとスケジュール](docs/actions.md)にまとめています。
+
+`publish_event` は、会話中やスケジュールのスクリプトから任意のイベントを発行するツールです。
+件名、本文、条件判定用のデータを会話履歴に記録し、`source=custom_event` を購読するスケジュールを動かします。
+`model_should_respond=true` の場合は頭脳AIにも対応を依頼し、`false` の場合は参考情報として会話に追加します。
+戻り値は受付結果で、頭脳AIや購読スケジュールの処理完了は待ちません。
 
 ```mermaid
 flowchart LR
@@ -234,7 +245,7 @@ flowchart LR
     runner("script.Runner<br/>スクリプト実行")
     gateway["gateway<br/>グラフの外との境目"]
 
-    subgraph toolset["ツール"]
+    subgraph toolset["アクション"]
         claudeCodeTool["【Claude Code】<br/>ask_claude_code<br/>answer_claude_code_permission<br/>cancel_claude_code<br/>list_claude_code_sessions<br/>read_claude_code_session<br/>（agentbridge.Service）"]
         mcpTool["【MCP】<br/>&lt;サーバー名&gt;__&lt;ツール名&gt;<br/>config.yaml に登録したサーバーのツール"]
         switchBotTool["【SwitchBot】<br/>switchbot_execute_scene"]
@@ -244,6 +255,10 @@ flowchart LR
         displayTool["list_display<br/>select_display<br/>会話する端末"]
         volumeTool["【再生音量】<br/>get_playback_volume<br/>set_playback_volume"]
         scheduleTool["register_schedule<br/>list_schedules<br/>update_schedule<br/>delete_schedule<br/>test_schedule<br/>スケジュール"]
+        eventTool["publish_event<br/>会話へのイベント発行"]
+        remindTool["remind<br/>頭脳AIへ対応を依頼"]
+        actionTool["list_actions<br/>register_action<br/>update_action<br/>delete_action<br/>自作アクションの管理"]
+        customAction["自作アクション<br/>同期JavaScriptの関数本体<br/>名前で別のアクションも呼べる"]
         navigationTool["navigate_screen<br/>画面切替"]
         whiteboardTool["set_whiteboard<br/>ホワイトボード表示"]
         locationTool["【現在地】<br/>get_current_location"]
@@ -262,16 +277,23 @@ flowchart LR
     themeStore[("theme<br/>画面の色（ライト・ダーク）")]
     volumeStore[("【再生音量】<br/>playbackvolume<br/>全端末の再生音量")]
     scheduleStore[("schedules<br/>スケジュール")]
+    actionStore[("actions<br/>自作アクションの定義")]
     locationStore[("【現在地】<br/>userlocation<br/>ユーザーの居場所")]
     browser{{"ブラウザ<br/>web/"}}
 
-    brain -->|"ツール呼び出し（Web 検索は Responses API 組み込みのものを使う）"| toolset
+    customAction <-.->|"定義の参照"| actionStore
+    customAction -->|"Deliver<br/>子アクションの実行記録"| gateway
+    actionTool <-.->|"一覧・追加・編集・削除"| actionStore
+    remindTool -->|"Deliver<br/>頭脳AIへの対応依頼"| gateway
+
+    brain -->|"公開されたアクションの呼び出し（Web 検索は Responses API 組み込みのものを使う）"| toolset
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"スクリプトからのツール呼び出し"| toolset
 
     claudeCodeTool <==>|"HTTP<br/>依頼・承認・取消・参照"| agentBridge
     agentBridge -->|"HTTP<br/>Claude Codeの通知"| claudeCodeTool
     claudeCodeTool -->|"Deliver<br/>Claude Codeの通知"| gateway
+    eventTool -->|"Deliver<br/>イベントの記録と購読スケジュールの起動<br/>model_should_respond=true なら頭脳AIへ対応を依頼"| gateway
     mcpTool <==>|"HTTPS<br/>tools/list（起動時）・tools/call<br/>OAuth のサーバーにはアクセストークンを付ける"| mcpRemote
     mcpTool <==>|"stdio<br/>tools/list（起動時）・tools/call"| mcpLocal
     mcpTool <==>|"HTTPS<br/>トークンの更新"| mcpAuthServer
@@ -320,9 +342,9 @@ flowchart LR
             bubble["SpeechBubble<br/>吹き出し"]
         end
         subgraph settings["SettingsScreen 設定画面"]
-            parts["状態表示・会話する端末・まどろみ・テーマ<br/>読み上げ音声・再生音量・MCP サーバー<br/>リモコン・メモリ・スケジュールへのボタン"]
+            parts["状態表示・会話する端末・まどろみ・テーマ<br/>読み上げ音声・再生音量・MCP サーバー<br/>リモコン・メモリ・スケジュール・アクションへのボタン"]
         end
-        pages["ほかの画面<br/>メモリ・スケジュール・リモコン"]
+        pages["ほかの画面<br/>メモリ・スケジュール・アクション・リモコン"]
     end
 
     subgraph server["サーバー"]
@@ -356,7 +378,7 @@ flowchart LR
     volume <==>|"playback_volume・set_playback_volume<br/>再生音量の配信・変更"| wsVolume
     settings <==>|"requestJSON<br/>/api/tts・/api/mcp/servers"| httpAPI
     settings ==>|"location.href<br/>/oauth/mcp/start?server=…<br/>認可を始める（画面ごと移動し、終わると設定画面へ戻る）"| oauthMCP
-    pages <==>|"requestJSON<br/>/api/memories・/api/schedules・/api/switchbot/scenes"| httpAPI
+    pages <==>|"requestJSON<br/>/api/memories・/api/schedules・/api/actions・/api/switchbot/scenes"| httpAPI
 ```
 
 ## 会話フロー
