@@ -56,7 +56,6 @@ func (s *server) listTools(ctx context.Context) ([]tools.Handler, error) {
 	}
 	var handlers []tools.Handler
 	seen := map[string]bool{}
-	names := map[string]string{}
 	for t, err := range session.Tools(ctx, nil) {
 		if err != nil {
 			s.reset(session)
@@ -71,12 +70,7 @@ func (s *server) listTools(ctx context.Context) ([]tools.Handler, error) {
 			log.Printf("mcp: %s のツール %q を飛ばします: %v", s.name, t.Name, err)
 			continue
 		}
-		// 使えない文字を _ に置き換えると、別のツールと同じ名前になることがある。
-		if other, ok := names[h.name]; ok {
-			log.Printf("mcp: %s のツール %q は %q と同じ名前 %s になるので飛ばします", s.name, t.Name, other, h.name)
-			continue
-		}
-		names[h.name] = t.Name
+		// 変換後に同名になるツールも登録へ渡し、共通実行器で両方の実行を拒否する。
 		handlers = append(handlers, h)
 	}
 	for _, toolName := range s.cfg.AllowedTools {

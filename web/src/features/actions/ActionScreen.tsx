@@ -61,7 +61,7 @@ export function ActionScreen({ onBack }: { onBack: () => void }) {
         {actions.map(action => <li className="action-card" key={action.id}>
           <div className="action-title"><h2>{action.name}</h2><span>{action.kind === 'custom' ? '自作' : '内蔵ツール'}</span></div>
           <p className="action-preview">{action.description.split('\n')[0]}</p>
-          <p>{action.ai_callable ? '頭脳AIから直接呼び出し可能' : 'スクリプトからのみ呼び出し可能'}</p>
+          <p>{action.ai_callable ? '頭脳AIから直接呼び出し可能' : action.kind === 'builtin' ? '名前の重複により実行できません' : 'スクリプトからのみ呼び出し可能'}</p>
           <details><summary>説明と引数定義{action.kind === 'custom' ? '、処理' : ''}</summary>
             <p className="action-description">{action.description}</p>
             <pre>{JSON.stringify(action.parameters, null, 2)}</pre>

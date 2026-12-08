@@ -14,7 +14,9 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/tools"
+	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 	"github.com/tetetratra/smart-speaker/internal/tools/registry"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 // stdioEnv がある場合、テストのバイナリは stdio の MCP サーバーとして動く。stdio のサーバーのテストで子プロセスとして起動する。
@@ -280,10 +282,10 @@ func TestCallTimeout(t *testing.T) {
 	}
 }
 
-func TestDuplicateToolNamesAreSkipped(t *testing.T) {
+func TestDuplicateToolNamesReachSharedConflictCheck(t *testing.T) {
 	ts := newTestHTTPServer(t, nil)
 	p := newPlugin(t, Config{Servers: map[string]ServerConfig{"remote": {URL: ts.URL, AllowedTools: []string{"dup.name", "dup_name"}}}})
-	if got := strings.Join(toolNames(p), ","); got != "remote__dup_name" {
+	if got := strings.Join(toolNames(p), ","); got != "remote__dup_name,remote__dup_name" {
 		t.Fatalf("tools = %s", got)
 	}
 }
@@ -300,5 +302,62 @@ func TestJavaScriptNamesKeepOriginalMCPName(t *testing.T) {
 		if h.Name() != tc.want || h.remoteName != tc.remote {
 			t.Fatal(h.Name(), h.remoteName)
 		}
+	}
+}
+
+func TestCollidingMCPNamesCannotExecuteEitherTool(t *testing.T) {
+	remoteCalled := make(chan string, 2)
+	remote := sdk.NewServer(&sdk.Implementation{Name: "collision", Version: "1"}, nil)
+	for _, name := range []string{"read-item", "read_item"} {
+		sdk.AddTool(remote, &sdk.Tool{Name: name}, func(context.Context, *sdk.CallToolRequest, struct{}) (*sdk.CallToolResult, any, error) {
+			remoteCalled <- name
+			return &sdk.CallToolResult{}, nil, nil
+		})
+	}
+	server := httptest.NewServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return remote }, nil))
+	t.Cleanup(func() { server.CloseClientConnections(); server.Close() })
+	p := newPlugin(t, Config{Servers: map[string]ServerConfig{"remote": {URL: server.URL}}})
+	reg := registry.New(registry.Config{PluginTools: p.Tools})
+	result := execution.NewDynamic(reg.Handlers).Execute(context.Background(), types.ToolRequest{Name: "remote__read_item", Arguments: json.RawMessage(`{}`)})
+	if !strings.Contains(string(result.Output), "重複") {
+		t.Fatal(string(result.Output))
+	}
+	select {
+	case name := <-remoteCalled:
+		t.Fatal("重複名で外部ツールを実行しました", name)
+	default:
+	}
+	for _, def := range reg.Definitions() {
+		if def.(map[string]any)["name"] == "remote__read_item" {
+			t.Fatal("重複名がAIに公開されています")
+		}
+	}
+	count := 0
+	for _, action := range reg.Builtins() {
+		if action.Name == "remote__read_item" {
+			count++
+			if action.AICallable {
+				t.Fatal(action)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatal("一覧のIDが重複しています", count)
+	}
+
+	// 一方だけを有効にした場合は、公開名ではなく元のMCP名で呼ぶ。
+	single := newPlugin(t, Config{Servers: map[string]ServerConfig{"remote": {URL: server.URL, AllowedTools: []string{"read-item"}}}})
+	singleRegistry := registry.New(registry.Config{PluginTools: single.Tools})
+	singleResult := execution.NewDynamic(singleRegistry.Handlers).Execute(context.Background(), types.ToolRequest{Name: "remote__read_item", Arguments: json.RawMessage(`{}`)})
+	if types.OutputError(string(singleResult.Output)) != "" {
+		t.Fatal(string(singleResult.Output))
+	}
+	select {
+	case name := <-remoteCalled:
+		if name != "read-item" {
+			t.Fatal(name)
+		}
+	default:
+		t.Fatal("元のMCP名で呼べませんでした")
 	}
 }
