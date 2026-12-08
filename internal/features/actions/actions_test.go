@@ -3,6 +3,7 @@ package actions_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -208,5 +209,27 @@ func TestHTTPCRUDAndBuiltinProtection(t *testing.T) {
 	}
 	if out := request("POST", "/api/actions", string(input)+` {}`); out.Code != 400 {
 		t.Fatal(out.Code)
+	}
+}
+
+func TestNestedDeliveryFailureIsNotOverwrittenByParentRecord(t *testing.T) {
+	runtime, reg, _ := setup(t)
+	calls := 0
+	runtime.Deliver = func(context.Context, types.ConversationInput) error {
+		calls++
+		if calls == 1 {
+			return fmt.Errorf("子の記録を送信できません")
+		}
+		return nil
+	}
+	if _, err := runtime.Store.Save("", spec("child_handles", `set_whiteboard({content:args.text}); return {handled:true};`, false)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runtime.Store.Save("", spec("parent_calls", `return child_handles(args);`, true)); err != nil {
+		t.Fatal(err)
+	}
+	out := call(t, reg, "parent_calls", map[string]any{"text": "確認"})
+	if out["error"] == nil || !strings.Contains(out["error"].(string), "子の記録") {
+		t.Fatal(out)
 	}
 }

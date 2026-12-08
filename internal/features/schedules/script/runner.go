@@ -66,6 +66,7 @@ func (r *Runner) run(parent context.Context, id, name, source string, event json
 	ctx, cancel := context.WithTimeout(parent, r.timeout)
 	defer cancel()
 	ctx = execution.WithDeliveryContext(ctx, metadata)
+	ctx = execution.WithInputDelivery(ctx, r.deliver)
 	var failures []error
 	var deliveryErr error
 	observer := func(child context.Context, req types.ToolRequest, result types.ToolResultRecord) error {

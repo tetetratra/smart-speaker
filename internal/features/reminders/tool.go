@@ -29,9 +29,6 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	if strings.TrimSpace(text) == "" {
 		return nil, fmt.Errorf("textに指示を指定してください")
 	}
-	if t.Deliver == nil {
-		return nil, fmt.Errorf("通知の送信経路がありません")
-	}
 	meta := map[string]any{}
 	_ = json.Unmarshal(execution.DeliveryContext(ctx), &meta)
 	title, _ := meta["schedule_name"].(string)
@@ -39,7 +36,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	delete(meta, "delivery")
 	raw, _ := json.Marshal(meta)
 	record := types.ConversationRecord{ID: uuid.NewString(), Role: types.RoleSystem, Source: t.Name(), Title: title, Text: "登録済みの次の指示を今すぐ実行してください。指示に時刻や「〜後に」などの表現があっても、新しいスケジュールの登録や内容の復唱はしないでください。\n指示: " + text}
-	if err := t.Deliver(ctx, types.ExternalInput(record, raw)); err != nil {
+	if err := execution.DeliverInput(ctx, t.Deliver, types.ExternalInput(record, raw)); err != nil {
 		return nil, err
 	}
 	return map[string]any{"accepted": true}, nil

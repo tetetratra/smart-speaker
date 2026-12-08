@@ -15,9 +15,12 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/conversationflow"
 	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
 	"github.com/tetetratra/smart-speaker/internal/components/gateway"
+	"github.com/tetetratra/smart-speaker/internal/components/schedule"
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
+	"github.com/tetetratra/smart-speaker/internal/features/schedules"
+	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
@@ -166,5 +169,73 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 	}
 	if !before || !after || !navigated || len(store.List()) != 0 {
 		t.Fatal(before, after, navigated, store.List())
+	}
+}
+
+func TestScheduleReminderFollowsPriorToolHistory(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	requests := make(chan json.RawMessage, 2)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var raw json.RawMessage
+		_ = json.NewDecoder(r.Body).Decode(&raw)
+		requests <- raw
+		_, _ = w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"確認しました"}]}]}`))
+	}))
+	defer api.Close()
+	history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := schedules.New(filepath.Join(t.TempDir(), "schedules.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scheduleStage := schedule.New(service)
+	// 実行結果のキューだけを止める。別のgatewayへ送ると、リマインドだけが先にAIへ到達する。
+	release := make(chan struct{})
+	run := scheduleStage.Stage().Run
+	scheduleStage.Stage().Run = func(ctx context.Context) {
+		select {
+		case <-release:
+			run(ctx)
+		case <-ctx.Done():
+			close(scheduleStage.Stage().Downstream)
+		}
+	}
+	gw := gateway.New()
+	registry := buildToolRegistry(nil, runtimeServices{Deliver: gw.Deliver})
+	executor := execution.NewDynamic(registry.Handlers)
+	runner := script.New(executor.Execute, scheduleStage.Deliver).WithNames(registry.Names)
+	gen := generation.NewStore()
+	flow, err := conversationflow.NewStage(conversationflow.Config{Generation: gen, Pause: playbackpause.NewStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	brainStage, err := brain.NewStage(brain.Config{APIKey: "local", Endpoint: api.URL, Model: "local", Client: api.Client(), Tools: registry.Definitions, Executor: executor, History: history, Generation: gen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := graph.New()
+	wireGraph(g, appStages{gateway: gw.Stage(), recorder: conversationrecorder.NewStage(conversationrecorder.Config{History: history}), flow: flow, brain: brainStage, schedule: scheduleStage.Stage()})
+	done := make(chan error, 1)
+	go func() { done <- g.Run(ctx) }()
+	defer func() { cancel(); <-done; _ = g.Close() }()
+	if err := runner.Run(ctx, "order", "順序確認", `set_whiteboard({content:"順序確認の固有本文"}); remind({text:"今ホワイトボードに書いた内容を読み上げて"});`); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case request := <-requests:
+		t.Fatalf("先行処理より前に頭脳AIへ届きました: %s", request)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case request := <-requests:
+		if !strings.Contains(string(request), "順序確認の固有本文") {
+			t.Fatalf("先行処理の結果がAI履歴にありません: %s", request)
+		}
+	case <-ctx.Done():
+		t.Fatal("リマインドが頭脳AIへ届きません")
 	}
 }
