@@ -68,7 +68,7 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 			scheduleStage := schedule.New(service)
 			registry := buildToolRegistry(nil, runtimeServices{AppContext: ctx, Deliver: gw.Deliver, Schedules: service})
 			executor := execution.NewDynamic(registry.Handlers)
-			runner = script.New(executor.Execute, scheduleStage.Deliver).WithTitle(executor.Title)
+			runner = script.New(executor.Execute, scheduleStage.Deliver).WithNames(registry.Names).WithTitle(executor.Title)
 			gen := generation.NewStore()
 			flow, err := conversationflow.NewStage(conversationflow.Config{Generation: gen, Pause: playbackpause.NewStore()})
 			if err != nil {
@@ -107,9 +107,9 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 				return output
 			}
 			call("register_schedule", map[string]any{"name": "イベントの購読", "trigger": map[string]any{"type": "event", "source": events.Source},
-				"script": `if (event.metadata.kind === "meeting_before_start") { toolcall("set_whiteboard", {content: event.title + ": " + event.text}); }`})
+				"script": `if (event.metadata.kind === "meeting_before_start") { set_whiteboard({content: event.title + ": " + event.text}); }`})
 			publisher := call("register_schedule", map[string]any{"name": "イベントの発行", "trigger": map[string]any{"type": "after", "seconds": 3600},
-				"script": fmt.Sprintf(`toolcall("publish_event", {title: "定例会議", text: "定例会議の開始5分前です。", metadata: JSON.stringify({kind: "meeting_before_start"}), model_should_respond: %t});`, respond)})
+				"script": fmt.Sprintf(`publish_event({title: "定例会議", text: "定例会議の開始5分前です。", metadata: JSON.stringify({kind: "meeting_before_start"}), model_should_respond: %t});`, respond)})
 			publisherID := publisher["schedule"].(map[string]any)["id"].(string)
 			call("test_schedule", map[string]any{"id": publisherID, "event": ""})
 

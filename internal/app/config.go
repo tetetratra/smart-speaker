@@ -24,6 +24,7 @@ type Config struct {
 	ThemeStorePath          string
 	APIKey                  string
 	ScheduleStorePath       string
+	ActionStorePath         string
 	ConversationHistoryPath string
 	RealtimeModel           string
 	RealtimeVAD             string
@@ -197,6 +198,9 @@ type configFile struct {
 		MemorizeAfterHours *int   `yaml:"memorize_after_hours"`
 		HistoryMaxBytes    *int   `yaml:"history_max_bytes"`
 	} `yaml:"memory"`
+	Actions struct {
+		StorePath string `yaml:"store_path"`
+	} `yaml:"actions"`
 	Schedules struct {
 		StorePath string `yaml:"store_path"`
 	} `yaml:"schedules"`
@@ -286,6 +290,7 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		WakeModeStorePath:       stringOr(file.Wake.StorePath, filepath.Join(dataDir, "wake-mode.json")),
 		ThemeStorePath:          filepath.Join(dataDir, "theme.json"),
 		ScheduleStorePath:       stringOr(file.Schedules.StorePath, filepath.Join(dataDir, "schedules.json")),
+		ActionStorePath:         stringOr(file.Actions.StorePath, filepath.Join(dataDir, "actions.json")),
 		ConversationHistoryPath: filepath.Join(dataDir, "conversation-history.json"),
 		Memory:                  memoryCfg,
 		ConversationIdleTimeout: idleTimeout,

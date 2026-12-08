@@ -8,6 +8,7 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/app"
 	"github.com/tetetratra/smart-speaker/internal/components/wschat"
+	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
@@ -24,6 +25,7 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 	wschat.RegisterWakeMode(mux, services.WakeMode)
 	theme.RegisterWS(mux, services.Theme)
 	schedules.RegisterHTTP(mux, services.Schedules)
+	actions.RegisterHTTP(mux, services.Actions)
 	registerWebUI(mux, cfg.WebDistDir)
 	plugin.RegisterHTTP(services.Plugins, mux)
 	server := &http.Server{

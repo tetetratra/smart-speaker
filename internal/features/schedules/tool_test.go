@@ -38,6 +38,10 @@ func TestScriptExamplesRunWithDocumentedToolResults(t *testing.T) {
 			var called []string
 			reminders := 0
 			runner := script.New(func(_ context.Context, req types.ToolRequest) types.ToolResultRecord {
+				if req.Name == "remind" {
+					reminders++
+					return types.ToolResultRecord{Output: json.RawMessage(`{"accepted":true}`)}
+				}
 				called = append(called, req.Name)
 				var result map[string]any
 				switch req.Name {
@@ -54,6 +58,7 @@ func TestScriptExamplesRunWithDocumentedToolResults(t *testing.T) {
 				}
 				return nil
 			})
+			runner.WithNames(func() []string { return []string{"set_whiteboard", "remind"} })
 			if err := runner.RunWithEvent(context.Background(), "example", "説明例", tt.source, json.RawMessage(tt.event)); err != nil {
 				t.Fatal(err)
 			}
