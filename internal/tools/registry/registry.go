@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/tetetratra/smart-speaker/internal/features/display"
+	"github.com/tetetratra/smart-speaker/internal/features/events"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/navigation"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
@@ -11,6 +12,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/tools"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 // Registry はツール定義とハンドラをまとめて管理します。
@@ -33,6 +35,7 @@ type Config struct {
 	Displays   *display.Store
 	Schedules  *schedules.Service
 	Memory     *memory.Store
+	Deliver    func(context.Context, types.ConversationInput) error
 	// PluginTools は、いま使えるプラグインのツールを返す。Definitions と Handlers のたびに呼ぶ。
 	// tools.DefinitionProvider を実装しないものは登録しない。
 	PluginTools func() []tools.Handler
@@ -53,6 +56,10 @@ func New(cfg Config) *Registry {
 			t := &wakemode.Tool{Store: cfg.WakeMode, ReadOnly: readOnly}
 			toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 		}
+	}
+	if cfg.Deliver != nil {
+		t := &events.Tool{Deliver: cfg.Deliver}
+		toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 	}
 	if cfg.Theme != nil {
 		t := &theme.Tool{Store: cfg.Theme}

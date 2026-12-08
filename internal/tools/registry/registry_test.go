@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/tetetratra/smart-speaker/internal/tools"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 func TestRegistryRegistersCoreTools(t *testing.T) {
@@ -21,6 +22,17 @@ func TestRegistryRegistersCoreTools(t *testing.T) {
 	}
 	if _, ok := definitionByName(reg, "set_whiteboard"); !ok {
 		t.Fatal("set_whiteboard should be registered")
+	}
+}
+
+func TestRegistryRegistersPublishEventWithDelivery(t *testing.T) {
+	if _, ok := New(Config{}).Handlers()["publish_event"]; ok {
+		t.Fatal("送信先がないのにイベント発行ツールが登録されました")
+	}
+	reg := New(Config{Deliver: func(context.Context, types.ConversationInput) error { return nil }})
+	assertRegistered(t, reg, "publish_event")
+	if _, ok := reg.Handlers()["publish_event"]; !ok {
+		t.Fatal("イベント発行ツールの実行器が登録されませんでした")
 	}
 }
 

@@ -26,6 +26,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/speechsegment"
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
+	"github.com/tetetratra/smart-speaker/internal/features/events"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
@@ -90,7 +91,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	services.Schedules.SetSources(plugin.Sources(services.Plugins))
+	sources := plugin.Sources(services.Plugins)
+	sources[events.Source] = events.SourceDescription
+	services.Schedules.SetSources(sources)
 	// スケジュールはグラフのコンポーネントで、実行結果は gateway を通さず記録係へ送る。
 	// Runner はコンポーネントより先に作るので、コンポーネントだけ先に作って送り口を渡す。
 	services.ScheduleStage = schedule.New(services.Schedules)
@@ -182,6 +185,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	if gw == nil {
 		gw = gateway.New()
 	}
+	services.Deliver = gw.Deliver
 	memoryCreatorHook, err := memory.NewCreatorHook(memory.CreatorHookConfig{
 		OperationCreator: memoryOperationCreator,
 		Memory:           memoryStore,
@@ -276,6 +280,7 @@ func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *reg
 		Displays:  services.Displays,
 		Schedules: services.Schedules,
 		Memory:    memoryStore,
+		Deliver:   services.Deliver,
 		// MCP の認可の直後に増えたツールも使えるよう、プラグインのツールは呼ぶたびに集め直す。
 		PluginTools: func() []tools.Handler { return plugin.Tools(plugins) },
 	})
