@@ -6,6 +6,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/schedule"
 
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
+	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
@@ -31,6 +32,7 @@ type runtimeServices struct {
 	// Displays は接続中の端末と、会話の音声を受け持つ端末。nil なら全端末で音声をやりとりする。
 	Displays  *display.Store
 	Schedules *schedules.Service
+	Actions   *actions.Runtime
 	// ScheduleStage はスケジュールのコンポーネント。nil ならグラフに載せない。
 	ScheduleStage *schedule.Stage
 	// Gateway はグラフの外とグラフの境目。nil なら buildStages で作る。

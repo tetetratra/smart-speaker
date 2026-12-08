@@ -1,0 +1,46 @@
+// Package reminders は頭脳AIに登録済みの指示への対応を依頼する。
+package reminders
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/tools/execution"
+	"github.com/tetetratra/smart-speaker/internal/types"
+	"strings"
+)
+
+type Tool struct {
+	Deliver func(context.Context, types.ConversationInput) error
+}
+
+func (t *Tool) Name() string { return "remind" }
+func (t *Tool) Definition() map[string]any {
+	return map[string]any{"type": "function", "name": t.Name(), "description": "頭脳AIに、登録済みの指示を今すぐ実行するよう依頼します。日時を予約する機能ではありません。戻り値は受付結果で、頭脳AIの処理完了は待ちません。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string", "description": "今すぐ実行してほしい指示"}}, "required": []string{"text"}, "additionalProperties": false}}
+}
+func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, error) {
+	for key := range args {
+		if key != "text" {
+			return nil, fmt.Errorf("未対応の引数: %s", key)
+		}
+	}
+	text, _ := args["text"].(string)
+	if strings.TrimSpace(text) == "" {
+		return nil, fmt.Errorf("textに指示を指定してください")
+	}
+	if t.Deliver == nil {
+		return nil, fmt.Errorf("通知の送信経路がありません")
+	}
+	meta := map[string]any{}
+	_ = json.Unmarshal(execution.DeliveryContext(ctx), &meta)
+	title, _ := meta["schedule_name"].(string)
+	// 実行結果の発話抑制は通知に引き継がない。スケジュール以外からも同じ指示を実行できる。
+	delete(meta, "delivery")
+	raw, _ := json.Marshal(meta)
+	record := types.ConversationRecord{ID: uuid.NewString(), Role: types.RoleSystem, Source: t.Name(), Title: title, Text: "登録済みの次の指示を今すぐ実行してください。指示に時刻や「〜後に」などの表現があっても、新しいスケジュールの登録や内容の復唱はしないでください。\n指示: " + text}
+	if err := t.Deliver(ctx, types.ExternalInput(record, raw)); err != nil {
+		return nil, err
+	}
+	return map[string]any{"accepted": true}, nil
+}

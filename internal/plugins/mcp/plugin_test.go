@@ -287,3 +287,18 @@ func TestDuplicateToolNamesAreSkipped(t *testing.T) {
 		t.Fatalf("tools = %s", got)
 	}
 }
+
+func TestJavaScriptNamesKeepOriginalMCPName(t *testing.T) {
+	for _, tc := range []struct{ server, remote, want string }{
+		{"my-server", "read-item_name", "my_server__read_item_name"},
+		{"123", "read_item", "_123__read_item"},
+	} {
+		h, err := newTool(&server{name: tc.server}, &sdk.Tool{Name: tc.remote, InputSchema: map[string]any{"type": "object"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Name() != tc.want || h.remoteName != tc.remote {
+			t.Fatal(h.Name(), h.remoteName)
+		}
+	}
+}

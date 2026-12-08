@@ -66,7 +66,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 func (t *Tool) Definition() map[string]any {
 	return map[string]any{
 		"type": "function", "name": t.Name(), "strict": true,
-		"description": "アプリの会話にイベントを今すぐ発行します。履歴に保存され、画面にも表示されます。model_should_respond=trueならAIに判断・対応を依頼し、falseなら参考情報として会話に追加します。どちらの場合もsource=custom_eventを購読するスケジュールが実行されます。日時を予約する機能ではありません。後で発行するときはregister_scheduleのscriptからtoolcallで呼びます。戻り値は受付結果で、AIや購読スケジュールの処理完了は待ちません。購読スケジュールから同じイベントを発行すると再発火します。",
+		"description": "アプリの会話にイベントを今すぐ発行します。履歴に保存され、画面にも表示されます。model_should_respond=trueならAIに判断・対応を依頼し、falseなら参考情報として会話に追加します。どちらの場合もsource=custom_eventを購読するスケジュールが実行されます。日時を予約する機能ではありません。後で発行するときはregister_scheduleのscriptからpublish_event({...})で呼びます。戻り値は受付結果で、AIや購読スケジュールの処理完了は待ちません。購読スケジュールから同じイベントを発行すると再発火します。",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{

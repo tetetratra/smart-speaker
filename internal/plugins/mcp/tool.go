@@ -20,7 +20,7 @@ const (
 	maxResultLength = 20000
 )
 
-var invalidToolNameChars = regexp.MustCompile(`[^A-Za-z0-9_-]`)
+var invalidToolNameChars = regexp.MustCompile(`[^A-Za-z0-9_]`)
 
 // tool は MCP サーバーのツール1つを AI ツールにしたもの。
 type tool struct {
@@ -34,7 +34,10 @@ type tool struct {
 }
 
 func newTool(s *server, t *sdk.Tool) (*tool, error) {
-	toolName := s.name + "__" + invalidToolNameChars.ReplaceAllString(t.Name, "_")
+	toolName := invalidToolNameChars.ReplaceAllString(s.name, "_") + "__" + invalidToolNameChars.ReplaceAllString(t.Name, "_")
+	if toolName[0] >= '0' && toolName[0] <= '9' {
+		toolName = "_" + toolName
+	}
 	if len(toolName) > maxToolNameLength {
 		return nil, fmt.Errorf("ツール名 %s が %d 文字を超えます", toolName, maxToolNameLength)
 	}

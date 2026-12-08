@@ -12,14 +12,14 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/tools"
 )
 
-const directScriptExample = `toolcall("set_whiteboard", {content: "スケジュールを実行しました"});`
+const directScriptExample = `set_whiteboard({content: "スケジュールを実行しました"});`
 
-const remindScriptExample = `remind("時間になったので、休憩するよう伝えてください");`
+const remindScriptExample = `remind({text: "時間になったので、休憩するよう伝えてください"});`
 
 const temperatureScriptExample = `const temperature = event.metadata.temperature;
 if (temperature >= 28) {
-  toolcall("set_whiteboard", {content: "室温は" + temperature + "℃です"});
-  remind("室温が" + temperature + "℃です。暑さに注意するよう伝えてください");
+  set_whiteboard({content: "室温は" + temperature + "℃です"});
+  remind({text: "室温が" + temperature + "℃です。暑さに注意するよう伝えてください"});
 }`
 
 type Tool struct {
@@ -131,7 +131,7 @@ func (t *Tool) Definition() map[string]any {
 	description := ""
 	switch t.Operation {
 	case "register_schedule", "update_schedule":
-		description = "スケジュールは、カレンダーの予定とは別の、アプリが決まったときに自動で実行する処理です。ユーザーが依頼した処理をJavaScriptのスケジュールとして永続化します。JSへ公開されるアプリの関数はtoolcallとremindだけです。switchbot_execute_sceneなどのツール名そのものはJSの関数ではありません。必ずtoolcallへツール名の文字列と引数オブジェクトを渡します。toolcall(name, args)は登録済みツールを同期で直接実行して結果を返します。失敗はerror付きオブジェクトで返します。非同期ツールは受付結果だけを返し、後続結果も履歴に記録するだけで発話しません。remind(text)はAIに応答させたいときだけ使います。構造化したデータを持つイベントの発行は、publish_eventの説明に従ってtoolcallで呼びます。Node.jsのAPIやPromiseによる非同期処理は使えません。triggerはtypeで指定方法を選び、その種類の項目だけを渡します。afterはseconds（指定秒後）、atはdatetime（時差付きRFC3339日時）、cronはexpression（分・時・日・月・曜日の5項目）とtimezone（通常Asia/Tokyo）を指定します。ユーザーに知らせる必要がない処理ではremindを呼ばず、publish_eventを呼ぶ場合もmodel_should_respond=falseにします。現在日時から次回日時を計算し、登録後に次回日時を確認してください。いつ実行するか（「1分後に」「毎朝8時に」など）はtriggerだけで表し、scriptには含めないでください。日時指定のスケジュールは実行後に自動で削除されます。"
+		description = "スケジュールは、カレンダーの予定とは別の、アプリが決まったときに自動で実行する処理です。ユーザーが依頼した処理をJavaScriptのスケジュールとして永続化します。登録済みのアクション（内蔵ツール、MCPツール、自作JavaScript）を名前で直接呼べます。引数はJSONオブジェクトです。例: set_whiteboard({content: \"お知らせ\"})。失敗はerror付きオブジェクトで返します。非同期ツールは受付結果だけを返し、後続結果も履歴に記録するだけで発話しません。remind({text: \"指示\"})はAIに応答させたいときだけ使います。構造化したイベントを発行するときはpublish_eventを直接呼びます。利用可能なアクションと引数はlist_actionsで確認できます。Node.jsのAPIやPromiseによる非同期処理は使えません。triggerはtypeで指定方法を選び、その種類の項目だけを渡します。afterはseconds（指定秒後）、atはdatetime（時差付きRFC3339日時）、cronはexpression（分・時・日・月・曜日の5項目）とtimezone（通常Asia/Tokyo）を指定します。ユーザーに知らせる必要がない処理ではremindを呼ばず、publish_eventを呼ぶ場合もmodel_should_respond=falseにします。現在日時から次回日時を計算し、登録後に次回日時を確認してください。いつ実行するか（「1分後に」「毎朝8時に」など）はtriggerだけで表し、scriptには含めないでください。日時指定のスケジュールは実行後に自動で削除されます。"
 		description += fmt.Sprintf("\n\nscriptの記述例（時刻と頻度はtriggerに指定）:\n例1: ツールを直接呼び、発話せず画面へ残す。\n%s\n\n例2: AIに応答させるリマインダー。\n%s\n\n例3: triggerのtypeをevent、sourceをswitchbot_temperatureに指定できる場合、届いた室温の記録を読み、28℃以上のときだけ画面に出してリマインダーで知らせる。\n%s", directScriptExample, remindScriptExample, temperatureScriptExample)
 
 		variants := []any{
@@ -148,7 +148,7 @@ func (t *Tool) Definition() map[string]any {
 			variants = append(variants, triggerVariant("event", map[string]any{"source": map[string]any{"type": "string", "enum": names}}))
 			description += "\n\ntriggerのtypeにeventとsourceを指定すると、時刻ではなくその種類の記録が会話に届くたびに実行され、実行後も削除されません。スクリプトではevent変数で届いた記録（source・title・text・metadata・created_atを持つオブジェクト）を読めるので、条件の絞り込みはスクリプトの中で書きます。指定できるsource:\n" + strings.Join(lines, "\n")
 		}
-		props = map[string]any{"name": map[string]any{"type": "string", "description": "スケジュールの内容を表す短い名前。例: 室温を知らせる"}, "script": map[string]any{"type": "string", "description": "実行するJavaScript。ツール説明の3例を参考にtoolcallとremindを使う。ツール名を直接JSの関数として呼ばない。時刻や頻度はtriggerに指定する。"}, "trigger": map[string]any{"anyOf": variants}}
+		props = map[string]any{"name": map[string]any{"type": "string", "description": "スケジュールの内容を表す短い名前。例: 室温を知らせる"}, "script": map[string]any{"type": "string", "description": "実行するJavaScript。ツール説明の3例を参考にアクション名を直接関数として呼ぶ。時刻や頻度はtriggerに指定する。"}, "trigger": map[string]any{"anyOf": variants}}
 		required = []string{"name", "script", "trigger"}
 		if t.Operation == "update_schedule" {
 			props["id"] = map[string]any{"type": "string"}

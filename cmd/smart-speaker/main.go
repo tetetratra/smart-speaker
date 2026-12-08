@@ -25,6 +25,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/schedule"
 	"github.com/tetetratra/smart-speaker/internal/components/speechsegment"
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
+	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/events"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
@@ -106,9 +107,14 @@ func main() {
 		log.Fatal(err)
 	}
 	services.Displays = display.NewStore()
+	actionStore, err := actions.New(cfg.ActionStorePath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	services.Actions = &actions.Runtime{Store: actionStore, Deliver: services.Deliver}
 	services.Tools = buildToolRegistry(memoryStore, services)
 	executor := execution.NewDynamic(services.Tools.Handlers)
-	services.Runner = script.New(executor.Execute, services.ScheduleStage.Deliver).WithTitle(executor.Title)
+	services.Runner = script.New(executor.Execute, services.ScheduleStage.Deliver).WithTitle(executor.Title).WithNames(services.Tools.Names)
 	server, chatStage, err := buildHTTPServer(cfg, memoryStore, services)
 	if err != nil {
 		log.Fatal(err)
@@ -220,7 +226,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	stages.brain, err = brain.NewStage(brain.Config{APIKey: cfg.APIKey, Endpoint: cfg.Brain.Endpoint,
 		Model: cfg.Brain.Model, ReasoningEffort: cfg.Brain.ReasoningEffort,
 		Instructions: plugin.Instructions(cfg.BrainSystemPrompt, services.Plugins),
-		Tools:        toolRegistry.Definitions, Executor: execution.NewDynamic(toolRegistry.Handlers),
+		Tools:        toolRegistry.Definitions, Executor: execution.NewDynamic(toolRegistry.AIHandlers),
 		History: historyStore, Memory: memoryStore, Generation: generationStore,
 	})
 	if err != nil {
@@ -274,16 +280,25 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 
 func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *registry.Registry {
 	plugins := services.Plugins
-	return registry.New(registry.Config{AppContext: services.AppContext,
+	reg := registry.New(registry.Config{AppContext: services.AppContext,
 		WakeMode:  services.WakeMode,
 		Theme:     services.Theme,
 		Displays:  services.Displays,
 		Schedules: services.Schedules,
 		Memory:    memoryStore,
+		Actions:   services.Actions,
 		Deliver:   services.Deliver,
 		// MCP の認可の直後に増えたツールも使えるよう、プラグインのツールは呼ぶたびに集め直す。
 		PluginTools: func() []tools.Handler { return plugin.Tools(plugins) },
 	})
+	if services.Actions != nil {
+		services.Actions.Names = reg.Names
+		services.Actions.Builtins = reg.Builtins
+		services.Actions.Store.Builtins = reg.BuiltinNames
+		exec := execution.NewDynamic(reg.Handlers)
+		services.Actions.Execute, services.Actions.Title = exec.Execute, exec.Title
+	}
+	return reg
 }
 
 func wireGraph(g *graph.Graph, s appStages) {

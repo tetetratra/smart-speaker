@@ -58,7 +58,7 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 	} else if handler, ok := e.handler(req.Name); !ok {
 		result = map[string]any{"error": "unknown function: " + req.Name}
 	} else {
-		out, err := handler.Run(ctx, args)
+		out, err := handler.Run(context.WithValue(ctx, requestKey{}, req), args)
 		if err != nil {
 			result = map[string]any{"error": err.Error()}
 		} else {
@@ -69,5 +69,11 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 	if err != nil {
 		output = []byte(`{"error":"result encoding failed"}`)
 	}
-	return types.ToolResultRecord{ToolCallID: req.ToolCallID, Name: req.Name, GenerationID: req.GenerationID, Output: output}
+	record := types.ToolResultRecord{ToolCallID: req.ToolCallID, Name: req.Name, GenerationID: req.GenerationID, Output: output}
+	if observer, ok := ctx.Value(observerKey{}).(Observer); ok {
+		if err := observer(ctx, req, record); err != nil {
+			record.Output, _ = json.Marshal(map[string]any{"error": err.Error()})
+		}
+	}
+	return record
 }

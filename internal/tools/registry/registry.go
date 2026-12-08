@@ -2,11 +2,16 @@ package registry
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
 
+	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/events"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/navigation"
+	"github.com/tetetratra/smart-speaker/internal/features/reminders"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
@@ -20,6 +25,7 @@ import (
 type Registry struct {
 	entries     []entry
 	pluginTools func() []tools.Handler
+	actions     *actions.Runtime
 }
 
 type entry struct {
@@ -30,6 +36,7 @@ type entry struct {
 // Config はツールの生成に必要な設定を持ちます。
 type Config struct {
 	AppContext context.Context
+	Actions    *actions.Runtime
 	WakeMode   *wakemode.Store
 	Theme      *theme.Store
 	Displays   *display.Store
@@ -58,6 +65,8 @@ func New(cfg Config) *Registry {
 		}
 	}
 	if cfg.Deliver != nil {
+		reminder := &reminders.Tool{Deliver: cfg.Deliver}
+		toolEntries = append(toolEntries, entry{def: reminder.Definition(), handler: reminder})
 		t := &events.Tool{Deliver: cfg.Deliver}
 		toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 	}
@@ -84,15 +93,21 @@ func New(cfg Config) *Registry {
 		}
 	}
 
+	if cfg.Actions != nil {
+		for _, name := range actions.Operations {
+			t := &actions.Tool{Runtime: cfg.Actions, Operation: name}
+			toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
+		}
+	}
 	for _, e := range toolEntries {
 		entries = append(entries, e)
 	}
 
-	return &Registry{entries: entries, pluginTools: cfg.PluginTools}
+	return &Registry{entries: entries, pluginTools: cfg.PluginTools, actions: cfg.Actions}
 }
 
 // all は、組み込みのツールのあとに、いま使えるプラグインのツールを並べて返す。
-func (r *Registry) all() []entry {
+func (r *Registry) builtinEntries() []entry {
 	if r.pluginTools == nil {
 		return r.entries
 	}
@@ -105,6 +120,47 @@ func (r *Registry) all() []entry {
 	return entries
 }
 
+func (r *Registry) all() []entry {
+	entries := r.builtinEntries()
+	if r.actions != nil {
+		for _, t := range r.actions.Handlers() {
+			entries = append(entries, entry{def: t.(tools.DefinitionProvider).Definition(), handler: t})
+		}
+	}
+	return entries
+}
+func (r *Registry) Names() []string {
+	names := make([]string, 0)
+	for name := range r.Handlers() {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+func (r *Registry) Builtins() []actions.Action {
+	list := make([]actions.Action, 0)
+	for _, e := range r.builtinEntries() {
+		raw, _ := json.Marshal(e.def["parameters"])
+		description, _ := e.def["description"].(string)
+		list = append(list, actions.Action{ID: "builtin:" + e.handler.Name(), Kind: "builtin", Spec: actions.Spec{Name: e.handler.Name(), Description: description, Parameters: raw, AICallable: true}})
+	}
+	return list
+}
+func (r *Registry) BuiltinNames() []string {
+	names := make([]string, 0)
+	for _, e := range r.builtinEntries() {
+		names = append(names, e.handler.Name())
+	}
+	return names
+}
+
+type conflict struct{ name string }
+
+func (c conflict) Name() string { return c.name }
+func (c conflict) Run(context.Context, map[string]any) (map[string]any, error) {
+	return nil, fmt.Errorf("アクション名が重複しています: %s", c.name)
+}
+
 // Handlers はツールの実行器（execution.Executor）向けのname->handlerマップを返します。
 func (r *Registry) Handlers() map[string]tools.Handler {
 	handlers := map[string]tools.Handler{}
@@ -115,7 +171,11 @@ func (r *Registry) Handlers() map[string]tools.Handler {
 		if e.handler == nil {
 			continue
 		}
-		handlers[e.handler.Name()] = e.handler
+		if _, exists := handlers[e.handler.Name()]; exists {
+			handlers[e.handler.Name()] = conflict{e.handler.Name()}
+		} else {
+			handlers[e.handler.Name()] = e.handler
+		}
 	}
 	return handlers
 }
@@ -124,7 +184,24 @@ func (r *Registry) Handlers() map[string]tools.Handler {
 func (r *Registry) Definitions() []any {
 	entries := r.all()
 	defs := make([]any, 0, len(entries))
+	seen := map[string]bool{}
+	counts := map[string]int{}
 	for _, e := range entries {
+		if e.handler != nil {
+			counts[e.handler.Name()]++
+		}
+	}
+	for _, e := range entries {
+		if e.handler != nil {
+			name := e.handler.Name()
+			if seen[name] || counts[name] > 1 {
+				continue
+			}
+			seen[name] = true
+			if visible, ok := e.handler.(interface{ AICallable() bool }); ok && !visible.AICallable() {
+				continue
+			}
+		}
 		if e.def == nil {
 			continue
 		}
@@ -137,4 +214,15 @@ func (r *Registry) Definitions() []any {
 		defs = append(defs, def)
 	}
 	return defs
+}
+
+// AIHandlers は直接呼び出してよいアクションだけを頭脳AIの実行器に渡す。
+func (r *Registry) AIHandlers() map[string]tools.Handler {
+	handlers := r.Handlers()
+	for _, e := range r.all() {
+		if visible, ok := e.handler.(interface{ AICallable() bool }); ok && !visible.AICallable() {
+			delete(handlers, e.handler.Name())
+		}
+	}
+	return handlers
 }
