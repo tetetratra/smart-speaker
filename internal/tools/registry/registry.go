@@ -121,7 +121,7 @@ func (r *Registry) builtinEntries() []entry {
 }
 
 func (r *Registry) all() []entry {
-	entries := r.builtinEntries()
+	entries := append([]entry(nil), r.builtinEntries()...)
 	if r.actions != nil {
 		for _, t := range r.actions.Handlers() {
 			entries = append(entries, entry{def: t.(tools.DefinitionProvider).Definition(), handler: t})
