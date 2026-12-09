@@ -34,7 +34,6 @@ docker compose up --build
 ## 手順書
 
 - [セットアップとローカル起動](docs/setup.md)：設定、起動、テスト、外部サービス連携の設定
-- [アクションとスケジュール](docs/actions.md)：自作処理の登録、呼び出し、既存スケジュールの移行
 - [本番環境へのデプロイ](docs/deploy.md)
 - [agent-bridge](services/agent-bridge/README.md)：Claude Code・Codex 連携のために Mac で常駐させるブリッジ
 - [tts-voicevox](services/tts-voicevox/README.md)・[tts-elevenlabs](services/tts-elevenlabs/README.md)：音声合成のアダプタ
@@ -231,7 +230,6 @@ flowchart LR
 アクションは、スケジュールやほかのアクションから名前で呼び出せる処理です。
 頭脳AIに直接公開するアクションをツールとして渡します。
 一覧画面には既存のツールと自作JavaScriptを並べ、自作の定義だけを保存します。
-書き方と移行手順は、上で案内した[アクションとスケジュール](docs/actions.md)にまとめています。
 
 `publish_event` は、会話中やスケジュールのスクリプトから任意のイベントを発行するツールです。
 件名、本文、条件判定用のデータを会話履歴に記録し、`source=custom_event` を購読するスケジュールを動かします。
