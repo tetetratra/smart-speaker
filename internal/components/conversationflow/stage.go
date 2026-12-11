@@ -141,7 +141,7 @@ func (s *stage) record(ctx context.Context, input types.ConversationInput) {
 	switch {
 	case !input.ModelAlreadyKnows && input.ModelShouldRespond:
 		// 後から届いた結果や知らせへの対応は、頭脳AIが会話の履歴を読んで考える。
-		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: uuid.NewString()}})
+		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: uuid.NewString(), Wake: record.Source == "remind"}})
 	case !input.ModelAlreadyKnows:
 		// 応答を求めない記録は、参考情報として Realtime の会話に入れるだけ。
 		s.emit(ctx, types.EventConversationInput{ConversationInput: input})
@@ -271,7 +271,8 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 		return
 	}
 	// ターンの外の発話（後から届いた結果への対応など）は、ユーザーが話しても捨てない。ターンの途中や判定待ちの間なら、終わるまでためておく。
-	req := types.ResponseRequest{Notice: brainNotice(record.Text), NewGeneration: true}
+	wake, _ := record.Metadata[types.WakeMetadataKey].(bool)
+	req := types.ResponseRequest{Notice: brainNotice(record.Text), NewGeneration: true, Wake: wake}
 	if s.turn != nil || s.judging != nil {
 		s.held = append(s.held, req)
 		return

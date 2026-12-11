@@ -16,7 +16,7 @@
 - スケジュール：「10分後に起こして」「平日8時に〜して」などと会話から登録できます
 - 状況に応じた自動実行：現在地や室温の変化、人感センサーの検知をきっかけに、通知や家電操作を実行できます
 - 自作アクション：複数の操作を JavaScript でまとめ、会話やスケジュールから繰り返し呼び出せます
-- まどろみモード：発話には反応せず、キャラクターエリアのタップで半覚醒になり、会話が途切れるとまどろみに戻ります
+- まどろみモード：発話には反応せず、キャラクターエリアのタップやリマインダーからの話しかけで半覚醒になり、会話が途切れるとまどろみに戻ります
 - 複数の端末：つないだまま、会話の音声（マイクと読み上げ）を受け持つ端末を1台選びます。設定画面か会話で切り替えられ、選ばなければ最後に接続した端末が受け持ちます
 - 手元の Mac の Claude Code に、調べものや文章作成などの作業を頼めます
 - 現在地：ショートカットなどから送った場所を、会話で使えます
@@ -131,6 +131,7 @@ flowchart LR
     generationFilter -.->|"古い世代の破棄"| output
     generationFilter -.->|"古い世代の破棄"| chat
     rtIn -.->|"まどろみ・半覚醒の参照"| wakeModeStore
+    rtOut -.->|"リマインダーの発話時に半覚醒にする"| wakeModeStore
     rtSession -.->|"まどろみモードの切り替えで張り直す"| wakeModeStore
     clock -->|"DozeAction<br/>会話が途切れたら、まどろみに戻す"| wakeModeStore
     ttsSelectionStore -.->|"使う音声合成"| ttsNode
@@ -182,7 +183,7 @@ flowchart LR
     flow -->|"EventDecisionRequest<br/>ユーザーの発話の判定依頼<br/>（話している途中で止めたかの印つき）"| decision
     decision -->|"EventDecision<br/>そのまま返す・頭脳AIに任せる・もう少し聞く・応答しない"| flow
     decision -->|"EventConversationActive<br/>相手にする発話があった"| clock
-    rtIn -->|"EventConversationActive<br/>タップで半覚醒になった"| clock
+    rtIn -->|"EventConversationActive<br/>タップでの半覚醒・リマインダーからの話しかけ"| clock
     clock -->|"TalkAction<br/>会話のたびに最後の会話の時刻を知らせる<br/>（張り直すかは realtime-session が決める）"| rtSession
     rtSession -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>セッション開始の目印（振り分けが今のセッションの範囲を知るため）"| recorder
     clock -->|"IdleAction<br/>会話が途切れたら、古い会話をメモリ化させる"| memoryCreator

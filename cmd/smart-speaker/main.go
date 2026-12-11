@@ -320,7 +320,7 @@ func wireGraph(g *graph.Graph, s appStages) {
 	connect(g, recorder, flow, types.EventConversationInput{})
 	connect(g, flow, decisionNode, types.EventDecisionRequest{})
 	connect(g, decisionNode, flow, types.EventDecision{})
-	// 会話の時計は、振り分けが相手にすると判定した発話と、タップなどで半覚醒になったことで進む。
+	// 会話の時計は、相手にすると判定した発話と、タップなどでの半覚醒、リマインダーからの話しかけで進む。
 	clock := add(s.clock)
 	connect(g, decisionNode, clock, types.EventConversationActive{})
 	connect(g, transcription, clock, types.EventConversationActive{})

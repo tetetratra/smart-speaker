@@ -114,7 +114,7 @@ func (s *Store) SetRequired(required bool) (Snapshot, error) {
 	return s.snapshotLocked(), nil
 }
 
-// Wakeはタップや外部APIで半覚醒にする。通常モードでは何もしない。
+// Wakeはタップや外部API、リマインダーからの話しかけで半覚醒にする。通常モードでは何もしない。
 // まどろみに戻すのは会話の時計で、realtime が半覚醒になったことに気づいて時計を進める。
 func (s *Store) Wake() Snapshot {
 	s.mu.Lock()

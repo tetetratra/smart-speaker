@@ -122,3 +122,76 @@ func TestWakeSendsConversationActiveOnce(t *testing.T) {
 		t.Fatal("半覚醒になった合図を1回だけ出す必要があります")
 	}
 }
+
+// リマインダーは生成や読み上げの待機中には起こさず、応答を始めるときに起こす。
+// 既に半覚醒の場合も、今回の話しかけから時計を数え直す。
+func TestReminderWakesAtResponseStart(t *testing.T) {
+	for _, mode := range []string{"まどろみ", "半覚醒", "通常", "ストアなし"} {
+		t.Run(mode, func(t *testing.T) {
+			s := newTestStage(t)
+			if mode != "ストアなし" {
+				store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := store.SetRequired(mode != "通常"); err != nil {
+					t.Fatal(err)
+				}
+				if mode == "半覚醒" {
+					store.Wake()
+					s.awake = true
+				}
+				s.cfg.WakeMode = store
+			}
+			s.items["playing"] = &assistantItem{generation: s.cfg.Generation.Current()}
+			s.pendingOutput["playing"] = true
+			s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Notice: "休憩の時間です", NewGeneration: true, Wake: true}})
+			noCommand(t, s)
+			if mode == "まどろみ" && !s.cfg.WakeMode.Snapshot().Gated() {
+				t.Fatal("読み上げを待っている間に起こしました")
+			}
+			if len(s.transcription.Downstream) != 0 {
+				t.Fatal("待機中に時計を進めました")
+			}
+			delete(s.pendingOutput, "playing")
+			s.maybeRespond(context.Background())
+			popResponse(t, s)
+			s.noticeAwake(context.Background())
+			active := 0
+			for len(s.transcription.Downstream) > 0 {
+				if types.Is[types.EventConversationActive](<-s.transcription.Downstream) {
+					active++
+				}
+			}
+			if mode == "まどろみ" || mode == "半覚醒" {
+				if !s.cfg.WakeMode.Snapshot().Awake || active != 1 {
+					t.Fatal("半覚醒と時計の更新が必要です")
+				}
+			} else if active != 0 || (s.cfg.WakeMode != nil && s.cfg.WakeMode.Snapshot().Awake) {
+				t.Fatal("通常モードで半覚醒にしました")
+			}
+		})
+	}
+}
+
+func TestResponseWithoutWakeKeepsDozing(t *testing.T) {
+	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetRequired(true); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestStage(t)
+	s.cfg.WakeMode = store
+	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Notice: "リマインダー以外の結果", NewGeneration: true}})
+	popResponse(t, s)
+	if !store.Snapshot().Gated() {
+		t.Fatal("リマインダー以外の応答で起こしました")
+	}
+	for len(s.transcription.Downstream) > 0 {
+		if types.Is[types.EventConversationActive](<-s.transcription.Downstream) {
+			t.Fatal("リマインダー以外の応答で時計を進めました")
+		}
+	}
+}
