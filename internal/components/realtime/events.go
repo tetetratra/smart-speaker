@@ -415,6 +415,12 @@ func (s *stage) maybeRespond(ctx context.Context) {
 	}
 	s.flushExternal()
 	req := s.pendingRequests[0]
+	if req.Wake && s.cfg.WakeMode != nil && s.cfg.WakeMode.Wake().Awake {
+		// リマインダーへの返事を受け付ける。待機中に期限が切れないよう、発話を始めるここで起こす。
+		// 既に半覚醒でも、今回の話しかけから継続時間を数え直す。
+		s.awake = true
+		s.emit(ctx, types.EventConversationActive{})
+	}
 	// 先に作っておいた候補を話すときは、応答を作らせずに会話へ足して流す。続けて次の依頼も送れる。
 	if req.Text != "" {
 		s.pendingRequests = s.pendingRequests[1:]

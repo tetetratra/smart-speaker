@@ -194,6 +194,9 @@ const abortedText = "[ユーザーが話し足したため、頭脳AIは考え�
 // 頭脳AIが用意した内容を画面でも確認できるよう、realtime-response に渡す本文を記録係から画面へ送る。
 func (s *stage) say(ctx context.Context, req types.BrainRequest, text string) {
 	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
+	if req.Wake {
+		metadata[types.WakeMetadataKey] = true
+	}
 	text = speakable(text)
 	log.Printf("brain: 依頼 %s 応答 %q", req.RequestID, text)
 	s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano()), Role: types.RoleBackground, Text: text,

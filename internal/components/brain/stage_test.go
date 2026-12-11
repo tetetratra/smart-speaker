@@ -79,6 +79,23 @@ func records(s *stage) []types.ConversationInput {
 	return got
 }
 
+// 頭脳AIが答えを用意する間は起こさず、話す側に半覚醒の目印を引き継ぐ。
+func TestThinkPreservesWakeOnAnswer(t *testing.T) {
+	for _, wake := range []bool{true, false} {
+		api := &fakeAPI{replies: []string{`{"output":[{"type":"message","content":[{"type":"output_text","text":"休憩の時間です"}]}]}`}}
+		s := testStage(t, api, &lightTool{})
+		s.think(context.Background(), types.BrainRequest{RequestID: "reminder", Wake: wake})
+		got := records(s)
+		if len(got) != 1 {
+			t.Fatal(got)
+		}
+		actual, _ := got[0].Record.Metadata[types.WakeMetadataKey].(bool)
+		if actual != wake {
+			t.Fatal(got)
+		}
+	}
+}
+
 // ツールを呼んで結果を次の呼び出しに戻し、最後に話す内容を記録として返す。ツールの記録と話す内容は画面に出す。
 func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 	api := &fakeAPI{replies: []string{

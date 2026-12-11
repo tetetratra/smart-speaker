@@ -6,11 +6,17 @@ import (
 	"fmt"
 	"github.com/pion/webrtc/v4"
 	"github.com/tetetratra/smart-speaker/internal/app"
+	"github.com/tetetratra/smart-speaker/internal/components/gateway"
+	"github.com/tetetratra/smart-speaker/internal/components/schedule"
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
 	"github.com/tetetratra/smart-speaker/internal/components/wschat"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
+	"github.com/tetetratra/smart-speaker/internal/features/schedules"
+	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
+	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/localverify"
+	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 	opus "gopkg.in/hraban/opus.v2"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +29,15 @@ import (
 )
 
 func TestRealtimeConversationLocal(t *testing.T) {
+	testRealtimeConversationLocal(t, false)
+}
+
+func TestReminderWakeAndReplyLocal(t *testing.T) {
+	testRealtimeConversationLocal(t, true)
+}
+
+func testRealtimeConversationLocal(t *testing.T, reminder bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	backend, handler := localverify.New(ctx)
@@ -38,11 +53,40 @@ func TestRealtimeConversationLocal(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	chat := wschat.NewStage(mux, nil)
+	// 初期化済みのサービスへ接続する。chatはRun中に接続ハンドラが使うcontextを用意する。
+	chatReady := make(chan struct{})
+	chatRun := chat.Run
+	chat.Run = func(ctx context.Context) {
+		chatRun(ctx)
+		close(chatReady)
+	}
 	ttsSelector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "local", URL: fake.URL + "/tts"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	stages, err := buildStages(cfg, chat, memoryStore, runtimeServices{TTS: ttsSelector})
+	services := runtimeServices{TTS: ttsSelector}
+	if reminder {
+		services.WakeMode, err = wakemode.NewStore(filepath.Join(t.TempDir(), "wake.json"), wakemode.Settings{ConversationTimeout: 3 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		services.Gateway = gateway.New()
+		services.Deliver = services.Gateway.Deliver
+		services.Schedules, err = schedules.New(filepath.Join(t.TempDir(), "schedules.json"), func(ctx context.Context, delivery schedules.Delivery) error {
+			return services.Runner.TestWithEvent(ctx, delivery.ID, delivery.Name, delivery.Script, delivery.Event)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		services.ScheduleStage = schedule.New(services.Schedules)
+		services.Tools = buildToolRegistry(memoryStore, services)
+		executor := execution.NewDynamic(services.Tools.Handlers)
+		services.Runner = script.New(executor.Execute, services.ScheduleStage.Deliver).WithNames(services.Tools.Names)
+		schedules.RegisterHTTP(mux, services.Schedules)
+		wakemode.RegisterHTTP(mux, services.WakeMode)
+		wschat.RegisterWakeMode(mux, services.WakeMode)
+	}
+	stages, err := buildStages(cfg, chat, memoryStore, services)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,8 +95,51 @@ func TestRealtimeConversationLocal(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- g.Run(ctx) }()
 	defer func() { cancel(); <-done; g.Close() }()
+	select {
+	case <-chatReady:
+	case <-ctx.Done():
+		t.Fatal("画面連携の初期化が完了しません")
+	}
 	server := httptest.NewServer(mux)
 	defer server.Close()
+	postJSON := func(method, path, body string, want int) *http.Response {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, server.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		if resp.StatusCode != want {
+			t.Fatalf("%s %s: status=%d", method, path, resp.StatusCode)
+		}
+		return resp
+	}
+	var wakeWS *websocket.Conn
+	readWake := func(awake bool) {
+		t.Helper()
+		_, raw, err := wakeWS.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var state struct{ Required, Awake bool }
+		if err := json.Unmarshal(raw, &state); err != nil || !state.Required || state.Awake != awake {
+			t.Fatalf("半覚醒=%t を期待: %s, %v", awake, raw, err)
+		}
+	}
+	if reminder {
+		postJSON(http.MethodPut, "/api/wake-mode", `{"required":true}`, http.StatusOK)
+		wakeWS, _, err = websocket.Dial(ctx, strings.Replace(server.URL, "http", "ws", 1)+"/ws/wake-mode", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer wakeWS.CloseNow()
+		readWake(false)
+	}
 	browser, _, err := websocket.Dial(ctx, strings.Replace(server.URL, "http", "ws", 1)+"/ws/chat", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -191,6 +278,28 @@ func TestRealtimeConversationLocal(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("WebRTC接続が成立しなかった")
 	}
+	if reminder {
+		resp := postJSON(http.MethodPost, "/api/schedules", `{"name":"半覚醒の確認","script":"remind({text:'休憩の時間だと伝えて'});","trigger":{"after_seconds":3600}}`, http.StatusCreated)
+		var created struct{ Schedule schedules.Schedule }
+		if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+			t.Fatal(err)
+		}
+		postJSON(http.MethodPost, "/api/schedules/"+created.Schedule.ID+"/test", `{}`, http.StatusOK)
+		readWake(true)
+		for {
+			if m := read(); m["type"] == "playback_progress" && m["text"] != "" {
+				break
+			}
+		}
+		select {
+		case <-packets:
+		case err := <-audioErrors:
+			t.Fatal(err)
+		case <-ctx.Done():
+			t.Fatal("リマインダーの音声が届きません")
+		}
+		t.Log("画面と同じAPIでスケジュールを登録・即時実行し、半覚醒のWebSocket通知とWebRTC音声を確認")
+	}
 	if err = backend.Say("最初の会話"); err != nil {
 		t.Fatal(err)
 	}
@@ -281,4 +390,8 @@ func TestRealtimeConversationLocal(t *testing.T) {
 		}
 	}
 	t.Log("発話の確定→候補の作成→振り分け→一次応答の候補の読み上げ→頭脳AIのツール呼び出し（set_whiteboard）→話す内容の読み上げを確認")
+	if reminder {
+		readWake(false)
+		t.Log("リマインダーの後の発話を受け付け、会話が途切れるとまどろみに戻る通知を確認")
+	}
 }

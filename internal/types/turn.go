@@ -34,6 +34,8 @@ type Decision struct {
 // BrainRequest は頭脳AIへの依頼。依頼の中身は、会話の履歴（共有のストア）から頭脳AIが読み取る。
 type BrainRequest struct {
 	RequestID string
+	// Wake は、この依頼への答えを話すときに半覚醒にすることを表す。
+	Wake bool
 	// GenerationID は、ユーザーの発話から任せたとき、その発話の世代。後から届いた記録への対応なら0。
 	// 0でなければ、世代が進んだ時点で頭脳AIは考えるのをやめる。
 	GenerationID GenerationID
@@ -49,6 +51,8 @@ type ResponseRequest struct {
 	Text string
 	// NewGeneration は、応答の前に新しい世代を始めることを表す。ターンの外で話すとき（後から届いた記録への対応）に使う。
 	NewGeneration bool
+	// Wake は、待機が終わって話し始めるときに半覚醒にし、会話の時計を進めることを表す。
+	Wake bool
 }
 
 // CandidateKind は、判定の前に先に作っておく応答の候補の種類。
@@ -117,6 +121,9 @@ const BrainSource = "brain"
 
 // BrainRequestMetadataKey は、頭脳AIの話す内容の記録に、どの依頼への答えかを入れる Metadata のキー。
 const BrainRequestMetadataKey = "brain_request"
+
+// WakeMetadataKey は、頭脳AIの答えを話すときに半覚醒にすることを伝える Metadata のキー。値は true。
+const WakeMetadataKey = "wake"
 
 // SpeechPausedMetadataKey は、ユーザーの発話の記録に、話し始めでアシスタントの発話を途中で一時停止したことを入れる Metadata のキー。値は true。
 // 振り分けが、相槌で止めていた続きを捨てないようにするのに使う。

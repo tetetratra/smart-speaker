@@ -176,6 +176,41 @@ func TestOutOfTurnAnswerIsHeldDuringTurn(t *testing.T) {
 	}
 }
 
+// リマインダーの応答だけに半覚醒の目印を付け、ターン中に待機させても失わない。
+func TestReminderWakeFollowsAnswerThroughHeldResponse(t *testing.T) {
+	for _, source := range []string{"remind", "claude_code", "custom_event"} {
+		t.Run(source, func(t *testing.T) {
+			s := testStage()
+			s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{
+				Record: types.ConversationRecord{Role: types.RoleSystem, Source: source, Text: "知らせて"}, ModelShouldRespond: true}})
+			background := s.next(t).(types.EventBrainRequest)
+			if background.Wake != (source == "remind") {
+				t.Fatal(background)
+			}
+			req := s.userSaid("テレビの声")
+			s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{
+				Record: types.ConversationRecord{Role: types.RoleBackground, Source: types.BrainSource, Text: "お知らせです", Metadata: map[string]any{
+					types.BrainRequestMetadataKey: background.RequestID, types.WakeMetadataKey: background.Wake}}, ModelAlreadyKnows: true}})
+			s.none(t)
+			s.judge(t, req, types.DecisionIgnore)
+			answer := s.next(t).(types.EventResponseRequest)
+			if answer.Wake != background.Wake || !answer.NewGeneration {
+				t.Fatal(answer)
+			}
+		})
+	}
+}
+
+func TestHistoryOnlyReminderDoesNotRequestResponse(t *testing.T) {
+	s := testStage()
+	input := types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleSystem, Source: "remind", Text: "履歴のみ"}}
+	s.handle(context.Background(), types.EventConversationInput{ConversationInput: input})
+	if got := s.next(t).(types.EventConversationInput); got.ModelShouldRespond {
+		t.Fatal(got)
+	}
+	s.none(t)
+}
+
 // 判定待ちの発話が応答しないと判定されたら、ためていたターンの外の話す内容を流す。
 func TestOutOfTurnAnswerIsReleasedAfterIgnore(t *testing.T) {
 	s := testStage()
