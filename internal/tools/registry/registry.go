@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/tetetratra/smart-speaker/internal/components/tts"
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/events"
@@ -14,6 +15,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/reminders"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
+	"github.com/tetetratra/smart-speaker/internal/features/ttsselection"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/tools"
@@ -42,6 +44,7 @@ type Config struct {
 	Displays   *display.Store
 	Schedules  *schedules.Service
 	Memory     *memory.Store
+	TTS        *tts.Selector
 	Deliver    func(context.Context, types.ConversationInput) error
 	// PluginTools は、いま使えるプラグインのツールを返す。Definitions と Handlers のたびに呼ぶ。
 	// tools.DefinitionProvider を実装しないものは登録しない。
@@ -57,6 +60,12 @@ func New(cfg Config) *Registry {
 	toolEntries := []entry{
 		{def: whiteboardTool.Definition(), handler: whiteboardTool},
 		{def: navigationTool.Definition(), handler: navigationTool},
+	}
+	if cfg.TTS != nil {
+		for _, readOnly := range []bool{true, false} {
+			t := &ttsselection.Tool{Selector: cfg.TTS, ReadOnly: readOnly}
+			toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
+		}
 	}
 	if cfg.WakeMode != nil {
 		for _, readOnly := range []bool{true, false} {

@@ -282,6 +282,7 @@ func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *reg
 	plugins := services.Plugins
 	reg := registry.New(registry.Config{AppContext: services.AppContext,
 		WakeMode:  services.WakeMode,
+		TTS:       services.TTS,
 		Theme:     services.Theme,
 		Displays:  services.Displays,
 		Schedules: services.Schedules,
