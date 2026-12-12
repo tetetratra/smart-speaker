@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -24,11 +25,15 @@ const baseURL = "https://api.switch-bot.com"
 
 // SwitchBot Open API との通信を担当する
 type Client struct {
-	token     string
-	secret    string
-	http      *http.Client
-	baseURL   string
-	clockSkew atomic.Int64
+	token         string
+	secret        string
+	http          *http.Client
+	baseURL       string
+	clockSkew     atomic.Int64
+	sceneMu       sync.Mutex
+	sceneQueue    []sceneExecution
+	sceneRunning  bool
+	nextSceneSend time.Time
 }
 
 // Device はデバイス一覧から監視対象を選ぶための情報。
@@ -165,17 +170,16 @@ func (c *Client) ExecuteScene(ctx context.Context, sceneID string) (map[string]a
 	if sceneID == "" {
 		return nil, errors.New("scene_id を指定してください")
 	}
+	return c.enqueueScene(ctx, sceneID)
+}
 
+func (c *Client) executeScene(ctx context.Context, sceneID string) (map[string]any, error) {
 	url := fmt.Sprintf("%s/v1.1/scenes/%s/execute", c.baseURL, sceneID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	if err := c.applyAuth(req); err != nil {
-		return nil, err
-	}
-
-	resp, err := c.do(req)
+	resp, err := c.doWithSend(req, c.sendScene)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +274,11 @@ func (c *Client) currentTime() time.Time {
 }
 
 func (c *Client) do(req *http.Request) (*http.Response, error) {
-	resp, err := c.http.Do(req)
+	return c.doWithSend(req, c.http.Do)
+}
+
+func (c *Client) doWithSend(req *http.Request, send func(*http.Request) (*http.Response, error)) (*http.Response, error) {
+	resp, err := send(req)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +304,7 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 	if err := c.applyAuth(retryReq); err != nil {
 		return nil, err
 	}
-	return c.http.Do(retryReq)
+	return send(retryReq)
 }
 
 func shouldRetrySwitchBotAuth(resp *http.Response) bool {
