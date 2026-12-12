@@ -3,6 +3,7 @@ package schedules
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -10,10 +11,12 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 )
 
 // RegisterHTTP は、画面からスケジュールを一覧・追加・変更・削除する API を mux に登録する。
-func RegisterHTTP(mux *http.ServeMux, service *Service) {
+func RegisterHTTP(mux *http.ServeMux, service *Service, operations screenoperation.Recorder) {
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if service == nil {
@@ -60,6 +63,7 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 				fail(err)
 				return
 			}
+			operations.Record(r.Context(), "スケジュールのテスト", fmt.Sprintf("スケジュール（ID: %s）をテスト実行した。イベント: %s", id, input.Event))
 			writeJSON(w, 200, map[string]any{"status": "succeeded"})
 		case collection && r.Method == http.MethodGet:
 			writeJSON(w, 200, map[string]any{"schedules": service.List(), "sources": triggerSourceList(service)})
@@ -73,6 +77,8 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 				fail(err)
 				return
 			}
+			details, _ := json.Marshal(schedule.Spec)
+			operations.Record(r.Context(), "スケジュール追加", fmt.Sprintf("スケジュール（ID: %s）を追加した。内容: %s", schedule.ID, details))
 			writeJSON(w, 201, map[string]any{"schedule": schedule})
 		case !collection && !testing && r.Method == http.MethodPut:
 			var spec Spec
@@ -84,12 +90,15 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 				fail(err)
 				return
 			}
+			details, _ := json.Marshal(schedule.Spec)
+			operations.Record(r.Context(), "スケジュール編集", fmt.Sprintf("スケジュール（ID: %s）を変更した。内容: %s", schedule.ID, details))
 			writeJSON(w, 200, map[string]any{"schedule": schedule})
 		case !collection && !testing && r.Method == http.MethodDelete:
 			if err := service.Delete(id); err != nil {
 				fail(err)
 				return
 			}
+			operations.Record(r.Context(), "スケジュール削除", fmt.Sprintf("スケジュール（ID: %s）を削除した。", id))
 			w.WriteHeader(204)
 		default:
 			if testing {

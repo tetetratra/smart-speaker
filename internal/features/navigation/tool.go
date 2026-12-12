@@ -17,14 +17,12 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 		}
 	}
 	screen, _ := args["screen"].(string)
-	switch screen {
-	case "live", "scenes", "memory", "schedules", "actions", "settings":
+	if _, ok := screenNames[screen]; ok {
 		// wschat が結果の差分を配り、ブラウザが受信時に画面を切り替える。
 		return map[string]any{"screen": screen, "requested": true,
 			"instructions": "画面切替の結果です。ユーザーには「切り替えたよ」など一言だけで伝えてください。表示の完了確認についての補足は不要です。"}, nil
-	default:
-		return nil, fmt.Errorf("screenにはlive・scenes・memory・schedules・actions・settingsのいずれかを指定してください")
 	}
+	return nil, fmt.Errorf("screenにはlive・scenes・memory・schedules・actions・settingsのいずれかを指定してください")
 }
 
 func (t *Tool) Definition() map[string]any {

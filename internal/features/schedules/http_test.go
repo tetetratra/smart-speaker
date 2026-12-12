@@ -16,7 +16,7 @@ import (
 func TestSchedulesAPIRegistersUpdatesAndDeletes(t *testing.T) {
 	service, _ := New(filepath.Join(t.TempDir(), "schedules.json"), nil)
 	mux := http.NewServeMux()
-	RegisterHTTP(mux, service)
+	RegisterHTTP(mux, service, nil)
 	request := func(method, path, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
@@ -57,7 +57,7 @@ func TestSchedulesAPIListsSources(t *testing.T) {
 	service, _ := New(filepath.Join(t.TempDir(), "schedules.json"), nil)
 	service.SetSources(map[string]string{"source_b": "Bの説明", "source_a": "Aの説明"})
 	mux := http.NewServeMux()
-	RegisterHTTP(mux, service)
+	RegisterHTTP(mux, service, nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/schedules", nil))
 	var data struct {
@@ -87,7 +87,7 @@ func TestSchedulesAPITestRunsSavedScriptWithoutChangingTrigger(t *testing.T) {
 	}
 	service.SetSources(map[string]string{"user_location": "居場所"})
 	mux := http.NewServeMux()
-	RegisterHTTP(mux, service)
+	RegisterHTTP(mux, service, nil)
 	request := func(method, path, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))

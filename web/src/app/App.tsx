@@ -19,7 +19,7 @@ export function App() {
   const theme = useTheme()
   const onMessage = useCallback((message: unknown) => {
     const next = screenFromMessage(message)
-    if (next) navigate(next)
+    if (next) navigate(next, false)
   }, [navigate])
   const voice = useVoiceSession(playbackVolumeGains[playbackVolumeLevel], onMessage)
   const wakeMode = useWakeMode(voice.state.connection === 'online')

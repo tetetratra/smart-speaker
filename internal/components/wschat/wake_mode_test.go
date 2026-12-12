@@ -22,7 +22,7 @@ func TestWakeModeSyncAndExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	RegisterWakeMode(mux, store)
+	RegisterWakeMode(mux, store, nil)
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	connect := func() *websocket.Conn {
