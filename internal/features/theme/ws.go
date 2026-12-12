@@ -6,12 +6,13 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"nhooyr.io/websocket"
 )
 
 // RegisterWSは、画面にテーマを知らせ、設定画面からの切り替えを受け付ける WebSocket を登録する。
 // つないだ直後と変更のたびに {"type":"theme","mode":...} を送る。保存に失敗したときは、送ってきた接続にだけ error を付けて返す。
-func RegisterWS(mux *http.ServeMux, store *Store) {
+func RegisterWS(mux *http.ServeMux, store *Store, operations screenoperation.Recorder) {
 	mux.HandleFunc("/ws/theme", func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
 			http.Error(w, "テーマを利用できません", http.StatusServiceUnavailable)
@@ -47,6 +48,8 @@ func RegisterWS(mux *http.ServeMux, store *Store) {
 					case <-ctx.Done():
 						return
 					}
+				} else {
+					operations.Record(ctx, "テーマ変更", "テーマを「"+request.Mode+"」に変更した。")
 				}
 			}
 		}()

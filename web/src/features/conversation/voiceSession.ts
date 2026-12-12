@@ -115,7 +115,7 @@ export function createVoiceSession(options: {
       player?.volume(gain)
     },
     selectDisplay(name) {
-      socket?.send({ type: 'select_display', name })
+      socket?.send({ type: 'select_display', name, manual: true })
     },
     setDisplayName(name) {
       socket?.send({ type: 'set_display_name', name })

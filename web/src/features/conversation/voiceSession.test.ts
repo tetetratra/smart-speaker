@@ -145,7 +145,7 @@ test('接続を試みるたびに beforeConnect を呼び、端末の選択と�
     env.sockets[0].open()
     session.selectDisplay('16e')
     session.setDisplayName('寝室')
-    assert.deepEqual(env.sockets[0].sent, [{ type: 'select_display', name: '16e' }, { type: 'set_display_name', name: '寝室' }])
+    assert.deepEqual(env.sockets[0].sent, [{ type: 'select_display', name: '16e', manual: true }, { type: 'set_display_name', name: '寝室' }])
     // 自動でつなぎ直すときも呼ぶ。
     env.sockets[0].close()
     env.timers[0].fn()

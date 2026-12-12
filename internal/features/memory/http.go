@@ -3,12 +3,15 @@ package memory
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"path"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 )
 
 type memoryListResponse struct {
@@ -31,17 +34,17 @@ type memoryWriteResponse struct {
 }
 
 // RegisterHTTP は、画面から長期メモリを一覧・追加・変更・削除する API を mux に登録する。
-func RegisterHTTP(mux *http.ServeMux, store *Store) {
-	registerHTTP(mux, store, &manualMemoryService{store: store})
+func RegisterHTTP(mux *http.ServeMux, store *Store, operations screenoperation.Recorder) {
+	registerHTTP(mux, store, &manualMemoryService{store: store}, operations)
 }
 
-func registerHTTP(mux *http.ServeMux, memoryStore *Store, writer manualMemoryWriter) {
+func registerHTTP(mux *http.ServeMux, memoryStore *Store, writer manualMemoryWriter, operations screenoperation.Recorder) {
 	mux.HandleFunc("/api/memories", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			handleMemoryList(w, memoryStore)
 		case http.MethodPost:
-			handleMemoryCreate(w, r, writer)
+			handleMemoryCreate(w, r, writer, operations)
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		}
@@ -54,9 +57,15 @@ func registerHTTP(mux *http.ServeMux, memoryStore *Store, writer manualMemoryWri
 		}
 		switch r.Method {
 		case http.MethodPut:
-			handleMemoryUpdate(w, r, writer, id)
+			handleMemoryUpdate(w, r, writer, id, operations)
 		case http.MethodDelete:
-			handleMemoryDelete(w, writer, id)
+			var content string
+			if memoryStore != nil {
+				if record, ok := findRecord(memoryStore.Snapshot(), id); ok {
+					content = record.Content
+				}
+			}
+			handleMemoryDelete(w, r, writer, id, content, operations)
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		}
@@ -81,7 +90,7 @@ func handleMemoryList(w http.ResponseWriter, memoryStore *Store) {
 	writeJSON(w, http.StatusOK, memoryListResponse{Memories: items})
 }
 
-func handleMemoryCreate(w http.ResponseWriter, r *http.Request, writer manualMemoryWriter) {
+func handleMemoryCreate(w http.ResponseWriter, r *http.Request, writer manualMemoryWriter, operations screenoperation.Recorder) {
 	if writer == nil {
 		http.Error(w, "memory writer is unavailable", http.StatusInternalServerError)
 		return
@@ -95,10 +104,11 @@ func handleMemoryCreate(w http.ResponseWriter, r *http.Request, writer manualMem
 		writeMemoryError(w, err)
 		return
 	}
+	operations.Record(r.Context(), "メモリ追加", fmt.Sprintf("メモリ（ID: %s）を保存した。内容: %q", record.ID, record.Content))
 	writeJSON(w, http.StatusCreated, memoryWriteResponse{Memory: memoryItemFromRecord(record)})
 }
 
-func handleMemoryUpdate(w http.ResponseWriter, r *http.Request, writer manualMemoryWriter, id string) {
+func handleMemoryUpdate(w http.ResponseWriter, r *http.Request, writer manualMemoryWriter, id string, operations screenoperation.Recorder) {
 	if writer == nil {
 		http.Error(w, "memory writer is unavailable", http.StatusInternalServerError)
 		return
@@ -112,10 +122,11 @@ func handleMemoryUpdate(w http.ResponseWriter, r *http.Request, writer manualMem
 		writeMemoryError(w, err)
 		return
 	}
+	operations.Record(r.Context(), "メモリ編集", fmt.Sprintf("メモリ（ID: %s）を変更した。内容: %q", record.ID, record.Content))
 	writeJSON(w, http.StatusOK, memoryWriteResponse{Memory: memoryItemFromRecord(record)})
 }
 
-func handleMemoryDelete(w http.ResponseWriter, writer manualMemoryWriter, id string) {
+func handleMemoryDelete(w http.ResponseWriter, r *http.Request, writer manualMemoryWriter, id, content string, operations screenoperation.Recorder) {
 	if writer == nil {
 		http.Error(w, "memory writer is unavailable", http.StatusInternalServerError)
 		return
@@ -124,6 +135,7 @@ func handleMemoryDelete(w http.ResponseWriter, writer manualMemoryWriter, id str
 		writeMemoryError(w, err)
 		return
 	}
+	operations.Record(r.Context(), "メモリ削除", fmt.Sprintf("メモリ（ID: %s）を削除した。削除した内容: %q", id, content))
 	w.WriteHeader(http.StatusNoContent)
 }
 
