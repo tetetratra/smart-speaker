@@ -11,6 +11,10 @@ services:
     # Ctrl+C や docker stop で手動停止した場合は再起動せずに停止する
     restart: unless-stopped
 
+    # ホスト上の Playwright MCP へ、Docker のホストゲートウェイ経由で接続する。
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
     ports:
       - "8081:8081"
       - "50000-50100:50000-50100/udp"
