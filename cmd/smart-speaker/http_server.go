@@ -10,7 +10,9 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/wschat"
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
+	"github.com/tetetratra/smart-speaker/internal/features/navigation"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
+	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
@@ -19,12 +21,14 @@ import (
 
 func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtimeServices) (*http.Server, *graph.Stage, error) {
 	mux := http.NewServeMux()
-	memory.RegisterHTTP(mux, memoryStore)
+	operations := screenoperation.New(services.Deliver)
+	navigation.RegisterHTTP(mux, operations)
+	memory.RegisterHTTP(mux, memoryStore, operations)
 	registerTTSAPI(mux, services.TTS)
 	wakemode.RegisterHTTP(mux, services.WakeMode)
-	wschat.RegisterWakeMode(mux, services.WakeMode)
-	theme.RegisterWS(mux, services.Theme)
-	schedules.RegisterHTTP(mux, services.Schedules)
+	wschat.RegisterWakeMode(mux, services.WakeMode, operations)
+	theme.RegisterWS(mux, services.Theme, operations)
+	schedules.RegisterHTTP(mux, services.Schedules, operations)
 	actions.RegisterHTTP(mux, services.Actions)
 	registerWebUI(mux, cfg.WebDistDir)
 	plugin.RegisterHTTP(services.Plugins, mux)
@@ -32,7 +36,7 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 		Addr:    cfg.WSAddr,
 		Handler: mux,
 	}
-	chat := wschat.NewStage(mux, services.Displays)
+	chat := wschat.NewStage(mux, services.Displays, operations)
 	return server, chat, nil
 }
 

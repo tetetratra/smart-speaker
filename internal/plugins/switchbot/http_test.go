@@ -3,8 +3,12 @@ package switchbot
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
+	"github.com/tetetratra/smart-speaker/internal/types"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -18,7 +22,7 @@ func TestRegisterSwitchBotSceneAPIListsScenes(t *testing.T) {
 		},
 	}
 	mux := http.NewServeMux()
-	registerSwitchBotSceneAPI(mux, client)
+	registerSwitchBotSceneAPI(mux, client, client.scenes, nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/switchbot/scenes", nil))
 
@@ -45,7 +49,7 @@ func TestRegisterSwitchBotSceneAPIExecutesScene(t *testing.T) {
 		executeResult: map[string]any{"scene_id": "scene-1"},
 	}
 	mux := http.NewServeMux()
-	registerSwitchBotSceneAPI(mux, client)
+	registerSwitchBotSceneAPI(mux, client, client.scenes, nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/switchbot/scenes/scene-1/execute", nil))
 
@@ -59,7 +63,7 @@ func TestRegisterSwitchBotSceneAPIExecutesScene(t *testing.T) {
 
 func TestRegisterSwitchBotSceneAPIReportsUnavailableClient(t *testing.T) {
 	mux := http.NewServeMux()
-	registerSwitchBotSceneAPI(mux, nil)
+	registerSwitchBotSceneAPI(mux, nil, nil, nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/switchbot/scenes", nil))
 
@@ -89,4 +93,32 @@ func (f *fakeSwitchBotSceneClient) ExecuteScene(ctx context.Context, sceneID str
 		return nil, f.executeErr
 	}
 	return f.executeResult, nil
+}
+
+func TestSceneRecordsOnlySuccessfulScreenExecution(t *testing.T) {
+	client := &fakeSwitchBotSceneClient{scenes: []Scene{{SceneID: "scene-1", SceneName: "検証用の照明"}}}
+	var records []types.ConversationInput
+	recorder := screenoperation.New(func(_ context.Context, input types.ConversationInput) error {
+		records = append(records, input)
+		return nil
+	})
+	mux := http.NewServeMux()
+	registerSwitchBotSceneAPI(mux, client, client.scenes, recorder)
+	for _, failed := range []bool{false, true} {
+		if failed {
+			client.executeErr = errors.New("接続失敗")
+		}
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/switchbot/scenes/scene-1/execute", nil))
+		want := 200
+		if failed {
+			want = 502
+		}
+		if response.Code != want {
+			t.Fatal(response.Code, response.Body)
+		}
+	}
+	if len(records) != 1 || !strings.Contains(records[0].Record.Text, "検証用の照明") || records[0].Record.Role != types.RoleSystem {
+		t.Fatal(records)
+	}
 }

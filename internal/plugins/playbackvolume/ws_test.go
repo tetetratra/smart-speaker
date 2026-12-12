@@ -18,7 +18,7 @@ func TestPlaybackVolumeSync(t *testing.T) {
 	defer cancel()
 	store := &Store{}
 	mux := http.NewServeMux()
-	registerWebSocket(mux, store)
+	registerWebSocket(mux, store, nil)
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	connect := func() *websocket.Conn {

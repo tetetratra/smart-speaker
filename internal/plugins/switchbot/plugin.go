@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -166,7 +167,7 @@ func (p *Plugin) RegisterHTTP(mux *http.ServeMux) {
 	if p.client != nil {
 		client = p.client
 	}
-	registerSwitchBotSceneAPI(mux, client)
+	registerSwitchBotSceneAPI(mux, client, p.scenes, screenoperation.New(p.deliver))
 	if p.webhookPath != "" {
 		mux.Handle(p.webhookPath, motionWebhookHandler(p.deliver, p.motionNames, time.Now))
 	}

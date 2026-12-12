@@ -6,12 +6,13 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"nhooyr.io/websocket"
 )
 
 // registerWebSocketは音声接続とは独立して、全端末で共通の再生音量の同期と変更を扱う。
 // 接続時と変更時に現在の音量を送り、画面からの変更も全端末へ配る。
-func registerWebSocket(mux *http.ServeMux, store *Store) {
+func registerWebSocket(mux *http.ServeMux, store *Store, operations screenoperation.Recorder) {
 	mux.HandleFunc("/ws/playback-volume", func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 		if err != nil {
@@ -35,7 +36,9 @@ func registerWebSocket(mux *http.ServeMux, store *Store) {
 				}
 				// 不正な値は無視する。画面は次に届く現在の音量で表示を戻す。
 				if json.Unmarshal(data, &request) == nil && request.Type == "set_playback_volume" {
-					store.Set(request.Level)
+					if _, ok := store.Set(request.Level); ok {
+						operations.Record(ctx, "音量変更", "再生音量を「"+request.Level+"」に変更した。")
+					}
 				}
 			}
 		}()

@@ -30,7 +30,7 @@ func TestRegisterHTTPListsMemories(t *testing.T) {
 	}
 
 	mux := http.NewServeMux()
-	registerHTTP(mux, store, nil)
+	registerHTTP(mux, store, nil, nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/memories", nil))
 
@@ -66,7 +66,7 @@ func TestRegisterHTTPCreatesMemory(t *testing.T) {
 		},
 	}
 	mux := http.NewServeMux()
-	registerHTTP(mux, nil, writer)
+	registerHTTP(mux, nil, writer, nil)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/memories", strings.NewReader(`{"content":"ユーザーは朝にコーヒーを飲む"}`))
 	mux.ServeHTTP(rec, req)
@@ -94,7 +94,7 @@ func TestRegisterHTTPUpdatesMemory(t *testing.T) {
 		},
 	}
 	mux := http.NewServeMux()
-	registerHTTP(mux, nil, writer)
+	registerHTTP(mux, nil, writer, nil)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/api/memories/memory-1", strings.NewReader(`{"content":"ユーザーは朝に紅茶を飲む"}`))
 	mux.ServeHTTP(rec, req)
@@ -117,7 +117,7 @@ func TestRegisterHTTPUpdatesMemory(t *testing.T) {
 func TestRegisterHTTPDeletesMemory(t *testing.T) {
 	writer := &fakeManualMemoryWriter{}
 	mux := http.NewServeMux()
-	registerHTTP(mux, nil, writer)
+	registerHTTP(mux, nil, writer, nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/memories/memory-1", nil))
 
@@ -135,7 +135,7 @@ func TestRegisterHTTPRejectsUnsupportedMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	registerHTTP(mux, store, &fakeManualMemoryWriter{})
+	registerHTTP(mux, store, &fakeManualMemoryWriter{}, nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, "/api/memories", nil))
 
@@ -146,7 +146,7 @@ func TestRegisterHTTPRejectsUnsupportedMethods(t *testing.T) {
 
 func TestRegisterHTTPReportsMissingStore(t *testing.T) {
 	mux := http.NewServeMux()
-	registerHTTP(mux, nil, nil)
+	registerHTTP(mux, nil, nil, nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/memories", nil))
 
@@ -169,7 +169,7 @@ func TestRegisterHTTPReportsWriteErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			writer := &fakeManualMemoryWriter{updateErr: tt.err}
 			mux := http.NewServeMux()
-			registerHTTP(mux, nil, writer)
+			registerHTTP(mux, nil, writer, nil)
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodPut, "/api/memories/memory-1", strings.NewReader(`{"content":"有効な記憶"}`))
 			mux.ServeHTTP(rec, req)
