@@ -9,13 +9,15 @@ import (
 	"net/http"
 	"path/filepath"
 
+	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 )
 
 // Plugin は再生音量のプラグイン。
 type Plugin struct {
-	store *Store
+	store      *Store
+	operations screenoperation.Recorder
 }
 
 // New は再生音量のプラグインを作る。deps.DataDir が空なら、音量をファイルに保存しない。
@@ -27,7 +29,7 @@ func New(deps plugin.Deps) (*Plugin, error) {
 			return nil, err
 		}
 	}
-	return &Plugin{store: store}, nil
+	return &Plugin{store: store, operations: screenoperation.New(deps.Deliver)}, nil
 }
 
 func (p *Plugin) Name() string { return "playbackvolume" }
@@ -37,5 +39,5 @@ func (p *Plugin) Tools() []tools.Handler {
 }
 
 func (p *Plugin) RegisterHTTP(mux *http.ServeMux) {
-	registerWebSocket(mux, p.store)
+	registerWebSocket(mux, p.store, p.operations)
 }

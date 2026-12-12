@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"nhooyr.io/websocket"
 
 	"github.com/tetetratra/smart-speaker/internal/features/display"
@@ -23,13 +24,14 @@ import (
 // pushes graph events to the connected client, and receives WebRTC signaling
 // messages from the client.
 // displays には接続した端末を登録し、端末の一覧と選択の変更を各接続へ送る。nil なら端末を扱わない。
-func NewStage(mux *http.ServeMux, displays *display.Store) *graph.Stage {
+func NewStage(mux *http.ServeMux, displays *display.Store, operations screenoperation.Recorder) *graph.Stage {
 	holder := &connHolder{}
 	c := &chatWS{
 		upstream:   make(chan types.Event),
 		downstream: make(chan types.Event),
 		holder:     holder,
 		displays:   displays,
+		operations: operations,
 	}
 	mux.HandleFunc("/ws/chat", c.handleWS)
 	c.node = &graph.Stage{
@@ -105,6 +107,7 @@ type chatWS struct {
 	downstream chan types.Event
 	holder     *connHolder
 	displays   *display.Store
+	operations screenoperation.Recorder
 	once       sync.Once
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -274,6 +277,7 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			SDP       string                 `json:"sdp"`
 			Candidate *types.RTCIceCandidate `json:"candidate"`
 			Name      string                 `json:"name"`
+			Manual    bool                   `json:"manual"`
 		}
 		if err := json.Unmarshal(data, &msg); err != nil {
 			log.Printf("wschat client message parse error: %v", err)
@@ -310,6 +314,8 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			// 画面は一覧から選ぶので、選べないのは一覧を送る前後に端末が切断したときだけ。
 			if err := c.displays.Select(msg.Name); err != nil {
 				log.Printf("wschat: 端末を選べません: %v", err)
+			} else if msg.Manual {
+				c.operations.Record(r.Context(), "会話端末の変更", fmt.Sprintf("会話端末を%qに切り替えた。", msg.Name))
 			}
 		}
 	}

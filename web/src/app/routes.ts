@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { requestJSON } from '../shared/backend.ts'
 
 // Screen は画面の種類。live はメイン画面。
 export type Screen = 'live' | 'memory' | 'scenes' | 'schedules' | 'actions' | 'settings'
@@ -52,18 +53,30 @@ export function screenURL(screen: Screen, search: string): string {
   return query ? `/?${query}` : '/'
 }
 
-// useScreen は今の画面と、画面を切り替える navigate を返す。ブラウザの戻る・進むにも追従する。
-export function useScreen(): [Screen, (screen: Screen) => void] {
+// useScreen は今の画面と navigate を返す。AI による切替は manual=false とし、手操作だけを記録する。
+// ブラウザの戻る・進むも手操作として扱う。
+export function useScreen(): [Screen, (screen: Screen, manual?: boolean) => void] {
   const [screen, setScreen] = useState<Screen>(() => screenFromLocation(window.location.search, window.location.pathname))
   useEffect(() => {
-    const onPopState = () => setScreen(screenFromLocation(window.location.search, window.location.pathname))
+    const onPopState = () => {
+      const next = screenFromLocation(window.location.search, window.location.pathname)
+      if (next === screen) return
+      setScreen(next)
+      reportNavigation(next)
+    }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [])
-  const navigate = useCallback((next: Screen) => {
+  }, [screen])
+  const navigate = useCallback((next: Screen, manual = true) => {
     if (next === screenFromLocation(window.location.search, window.location.pathname)) return
     window.history.pushState({}, '', screenURL(next, window.location.search))
     setScreen(next)
+    if (manual) reportNavigation(next)
   }, [])
   return [screen, navigate]
+}
+
+function reportNavigation(screen: Screen) {
+  void requestJSON('/api/navigation', '画面移動を記録できませんでした', { method: 'POST', body: { screen } })
+    .catch((error: unknown) => console.error(error))
 }

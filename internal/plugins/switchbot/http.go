@@ -3,11 +3,14 @@ package switchbot
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"path"
 	"strings"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 )
 
 type switchBotSceneClient interface {
@@ -28,7 +31,7 @@ type switchBotSceneExecuteResponse struct {
 	Result map[string]any `json:"result"`
 }
 
-func registerSwitchBotSceneAPI(mux *http.ServeMux, client switchBotSceneClient) {
+func registerSwitchBotSceneAPI(mux *http.ServeMux, client switchBotSceneClient, scenes []Scene, operations screenoperation.Recorder) {
 	mux.HandleFunc("/api/switchbot/scenes", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -47,7 +50,14 @@ func registerSwitchBotSceneAPI(mux *http.ServeMux, client switchBotSceneClient) 
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		handleSwitchBotSceneExecute(w, r, client, sceneID)
+		name := sceneID
+		for _, scene := range scenes {
+			if scene.SceneID == sceneID {
+				name = scene.SceneName
+				break
+			}
+		}
+		handleSwitchBotSceneExecute(w, r, client, sceneID, name, operations)
 	})
 }
 
@@ -75,7 +85,7 @@ func handleSwitchBotSceneList(w http.ResponseWriter, r *http.Request, client swi
 	writeJSON(w, http.StatusOK, switchBotSceneListResponse{Scenes: items})
 }
 
-func handleSwitchBotSceneExecute(w http.ResponseWriter, r *http.Request, client switchBotSceneClient, sceneID string) {
+func handleSwitchBotSceneExecute(w http.ResponseWriter, r *http.Request, client switchBotSceneClient, sceneID, name string, operations screenoperation.Recorder) {
 	if client == nil {
 		http.Error(w, "switchbot is unavailable", http.StatusServiceUnavailable)
 		return
@@ -87,6 +97,7 @@ func handleSwitchBotSceneExecute(w http.ResponseWriter, r *http.Request, client 
 		http.Error(w, "failed to execute switchbot scene", http.StatusBadGateway)
 		return
 	}
+	operations.Record(r.Context(), "家電シーン実行", fmt.Sprintf("SwitchBotのシーン%q（ID: %s）を実行した。", name, sceneID))
 	writeJSON(w, http.StatusOK, switchBotSceneExecuteResponse{Result: result})
 }
 

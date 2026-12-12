@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/features/display"
+	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
+	"github.com/tetetratra/smart-speaker/internal/types"
 	"nhooyr.io/websocket"
 )
 
@@ -27,7 +29,9 @@ func TestDisplaysAreRegisteredAndSelectable(t *testing.T) {
 	defer cancel()
 	store := display.NewStore()
 	mux := http.NewServeMux()
-	stage := NewStage(mux, store)
+	records := make(chan types.ConversationInput, 4)
+	operations := screenoperation.New(func(_ context.Context, input types.ConversationInput) error { records <- input; return nil })
+	stage := NewStage(mux, store, operations)
 	stage.Run(ctx)
 	defer stage.CloseFn()
 	server := httptest.NewServer(mux)
@@ -95,6 +99,18 @@ func TestDisplaysAreRegisteredAndSelectable(t *testing.T) {
 
 	send(phone, `{"type":"select_display","name":"リビング"}`)
 	read(phone, []displayView{{Name: "リビング", Active: true}, {Name: "iPhone", Self: true}})
+	send(phone, `{"type":"select_display","name":"存在しない端末","manual":true}`)
+	send(phone, `{"type":"select_display","name":"iPhone","manual":true}`)
+	read(phone, []displayView{{Name: "リビング"}, {Name: "iPhone", Active: true, Self: true}})
+	select {
+	case record := <-records:
+		if record.Record.Title != "会話端末の変更" || !strings.Contains(record.Record.Text, "iPhone") {
+			t.Fatal(record)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	send(phone, `{"type":"select_display","name":"リビング"}`)
 	send(phone, `{"type":"set_display_name","name":" 寝室 "}`)
 	read(se, []displayView{{Name: "リビング", Active: true, Self: true}, {Name: "寝室"}})
 	// 空の名前に戻したら、User-Agent から作った名前に戻る。
@@ -105,4 +121,9 @@ func TestDisplaysAreRegisteredAndSelectable(t *testing.T) {
 	se.CloseNow()
 	read(phone, []displayView{{Name: "iPhone", Active: true, Self: true}})
 	phone.CloseNow()
+	select {
+	case record := <-records:
+		t.Fatal("自動選択・失敗・名前変更も記録しました", record)
+	default:
+	}
 }

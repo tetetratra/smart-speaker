@@ -6,12 +6,13 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"nhooyr.io/websocket"
 )
 
 // RegisterWakeModeは音声接続とは独立して、まどろみ状態の同期と設定変更を扱う。
-func RegisterWakeMode(mux *http.ServeMux, store *wakemode.Store) {
+func RegisterWakeMode(mux *http.ServeMux, store *wakemode.Store, operations screenoperation.Recorder) {
 	mux.HandleFunc("/ws/wake-mode", func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
 			http.Error(w, "待機モードを利用できません", http.StatusServiceUnavailable)
@@ -43,6 +44,12 @@ func RegisterWakeMode(mux *http.ServeMux, store *wakemode.Store) {
 					message = "set_wake_modeのrequiredにtrueまたはfalseを指定してください"
 				} else if _, err := store.SetRequired(*request.Required); err != nil {
 					message = "まどろみ設定を保存できませんでした"
+				} else {
+					label := "無効"
+					if *request.Required {
+						label = "有効"
+					}
+					operations.Record(ctx, "まどろみ変更", "まどろみモードを"+label+"にした。")
 				}
 				select {
 				case results <- message:
