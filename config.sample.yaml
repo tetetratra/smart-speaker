@@ -145,6 +145,11 @@ plugins:
 
     # サーバー。キーがサーバー名（英数字・_・-）で、ツール名の接頭辞になります。既定: なし
     # servers:
+    #   # ミニ PC の Chrome を操作する。ホスト側の導入は services/playwright-mcp/README.md を参照。
+    #   playwright:
+    #     url: "http://host.docker.internal:8931/mcp"
+    #     allowed_tools: [browser_navigate, browser_snapshot, browser_click, browser_type, browser_press_key, browser_tabs, browser_wait_for, browser_navigate_back]
+    #
     #   # OAuth が要るリモートの MCP サーバー（Streamable HTTP）。
     #   # 画面の「設定」から認可すると、再起動せずにツールが出ます。
     #   calendar:
