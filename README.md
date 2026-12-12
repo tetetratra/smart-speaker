@@ -9,6 +9,7 @@
 ## 主な機能
 
 - 音声での会話。話しはじめると、読み上げ中の返答を止めて聞き取ります
+- 読み上げ音声の切り替え：「TTSをElevenLabsに切り替えて」「VOICEVOXに戻して」などと会話で頼めます。設定画面からも選べます
 - ホワイトボード：調べた結果や補足を画面に書き出します
 - 外部サービスの操作：SwitchBot での家電操作や Web 検索ができます
 - MCP連携：MCP サーバーを設定ファイルに登録すると、会話で使える外部サービスや操作を追加できます
@@ -220,6 +221,10 @@ flowchart LR
 
 ### アクションとツール
 
+読み上げ音声は、`get_tts` で設定済みのTTSの一覧と現在の選択を取得し、`set_tts` の `provider` に一覧のIDを指定して切り替えます。
+画面と同じ `tts.Selector`（読み上げに使う音声合成の選択状態）を使い、切り替え後に生成を始める音声から適用します。
+VOICEVOX内の話者やスタイルの変更は対象外です。
+
 ```mermaid
 flowchart LR
     brain["brain<br/>頭脳AI"]
@@ -233,6 +238,7 @@ flowchart LR
         switchBotTool["【SwitchBot】<br/>switchbot_execute_scene"]
         memoryTool["list_memories<br/>add_memory<br/>update_memory<br/>delete_memory<br/>長期メモリ"]
         wakeModeTool["get_wake_mode<br/>set_wake_mode<br/>まどろみモード"]
+        ttsTool["get_tts<br/>set_tts<br/>読み上げ音声の選択"]
         themeTool["set_theme<br/>画面の色"]
         displayTool["list_display<br/>select_display<br/>会話する端末"]
         volumeTool["【再生音量】<br/>get_playback_volume<br/>set_playback_volume"]
@@ -255,6 +261,7 @@ flowchart LR
     switchBot{{"SwitchBot API<br/>https://api.switch-bot.com"}}
     memoryStore[("memory<br/>長期メモリ")]
     wakeModeStore[("wakemode<br/>まどろみモード")]
+    ttsSelectionStore[("tts.Selector<br/>使う音声合成（tts.json）")]
     displayStore[("display<br/>接続中の端末・会話する端末（メモリのみ）")]
     themeStore[("theme<br/>画面の色（ライト・ダーク）")]
     volumeStore[("【再生音量】<br/>playbackvolume<br/>全端末の再生音量")]
@@ -283,6 +290,7 @@ flowchart LR
     switchBotTool <==>|"HTTPS<br/>シーン実行"| switchBot
     memoryTool <-.->|"一覧・追加・更新・削除"| memoryStore
     wakeModeTool <-.->|"参照・切替"| wakeModeStore
+    ttsTool <-.->|"選択肢と現在値の取得・切替"| ttsSelectionStore
     displayTool <-.->|"参照・切替"| displayStore
     themeTool <-.->|"切替"| themeStore
     themeStore <==>|"WebSocket<br/>/ws/theme<br/>接続時・変更時の配信、画面からの変更"| browser
