@@ -10,15 +10,18 @@ if [[ "$remote" != ssh://* ]]; then
   exit 1
 fi
 
-# .env 全体は転送しない。値を引数やログへ出さず、標準入力で SSH に渡す。
-token_env="$(node --env-file="$env_file" -e '
-  const token = process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN;
+# .env を設定元にするため、同名の環境変数が優先される --env-file は使わない。
+# ファイルから必要な値だけを読み、引数やログへ出さずに SSH の標準入力へ渡す。
+token_env="$(node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  import { parseEnv } from "node:util";
+  const token = parseEnv(readFileSync(process.argv[1], "utf8")).PLAYWRIGHT_MCP_EXTENSION_TOKEN;
   if (!token) {
     console.error(".env に PLAYWRIGHT_MCP_EXTENSION_TOKEN を設定してください。");
     process.exit(1);
   }
   process.stdout.write("PLAYWRIGHT_MCP_EXTENSION_TOKEN=" + JSON.stringify(token));
-')"
+' "$env_file")"
 printf '%s\n' "$token_env" | ssh "$remote" '
   set -eu
   umask 077
