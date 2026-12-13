@@ -1,0 +1,52 @@
+// Package conversation は、外部の会話相手からの入力と、共有履歴の取得を扱う。
+package conversation
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/features/participants"
+	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
+	"github.com/tetetratra/smart-speaker/internal/types"
+)
+
+var ErrInvalidInput = errors.New("senderとtextに空でない文字列を指定してください")
+
+type Service struct {
+	Participants *participants.Store
+	History      *conversationhistory.Store
+	Deliver      func(context.Context, types.ConversationInput) error
+}
+
+// Submit は名前の登録を終えてから入力を渡す。頭脳AIの完了は待たない。
+func (s *Service) Submit(ctx context.Context, sender, text string) (time.Time, error) {
+	sender, text = strings.TrimSpace(sender), strings.TrimSpace(text)
+	if sender == "" || text == "" {
+		return time.Time{}, ErrInvalidInput
+	}
+	if err := ctx.Err(); err != nil {
+		return time.Time{}, err
+	}
+	if err := s.Participants.Register(sender); err != nil {
+		return time.Time{}, err
+	}
+	accepted := time.Now().UTC()
+	err := s.Deliver(ctx, types.ConversationInput{
+		Record:             types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUser, Source: "http", Sender: sender, Text: text, CreatedAt: accepted, External: true},
+		ModelShouldRespond: true,
+	})
+	return accepted, err
+}
+
+func (s *Service) Since(since time.Time) []types.ConversationRecord {
+	result := []types.ConversationRecord{}
+	for _, record := range s.History.Snapshot() {
+		if !record.CreatedAt.Before(since) {
+			result = append(result, record)
+		}
+	}
+	return result
+}

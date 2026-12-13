@@ -9,6 +9,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/app"
 	"github.com/tetetratra/smart-speaker/internal/components/wschat"
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
+	conversationapi "github.com/tetetratra/smart-speaker/internal/features/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/navigation"
 	"github.com/tetetratra/smart-speaker/internal/features/participants"
@@ -24,6 +25,7 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 	mux := http.NewServeMux()
 	if services.Participants != nil {
 		participants.RegisterHTTP(mux, services.Participants)
+		conversationapi.RegisterHTTP(mux, &conversationapi.Service{Participants: services.Participants, History: services.History, Deliver: services.Deliver})
 	}
 	operations := screenoperation.New(services.Deliver)
 	navigation.RegisterHTTP(mux, operations)

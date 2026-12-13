@@ -32,7 +32,7 @@ export function App() {
         <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} />
       </div>
       {screen === 'memory' && <MemoryScreen onBack={goLive} />}
-      {screen === 'participants' && <ParticipantScreen onBack={() => navigate('settings')} />}
+      {screen === 'participants' && <ParticipantScreen onBack={goLive} />}
       {screen === 'actions' && <ActionScreen onBack={goLive} />}
       {screen === 'schedules' && <ScheduleScreen onBack={goLive} />}
       {screen === 'scenes' && <SceneScreen onBack={goLive} />}
