@@ -2,7 +2,7 @@
   "name": "smart-speaker-playwright-mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "ミニ PC の普段使いの Chrome を操作する公式 Playwright MCP",
+  "description": "既存の Chrome に拡張機能経由で接続する公式 Playwright MCP の起動設定",
   "engines": {
     "node": ">=22"
   },
