@@ -1,7 +1,7 @@
 // /ws/chat でサーバーから届くメッセージと、会話の記録の型。
 // 値の確認（配列か、整数か）は、受け取った側（sessionReducer）で今と同じ最低限だけ行う。
 
-// ConversationRecord はサーバーが送る会話履歴の記録。ユーザーの発話は吹き出し、それ以外はホワイトボードに出す。
+// ConversationRecord はサーバーが送る会話履歴の記録。音声のユーザー発話は吹き出し、HTTP入力などはホワイトボードに出す。
 export type ConversationRecord = {
   id: string
   role: string
