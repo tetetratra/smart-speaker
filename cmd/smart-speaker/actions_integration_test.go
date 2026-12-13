@@ -98,7 +98,7 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 			raw, _ := json.Marshal(args)
 			output = []any{map[string]any{"type": "function_call", "call_id": "call_" + name + time.Now().Format("150405.000000000"), "name": name, "arguments": string(raw)}}
 		} else {
-			output = []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": "アクションの確認が終わりました"}}}}
+			output = []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": `{"recipient":null,"text":"アクションの確認が終わりました"}`}}}}
 		}
 		step++
 		w.Header().Set("Content-Type", "application/json")
@@ -180,7 +180,7 @@ func TestScheduleReminderFollowsPriorToolHistory(t *testing.T) {
 		var raw json.RawMessage
 		_ = json.NewDecoder(r.Body).Decode(&raw)
 		requests <- raw
-		_, _ = w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"確認しました"}]}]}`))
+		_, _ = w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\": null, \"text\": \"確認しました\"}"}]}]}`))
 	}))
 	defer api.Close()
 	history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))

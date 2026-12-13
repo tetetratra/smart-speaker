@@ -22,6 +22,61 @@ import (
 
 type lightTool struct{ calls []map[string]any }
 
+type contextTool struct{ raw string }
+
+func (t *contextTool) Name() string { return "switchbot_execute_scene" }
+func (t *contextTool) Run(ctx context.Context, _ map[string]any) (map[string]any, error) {
+	t.raw = string(execution.DeliveryContext(ctx))
+	return map[string]any{"accepted": true}, nil
+}
+
+// 依頼元をツールの後続通知へ引き継ぎ、別の入力が最後にあっても対象の入力へ答える。
+func TestNamedReplyKeepsSenderAndTargetAcrossToolCall(t *testing.T) {
+	api := &fakeAPI{replies: []string{
+		`{"id":"r1","output":[{"type":"function_call","call_id":"c1","name":"switchbot_execute_scene","arguments":"{}"}]}`,
+		`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":\"検証AI\",\"text\":\"受け付けた。\\n## 参考\\nあとで結果が届く。\"}"}]}]}`,
+	}}
+	tool := &contextTool{}
+	s := testStage(t, api, tool)
+	s.cfg.Recipients = func() []string { return []string{"検証AI"} }
+	input := types.ConversationRecord{ID: "external", Role: types.RoleUser, Sender: "検証AI", Text: "作業を依頼する"}
+	s.think(context.Background(), types.BrainRequest{RequestID: "named", Input: &input})
+	got := records(s)
+	if len(got) != 2 || got[1].Record.Sender != "brain" || got[1].Record.Recipient != "検証AI" || !strings.Contains(got[1].Record.Text, "## 参考") {
+		t.Fatal(got)
+	}
+	if tool.raw != `{"reply_to":"検証AI"}` {
+		t.Fatal(tool.raw)
+	}
+	prompt := promptText(api.payloads[0])
+	if !strings.Contains(prompt[strings.Index(prompt, "## 今回応答する入力"):], "作業を依頼する") {
+		t.Fatal(prompt)
+	}
+	format := api.payloads[0]["text"].(map[string]any)["format"].(map[string]any)
+	if format["type"] != "json_schema" {
+		t.Fatal(format)
+	}
+}
+
+func TestFailedReplyStaysWithExternalSender(t *testing.T) {
+	for _, reply := range []string{`broken`, `{"output":[]}`, `{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":\"未登録\",\"text\":\"結果\"}"}]}]}`} {
+		s := testStage(t, &fakeAPI{replies: []string{reply}}, &lightTool{})
+		input := types.ConversationRecord{Sender: "検証AI"}
+		s.think(context.Background(), types.BrainRequest{Input: &input})
+		got := records(s)
+		if len(got) != 1 || got[0].Record.Recipient != "検証AI" {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestNotificationFindsOriginalSender(t *testing.T) {
+	input := types.ExternalInput(types.ConversationRecord{Source: "claude_code"}, json.RawMessage(`{"reply_to":"検証AI"}`))
+	if got := inputSender(types.BrainRequest{Input: &input.Record}); got != "検証AI" {
+		t.Fatal(got)
+	}
+}
+
 func (l *lightTool) Name() string { return "switchbot_execute_scene" }
 func (l *lightTool) Run(_ context.Context, args map[string]any) (map[string]any, error) {
 	l.calls = append(l.calls, args)
@@ -82,7 +137,7 @@ func records(s *stage) []types.ConversationInput {
 // 頭脳AIが答えを用意する間は起こさず、話す側に半覚醒の目印を引き継ぐ。
 func TestThinkPreservesWakeOnAnswer(t *testing.T) {
 	for _, wake := range []bool{true, false} {
-		api := &fakeAPI{replies: []string{`{"output":[{"type":"message","content":[{"type":"output_text","text":"休憩の時間です"}]}]}`}}
+		api := &fakeAPI{replies: []string{`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\": null, \"text\": \"休憩の時間です\"}"}]}]}`}}
 		s := testStage(t, api, &lightTool{})
 		s.think(context.Background(), types.BrainRequest{RequestID: "reminder", Wake: wake})
 		got := records(s)
@@ -100,7 +155,7 @@ func TestThinkPreservesWakeOnAnswer(t *testing.T) {
 func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 	api := &fakeAPI{replies: []string{
 		`{"id":"resp_1","output":[{"type":"reasoning","id":"rs_1"},{"type":"function_call","call_id":"call1","name":"switchbot_execute_scene","arguments":"{\"scene\":\"消灯\"}"}]}`,
-		`{"output":[{"type":"message","content":[{"type":"output_text","text":"寝室の電気を消したよ。"}]}]}`,
+		`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\": null, \"text\": \"寝室の電気を消したよ。\"}"}]}]}`,
 	}}
 	tool := &lightTool{}
 	s := testStage(t, api, tool)
@@ -161,7 +216,7 @@ func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 	s := testStage(t, &fakeAPI{}, &lightTool{})
 	parts := func() []map[string]any {
 		var m map[string]any
-		_ = json.Unmarshal(s.prompt(), &m)
+		_ = json.Unmarshal(s.prompt(types.BrainRequest{}), &m)
 		var out []map[string]any
 		for _, part := range m["content"].([]any) {
 			out = append(out, part.(map[string]any))

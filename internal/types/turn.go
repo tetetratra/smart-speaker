@@ -34,6 +34,8 @@ type Decision struct {
 // BrainRequest は頭脳AIへの依頼。依頼の中身は、会話の履歴（共有のストア）から頭脳AIが読み取る。
 type BrainRequest struct {
 	RequestID string
+	// Inputは今回応答する記録。同時に届いた別の記録を対象にしないために渡す。
+	Input *ConversationRecord
 	// Wake は、この依頼への答えを話すときに半覚醒にすることを表す。
 	Wake bool
 	// GenerationID は、ユーザーの発話から任せたとき、その発話の世代。後から届いた記録への対応なら0。

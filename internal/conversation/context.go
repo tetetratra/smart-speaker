@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"encoding/json"
 	"strings"
 
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -55,6 +56,10 @@ func contextRecord(record types.ConversationRecord) string {
 	// ツールの本文はツール名で始まるので、出どころを重ねない。
 	if record.Source != "" && record.Source != "realtime" && record.Role != types.RoleTool {
 		label += "(" + record.Source + ")"
+	}
+	if record.Sender != "" || record.Recipient != "" {
+		parties, _ := json.Marshal(map[string]string{"sender": record.Sender, "recipient": record.Recipient})
+		label += " " + string(parties)
 	}
 	return "[" + record.CreatedAt.In(japanLocation).Format("01/02 15:04") + "] " + label + ": " + record.Text
 }

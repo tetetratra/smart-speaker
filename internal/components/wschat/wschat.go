@@ -192,6 +192,8 @@ func recordMessage(record types.ConversationRecord) map[string]any {
 		"generation_id": uint64(record.GenerationID),
 		"text":          record.Text,
 		"source":        record.Source,
+		"sender":        record.Sender,
+		"recipient":     record.Recipient,
 		"title":         record.Title,
 		"call_id":       record.CallID,
 		"arguments":     record.Arguments,

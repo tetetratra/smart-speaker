@@ -242,7 +242,8 @@ func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
 		content, _, _ = strings.Cut(prompt[i+len(whiteboardPrefix):], "\n")
 		content = strings.TrimSpace(content)
 	}
-	output := []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": brainAnswerPrefix + "ホワイトボードに書いたよ"}}}}
+	reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": brainAnswerPrefix + "ホワイトボードに書いたよ"})
+	output := []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(reply)}}}}
 	if payload.Input[len(payload.Input)-1]["type"] != "function_call_output" {
 		arguments, _ := json.Marshal(map[string]string{"content": content})
 		output = []any{map[string]any{"type": "function_call", "call_id": fmt.Sprintf("call_%d", time.Now().UnixNano()), "name": "set_whiteboard", "arguments": string(arguments)}}
