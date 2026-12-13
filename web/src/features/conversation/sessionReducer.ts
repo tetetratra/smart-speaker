@@ -139,7 +139,7 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
   }
 }
 
-// 画面に届いた記録を、ユーザーの発話（吹き出し）とそれ以外（ホワイトボード）に分けて足す。
+// 画面に届いた記録を、音声のユーザー発話（吹き出し）とそれ以外（ホワイトボード）に分けて足す。
 function reduceRecords(state: SessionState, records: ConversationRecord[]): SessionState {
   const { utterances, others } = splitRecords(records)
   let next = state
@@ -163,13 +163,14 @@ function reduceRecords(state: SessionState, records: ConversationRecord[]): Sess
   return next
 }
 
-// splitRecords は画面に届いた記録を、どこに出すかで分ける。ユーザーの発話は吹き出し、それ以外はホワイトボードに出す。
+// splitRecords は画面に届いた記録を、どこに出すかで分ける。
+// HTTPの入力もroleはuserだが、音声の吹き出しを変えず、頭脳AIの返答と同じホワイトボードに残す。
 // 世代のない記録は generation_id が 0 で届くので、世代なし（undefined）として扱う。
 export function splitRecords(records: ConversationRecord[]) {
   const utterances: Utterance[] = []
   const others: ConversationRecord[] = []
   for (const record of records) {
-    if (record.role !== 'user') {
+    if (record.role !== 'user' || record.source === 'http') {
       others.push(record)
       continue
     }

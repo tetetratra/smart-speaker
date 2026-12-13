@@ -1,6 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bubbleOf, initialSessionState, sessionReducer, splitRecords, type SessionEvent, type SessionState } from './sessionReducer.ts'
+import { historyEntries } from '../whiteboard/history.ts'
+
+test('HTTPの入力と頭脳AIの返答は両方ともホワイトボードに残し、音声の吹き出しを変えない', () => {
+  const state = run(userRecords(['音声の質問', 3]))
+  const exchange = message({ type: 'conversation_records', records: [
+    { ...record('http-input', 'user', '外部AIからの質問', 0), source: 'http' },
+    { ...record('brain-reply', 'background', '頭脳AIの返答', 0), source: 'brain' },
+  ] })
+  const next = sessionReducer(state, exchange)
+  assert.equal(bubbleOf(next).user, '音声の質問')
+  assert.equal(next.waitingForResponse, state.waitingForResponse)
+  assert.deepEqual(historyEntries(next.records.values()).map(entry => entry.kind === 'inbound' && [entry.name, entry.text]), [
+    ['http', '外部AIからの質問'], ['brain', '頭脳AIの返答'],
+  ])
+  assert.equal(sessionReducer(next, exchange).records.size, 2)
+})
 import type { ConversationRecord } from './protocol.ts'
 
 const message = (value: any): SessionEvent => ({ type: 'message', message: value })
