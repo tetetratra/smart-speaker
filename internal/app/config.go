@@ -90,9 +90,7 @@ func (c Config) PluginConfigNames() []string {
 type MemoryConfig struct {
 	Model     string
 	StorePath string
-	// MemorizeAfter は、会話を長期メモリにするまでの経過時間。
-	MemorizeAfter time.Duration
-	// HistoryMaxBytes は、経過時間によらず古い会話から長期メモリにし始める履歴の大きさ。
+	// HistoryMaxBytes は、古い会話から長期メモリにし始める履歴の大きさ。
 	HistoryMaxBytes int
 }
 
@@ -193,10 +191,9 @@ type configFile struct {
 		QuietAfterSeconds  *int `yaml:"quiet_after_seconds"`
 	} `yaml:"conversation"`
 	Memory struct {
-		Model              string `yaml:"model"`
-		StorePath          string `yaml:"store_path"`
-		MemorizeAfterHours *int   `yaml:"memorize_after_hours"`
-		HistoryMaxBytes    *int   `yaml:"history_max_bytes"`
+		Model           string `yaml:"model"`
+		StorePath       string `yaml:"store_path"`
+		HistoryMaxBytes *int   `yaml:"history_max_bytes"`
 	} `yaml:"memory"`
 	Actions struct {
 		StorePath string `yaml:"store_path"`
@@ -254,7 +251,6 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		Model:     stringOr(file.Memory.Model, "gpt-5.6-luna"),
 		StorePath: stringOr(file.Memory.StorePath, "data/memories.json"),
 		// 0 以下は、メモリ化の側で既定値にする。
-		MemorizeAfter:   time.Duration(intOr(file.Memory.MemorizeAfterHours, int(memory.DefaultMemorizeAfter/time.Hour))) * time.Hour,
 		HistoryMaxBytes: intOr(file.Memory.HistoryMaxBytes, memory.DefaultMaxHistoryBytes),
 	}
 	dataDir := filepath.Dir(memoryCfg.StorePath)

@@ -479,17 +479,17 @@ func recordIDs(records []types.ConversationRecord) []string {
 	return ids
 }
 
-// 最後の記録から24時間たった塊だけを丸ごとメモリ化し、24時間の境目をまたぐ塊は残す。
-func TestMemorizeOldExtractsChunksOlderThanMemorizeAfter(t *testing.T) {
+// 履歴がしきい値を超えたら古い塊を丸ごとメモリ化し、処理後に件数付きの知らせを届ける。
+func TestMemorizeOldNotifiesAfterExtractingOldChunks(t *testing.T) {
 	history := newTestHistory(t,
-		at("a1", 50*time.Hour), at("a2", 49*time.Hour), // 塊A: 24時間より前
-		at("b1", 24*time.Hour+10*time.Minute), at("b2", 23*time.Hour+50*time.Minute), // 塊B: 境目をまたぐ
+		at("a1", 50*time.Hour), at("a2", 49*time.Hour),
+		at("b1", 24*time.Hour+10*time.Minute), at("b2", 23*time.Hour+50*time.Minute),
 		at("c1", time.Hour),
 	)
 	done := make(chan struct{})
 	creator := &fakeOperationCreator{onCreate: func() { close(done) }}
 	creator.operations = []Operation{{Action: OperationAdd, Content: "ユーザーは寿司が好き"}, {Action: OperationAdd, Content: "ユーザーは猫を飼っている"}}
-	hook := newMemorizeHook(t, creator, 0)
+	hook := newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[2:]))
 	hook.MemorizeOld(context.Background(), history)
 	<-done
 	if got := recordIDs(creator.records); !slices.Equal(got, []string{"a1", "a2"}) {
@@ -512,8 +512,8 @@ func TestMemorizeOldExtractsChunksOlderThanMemorizeAfter(t *testing.T) {
 	}
 }
 
-// 24時間たっていなくても、履歴がしきい値を超えるなら古い塊から足していき、超えなくなったら止める。
-func TestMemorizeOldExtractsNewerChunksWhileHistoryIsTooLarge(t *testing.T) {
+// 履歴がしきい値を超えるなら古い塊から足していき、超えなくなったら止める。
+func TestMemorizeOldExtractsChunksUntilHistoryFits(t *testing.T) {
 	history := newTestHistory(t,
 		at("a1", 5*time.Hour), at("a2", 5*time.Hour-time.Minute),
 		at("b1", 3*time.Hour),
@@ -551,7 +551,7 @@ func TestMemorizeOldKeepsRecordsAddedDuringExtraction(t *testing.T) {
 	history := newTestHistory(t, at("old", 48*time.Hour), at("recent", time.Hour))
 	entered, release := make(chan struct{}), make(chan struct{})
 	creator := &fakeOperationCreator{onCreate: func() { close(entered); <-release }}
-	hook := newMemorizeHook(t, creator, 0)
+	hook := newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[1:]))
 	hook.MemorizeOld(context.Background(), history)
 	<-entered
 	if got := recordIDs(creator.records); !slices.Equal(got, []string{"old"}) {
@@ -568,13 +568,13 @@ func TestMemorizeOldKeepsRecordsAddedDuringExtraction(t *testing.T) {
 	}
 }
 
-// メモリ化したことを知らせる記録は、それ自体をメモリにしない。古くなったら消すだけで、新しい知らせも足さない。
+// メモリ化したことを知らせる記録は、それ自体をメモリにしない。容量を超えたら消すだけで、新しい知らせも足さない。
 func TestMemorizeOldRemovesOldNoticesWithoutExtractingThem(t *testing.T) {
 	notice := at("memorize/1", 30*time.Hour)
 	notice.Role, notice.Source = types.RoleSystem, NoticeSource
 	history := newTestHistory(t, notice, at("recent", time.Hour))
 	creator := &fakeOperationCreator{}
-	hook := newMemorizeHook(t, creator, 0)
+	hook := newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[1:]))
 	hook.MemorizeOld(context.Background(), history)
 	waitHistory(t, history, "recent")
 	time.Sleep(50 * time.Millisecond)
@@ -590,7 +590,7 @@ func TestMemorizeOldKeepsRecordsWhenExtractionFails(t *testing.T) {
 	history := newTestHistory(t, at("old", 48*time.Hour), at("recent", time.Hour))
 	done := make(chan struct{})
 	creator := &fakeOperationCreator{err: errors.New("抽出失敗"), onCreate: func() { close(done) }}
-	newMemorizeHook(t, creator, 0).MemorizeOld(context.Background(), history)
+	newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[1:])).MemorizeOld(context.Background(), history)
 	<-done
 	// 失敗後に消されないことを、少し待ってから確かめる。
 	time.Sleep(50 * time.Millisecond)
@@ -601,7 +601,7 @@ func TestMemorizeOldKeepsRecordsWhenExtractionFails(t *testing.T) {
 func TestMemorizeOldRemovesRecordsWhenOperationsArePartiallyApplied(t *testing.T) {
 	history := newTestHistory(t, at("old", 48*time.Hour), at("recent", time.Hour))
 	creator := &fakeOperationCreator{operations: []Operation{{Action: OperationDelete, TargetID: "9"}, {Action: OperationAdd, Content: "ユーザーは寿司が好き"}}}
-	hook := newMemorizeHook(t, creator, 0)
+	hook := newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[1:]))
 	hook.MemorizeOld(context.Background(), history)
 	// 件数は反映できた操作だけを数える。
 	if got, want := hook.waitNotice(t).Record.Text, "（追加1件・更新0件・削除0件）"; !strings.Contains(got, want) {
@@ -612,13 +612,31 @@ func TestMemorizeOldRemovesRecordsWhenOperationsArePartiallyApplied(t *testing.T
 	}
 }
 
-func TestMemorizeOldDoesNothingWhenRecordsAreRecentAndSmall(t *testing.T) {
-	history := newTestHistory(t, at("a", 23*time.Hour), at("b", time.Hour))
+func TestMemorizeOldKeepsOldRecordsWhenHistoryFits(t *testing.T) {
+	history := newTestHistory(t, at("a", 30*24*time.Hour), at("b", time.Hour))
 	creator := &fakeOperationCreator{}
 	// 対象がなければゴルーチンを起動せずに同期で返る。
 	newMemorizeHook(t, creator, 0).MemorizeOld(context.Background(), history)
 	if creator.called {
-		t.Fatal("新しい記録をメモリ化しました")
+		t.Fatal("容量内の古い記録をメモリ化しました")
+	}
+	if got := historyIDs(history); !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatalf("history = %v, want [a b]", got)
+	}
+}
+
+func TestSelectOldUsesDefaultMillionByteLimit(t *testing.T) {
+	creator := &fakeOperationCreator{}
+	hook := newMemorizeHook(t, creator, 0)
+	record := at("old", 30*24*time.Hour)
+	overhead := conversation.HistoryBytes([]types.ConversationRecord{record})
+	record.Text += strings.Repeat("a", 1000000-overhead)
+	if got := hook.selectOld([]types.ConversationRecord{record}); len(got) != 0 {
+		t.Fatal("100万バイトちょうどの履歴をメモリ化しました")
+	}
+	record.Text += "a"
+	if got := recordIDs(hook.selectOld([]types.ConversationRecord{record})); !slices.Equal(got, []string{"old"}) {
+		t.Fatalf("100万バイトを超えた履歴の対象 = %v", got)
 	}
 }
 

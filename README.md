@@ -13,7 +13,7 @@
 - ホワイトボード：調べた結果や補足を画面に書き出します
 - 外部サービスの操作：SwitchBot での家電操作や Web 検索ができます
 - MCP連携：MCP サーバーを設定ファイルに登録すると、会話で使える外部サービスや操作を追加できます
-- 長期メモリ：会話から覚えておくことを抽出し、次の会話で使います。「覚えて」「忘れて」と頼むか、AIの提案に了承すると、その場で追加・変更・削除します（画面からも確認・編集できます）
+- 長期メモリ：会話からプロフィールや関心、相談の経緯や決定を抽出し、次の会話で使います。「覚えて」「忘れて」と頼むか、AIの提案に了承すると、その場で追加・変更・削除します（画面からも確認・編集できます）
 - スケジュール：「10分後に起こして」「平日8時に〜して」などと会話から登録できます
 - 状況に応じた自動実行：現在地や室温の変化、人感センサーの検知をきっかけに、通知や家電操作を実行できます
 - 自作アクション：複数の操作を JavaScript でまとめ、会話やスケジュールから繰り返し呼び出せます
@@ -210,7 +210,7 @@ flowchart LR
     gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化・人の検知<br/>publish_event のイベント"| recorder
     memoryCreator -->|"Deliver<br/>メモリ化したことの通知"| gateway
     recorder -.->|"記録の保存"| historyStore
-    memoryCreator <-.->|"時間がたった古い会話や<br/>大きくなりすぎた履歴の読み出し<br/>メモリ化した記録の削除"| historyStore
+    memoryCreator <-.->|"大きくなりすぎた履歴から<br/>古い会話の読み出し<br/>メモリ化した記録の削除"| historyStore
     historyStore -.->|"判定に渡す今のセッションの会話"| decision
     historyStore -.->|"推論に渡す全履歴"| brain
     memoryStore -.->|"推論に渡す長期メモリ"| brain
