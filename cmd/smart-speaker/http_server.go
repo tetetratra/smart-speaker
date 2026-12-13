@@ -11,6 +11,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/navigation"
+	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
@@ -21,6 +22,9 @@ import (
 
 func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtimeServices) (*http.Server, *graph.Stage, error) {
 	mux := http.NewServeMux()
+	if services.Participants != nil {
+		participants.RegisterHTTP(mux, services.Participants)
+	}
 	operations := screenoperation.New(services.Deliver)
 	navigation.RegisterHTTP(mux, operations)
 	memory.RegisterHTTP(mux, memoryStore, operations)

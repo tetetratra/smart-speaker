@@ -2,6 +2,7 @@ import React, { useCallback } from 'react'
 import { useVoiceSession } from '../features/conversation/useVoiceSession'
 import { useWakeMode } from '../features/wakemode/useWakeMode'
 import { useTheme } from '../features/theme/useTheme'
+import { ParticipantScreen } from '../features/participants/ParticipantScreen'
 import { MemoryScreen } from '../features/memory/MemoryScreen'
 import { ActionScreen } from '../features/actions/ActionScreen'
 import { ScheduleScreen } from '../features/schedules/ScheduleScreen'
@@ -31,6 +32,7 @@ export function App() {
         <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} />
       </div>
       {screen === 'memory' && <MemoryScreen onBack={goLive} />}
+      {screen === 'participants' && <ParticipantScreen onBack={() => navigate('settings')} />}
       {screen === 'actions' && <ActionScreen onBack={goLive} />}
       {screen === 'schedules' && <ScheduleScreen onBack={goLive} />}
       {screen === 'scenes' && <SceneScreen onBack={goLive} />}

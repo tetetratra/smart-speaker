@@ -7,7 +7,7 @@ const navigationRecord = (screen: string) => ({
 })
 
 test('画面切替ツールの成功結果から、最後に依頼された画面を選ぶ', () => {
-  for (const screen of ['live', 'scenes', 'memory', 'schedules', 'settings']) {
+  for (const screen of ['live', 'scenes', 'memory', 'schedules', 'settings', 'participants']) {
     assert.equal(screenFromMessage({ type: 'conversation_records', records: [navigationRecord(screen)] }), screen)
   }
   assert.equal(screenFromMessage({ type: 'conversation_records', records: [navigationRecord('scenes'), navigationRecord('live')] }), 'live')
@@ -36,6 +36,7 @@ test('?ui= の値から画面を決める', () => {
   assert.equal(screenFromLocation('?ui=scenes', '/'), 'scenes')
   assert.equal(screenFromLocation('?ui=schedules', '/'), 'schedules')
   assert.equal(screenFromLocation('?ui=settings', '/'), 'settings')
+  assert.equal(screenFromLocation('?ui=participants', '/'), 'participants')
   assert.equal(screenFromLocation('', '/'), 'live')
   assert.equal(screenFromLocation('?ui=actions', '/'), 'actions')
   assert.equal(screenFromLocation('?ui=unknown', '/'), 'live')
