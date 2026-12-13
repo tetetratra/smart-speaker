@@ -196,7 +196,6 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 		OperationCreator: memoryOperationCreator,
 		Memory:           memoryStore,
 		Deliver:          gw.Deliver,
-		MemorizeAfter:    cfg.Memory.MemorizeAfter,
 		MaxHistoryBytes:  cfg.Memory.HistoryMaxBytes,
 	})
 	if err != nil {

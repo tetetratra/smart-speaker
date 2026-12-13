@@ -96,7 +96,7 @@ func TestBuildConfigDefaults(t *testing.T) {
 	if cfg.ConversationQuietAfter != 5*time.Minute {
 		t.Errorf("ConversationQuietAfter = %s", cfg.ConversationQuietAfter)
 	}
-	if cfg.Memory.MemorizeAfter != 24*time.Hour || cfg.Memory.HistoryMaxBytes != 40000 {
+	if cfg.Memory.HistoryMaxBytes != 1000000 {
 		t.Errorf("Memory = %+v", cfg.Memory)
 	}
 	if len(cfg.RTCIceAdvertiseIPs) != 0 {
@@ -123,7 +123,6 @@ conversation:
 memory:
   model: gpt-memory
   store_path: /app/data/memories.json
-  memorize_after_hours: 48
   history_max_bytes: 60000
 schedules:
   store_path: /tmp/schedules.json
@@ -173,7 +172,7 @@ wake:
 	if cfg.ConversationQuietAfter != 2*time.Minute {
 		t.Errorf("ConversationQuietAfter = %s, want 2m", cfg.ConversationQuietAfter)
 	}
-	if cfg.Memory.MemorizeAfter != 48*time.Hour || cfg.Memory.HistoryMaxBytes != 60000 {
+	if cfg.Memory.HistoryMaxBytes != 60000 {
 		t.Errorf("Memory = %+v", cfg.Memory)
 	}
 	if want := []string{"192.168.0.100", "100.64.0.1"}; !reflect.DeepEqual(cfg.RTCIceAdvertiseIPs, want) {

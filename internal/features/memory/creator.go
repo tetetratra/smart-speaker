@@ -21,10 +21,8 @@ import (
 var errPartiallyApplied = errors.New("memory operations partially applied")
 
 const (
-	// DefaultMemorizeAfter は、会話をメモリ化するまでの既定の経過時間。
-	DefaultMemorizeAfter = 24 * time.Hour
-	// DefaultMaxHistoryBytes は、経過時間によらずメモリ化を始める履歴の大きさの既定値。
-	DefaultMaxHistoryBytes = 40000
+	// DefaultMaxHistoryBytes は、メモリ化を始める履歴の大きさの既定値。
+	DefaultMaxHistoryBytes = 1000000
 	// chunkGap は、会話の塊を区切る記録の間隔。メモリ化を始める無操作時間の既定値と同じにする。
 	chunkGap = 30 * time.Minute
 	// NoticeSource は、メモリ化したことを履歴に残す記録の Source。
@@ -36,9 +34,7 @@ type CreatorHookConfig struct {
 	Memory           memoryWriter
 	// Deliver は、メモリ化したことを知らせる記録を会話へ届ける。記録係（conversationrecorder）が保存してホワイトボードに出す。
 	Deliver gateway.Deliver
-	// MemorizeAfter は、最後の記録からこの時間がたった塊をメモリ化する。0 以下なら既定値。
-	MemorizeAfter time.Duration
-	// MaxHistoryBytes は、履歴がこれを超えたら新しい塊もメモリ化する。0 以下なら既定値。
+	// MaxHistoryBytes は、履歴がこれを超えたら古い塊からメモリ化する。0 以下なら既定値。
 	MaxHistoryBytes int
 	// Now は今の日時。テストで差し替える。
 	Now func() time.Time
@@ -48,7 +44,6 @@ type CreatorHook struct {
 	operationCreator operationCreator
 	memory           memoryWriter
 	deliver          gateway.Deliver
-	memorizeAfter    time.Duration
 	maxHistoryBytes  int
 	now              func() time.Time
 }
@@ -78,12 +73,8 @@ func NewCreatorHook(cfg CreatorHookConfig) (*CreatorHook, error) {
 		operationCreator: cfg.OperationCreator,
 		memory:           cfg.Memory,
 		deliver:          cfg.Deliver,
-		memorizeAfter:    cfg.MemorizeAfter,
 		maxHistoryBytes:  cfg.MaxHistoryBytes,
 		now:              cfg.Now,
-	}
-	if h.memorizeAfter <= 0 {
-		h.memorizeAfter = DefaultMemorizeAfter
 	}
 	if h.maxHistoryBytes <= 0 {
 		h.maxHistoryBytes = DefaultMaxHistoryBytes
@@ -105,7 +96,7 @@ func (a IdleAction) After() time.Duration    { return a.Wait }
 func (a IdleAction) Run(ctx context.Context) { a.Hook.MemorizeOld(ctx, a.History) }
 
 // MemorizeOld は、古い会話を塊の単位で長期メモリにする。
-// 対象は時間がたった塊か、履歴が大きくなりすぎたときの古い塊なので、届いたばかりの記録はふつう含まない。
+// 履歴が maxHistoryBytes を超えたときだけ、古い塊から対象にする。
 // 抽出に成功した記録だけを履歴から消し、失敗したら次の発火で再試行できるよう残す。
 func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhistory.Store) {
 	old := h.selectOld(history.Snapshot())
@@ -113,7 +104,7 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 		return
 	}
 	ids := make([]string, len(old))
-	// メモリ化したことを知らせる記録は、それ自体をメモリにしない。時間がたてば履歴から消すだけにする。
+	// メモリ化したことを知らせる記録は、それ自体をメモリにしない。容量超過の対象になったら履歴から消すだけにする。
 	var targets []types.ConversationRecord
 	for i, record := range old {
 		ids[i] = record.ID
@@ -149,18 +140,10 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 }
 
 // selectOld は、メモリ化する記録を古いほうから塊の単位で選ぶ。
-// 最後の記録から memorizeAfter がたった塊を選び、それでも残りが maxHistoryBytes を超えるなら、超えなくなるまで次の塊も選ぶ。
+// 履歴が maxHistoryBytes を超えなくなるまで、古い塊から選ぶ。
 func (h *CreatorHook) selectOld(records []types.ConversationRecord) []types.ConversationRecord {
 	chunks := splitChunks(records)
-	deadline := h.now().Add(-h.memorizeAfter)
-	n := 0
-	for n < len(chunks) && !chunks[n][len(chunks[n])-1].CreatedAt.After(deadline) {
-		n++
-	}
-	selected := 0
-	for _, chunk := range chunks[:n] {
-		selected += len(chunk)
-	}
+	n, selected := 0, 0
 	for n < len(chunks) && conversation.HistoryBytes(records[selected:]) > h.maxHistoryBytes {
 		selected += len(chunks[n])
 		n++
