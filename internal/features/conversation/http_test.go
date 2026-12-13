@@ -33,6 +33,16 @@ func TestHTTPValidationAndRegistrationBeforeDelivery(t *testing.T) {
 	}}
 	mux := http.NewServeMux()
 	RegisterHTTP(mux, service)
+	guideResponse := httptest.NewRecorder()
+	mux.ServeHTTP(guideResponse, httptest.NewRequest("GET", "/api/conversation/guide", nil))
+	for _, content := range []string{"私はスマートスピーカーです", "詳しい機能や使える連携を知りたい場合は、私に聞いてください", "https://github.com/tetetratra/smart-speaker", "POST /api/conversation", "GET /api/conversation?since=", "長時間放置"} {
+		if !strings.Contains(guideResponse.Body.String(), content) {
+			t.Fatalf("ガイドに必要な案内がありません: %s", content)
+		}
+	}
+	if guideResponse.Code != 200 || strings.Contains(guideResponse.Body.String(), "頭脳AI") || strings.Contains(guideResponse.Body.String(), "会話AI") {
+		t.Fatal(guideResponse.Code, guideResponse.Body.String())
+	}
 	for _, body := range []string{`{}`, `{"text":"依頼"}`, `{"sender":"相手"}`, `{"sender":" ","text":"依頼"}`, `{"sender":1,"text":"依頼"}`, `{} {}`} {
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/conversation", strings.NewReader(body)))
