@@ -26,6 +26,7 @@ type Config struct {
 	ScheduleStorePath       string
 	ActionStorePath         string
 	ConversationHistoryPath string
+	ParticipantStorePath    string
 	RealtimeModel           string
 	RealtimeVAD             string
 	RealtimeNoiseReduction  string
@@ -288,6 +289,7 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		ScheduleStorePath:       stringOr(file.Schedules.StorePath, filepath.Join(dataDir, "schedules.json")),
 		ActionStorePath:         stringOr(file.Actions.StorePath, filepath.Join(dataDir, "actions.json")),
 		ConversationHistoryPath: filepath.Join(dataDir, "conversation-history.json"),
+		ParticipantStorePath:    filepath.Join(dataDir, "participants.json"),
 		Memory:                  memoryCfg,
 		ConversationIdleTimeout: idleTimeout,
 		ConversationQuietAfter:  conversationQuietAfter(file.Conversation.QuietAfterSeconds),

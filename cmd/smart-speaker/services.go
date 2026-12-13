@@ -8,6 +8,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
+	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
@@ -41,5 +42,6 @@ type runtimeServices struct {
 	Deliver func(context.Context, types.ConversationInput) error
 	TTS     *tts.Selector
 	// History は会話履歴。記録係（conversationrecorder）が記録し、realtime-response・振り分け・頭脳AI・画面連携が直接読む。nil なら buildStages で作る。
-	History *conversationhistory.Store
+	History      *conversationhistory.Store
+	Participants *participants.Store
 }

@@ -30,6 +30,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/events"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
+	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
@@ -71,7 +72,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to init conversation history: %v", err)
 	}
-	services := runtimeServices{AppContext: ctx, TTS: ttsSelector, History: historyStore}
+	participantStore, err := participants.NewStore(cfg.ParticipantStorePath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	services := runtimeServices{AppContext: ctx, TTS: ttsSelector, History: historyStore, Participants: participantStore}
 	// グラフの外からの入力（Claude Codeの通知・位置や室温などの変化）は、gateway を通ってグラフへ入る。
 	// サービスはグラフのコンポーネントより先に作るので、gateway だけ先に作って送り口を渡す。
 	services.Gateway = gateway.New()
