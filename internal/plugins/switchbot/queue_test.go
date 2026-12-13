@@ -164,7 +164,7 @@ func TestSceneQueueSharedByHTTPAndTool(t *testing.T) {
 	client := newTestClient(server)
 	tool := NewScene(client, []Scene{{SceneID: "tool", SceneName: "照明"}})
 	mux := http.NewServeMux()
-	registerSwitchBotSceneAPI(mux, client)
+	registerSwitchBotSceneAPI(mux, client, nil, nil)
 	first := httptest.NewRecorder()
 	mux.ServeHTTP(first, httptest.NewRequest(http.MethodPost, "/api/switchbot/scenes/http/execute", nil))
 	if first.Code != http.StatusOK {
