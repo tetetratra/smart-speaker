@@ -4,6 +4,8 @@ set -euo pipefail
 service_dir="$(cd "$(dirname "$0")" && pwd)"
 repo_dir="$(cd "$service_dir/../.." && pwd)"
 env_file="${1:-"$repo_dir/.env"}"
+# Chrome と同じユーザーで MCP を動かすホストへ、導入元の設定と起動ファイルを SSH で配置する。
+# 接続先の指定を重複させないため、既存の Docker context の SSH 接続先を使う。
 remote="$(docker context inspect production --format '{{ (index .Endpoints "docker").Host }}')"
 if [[ "$remote" != ssh://* ]]; then
   echo "Docker context 'production' の接続先は SSH 形式である必要があります。" >&2
@@ -36,9 +38,9 @@ COPYFILE_DISABLE=1 tar --no-xattrs -C "$service_dir" -cf - package.json start.sh
 
 ssh "$remote" 'bash -s' <<'REMOTE'
 set -euo pipefail
-# 対話シェルを通さない SSH でも、mise で導入した Node を使えるようにする。
-export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"
-node_bin="$(dirname "$(node -p process.execPath)")"
+# SSH の PATH で解決した Node を常駐時も使う。見つからなければ導入を止める。
+node_path="$(node -p process.execPath)"
+node_bin="$(dirname "$node_path")"
 export PATH="$node_bin:$PATH"
 cd ~/.local/share/smart-speaker/playwright-mcp
 npm install --omit=dev --ignore-scripts --no-audit --no-fund
