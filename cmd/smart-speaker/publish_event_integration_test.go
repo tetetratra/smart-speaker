@@ -113,11 +113,13 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 			publisherID := publisher["schedule"].(map[string]any)["id"].(string)
 			call("test_schedule", map[string]any{"id": publisherID, "event": ""})
 
-			var eventSeen, toolSeen, subscriberSeen bool
+			var eventSeen, toolSeen, subscriberSeen, answerSaved bool
 			for !eventSeen || !toolSeen || !subscriberSeen {
 				select {
 				case input := <-inputs:
 					switch input.Record.Source {
+					case types.BrainSource:
+						answerSaved = true
 					case events.Source:
 						if !input.Subscribable || input.ModelShouldRespond != respond || input.Record.Title != "定例会議" ||
 							input.Record.Text != "定例会議の開始5分前です。" || input.Record.Metadata["kind"] != "meeting_before_start" ||
@@ -148,6 +150,16 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 					}
 				case <-ctx.Done():
 					t.Fatal("history_onlyのスケジュールから頭脳AIへ依頼が届きません")
+				}
+				// APIの受付だけで終了すると、返答の保存中に一時ディレクトリが削除される。
+				// 記録係が返答を保存し、会話の流れへ渡すところまで待つ。
+				for !answerSaved {
+					select {
+					case input := <-inputs:
+						answerSaved = input.Record.Source == types.BrainSource
+					case <-ctx.Done():
+						t.Fatal("頭脳AIの返答が履歴に保存されません")
+					}
 				}
 			} else {
 				select {
