@@ -7,6 +7,8 @@ export type ConversationRecord = {
   role: string
   text: string
   source: string
+  sender?: string
+  recipient?: string
   // 世代のない記録は 0 で届く。
   generation_id?: number
   title?: string

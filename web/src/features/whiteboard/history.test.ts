@@ -68,6 +68,17 @@ test('後から届いた結果や通知は差し込みとして出し、見出�
   ])
 })
 
+test('HTTP入力は送信者、名前付きの返答は宛先を見出しに出し、未指定なら追加しない', () => {
+  const entries = historyEntries([
+    record('input', { role: 'user', source: 'http', sender: 'Dot', text: '質問' }),
+    record('reply', { role: 'background', source: 'brain', recipient: 'Dot', text: '返答' }),
+    record('voice', { role: 'background', source: 'brain', text: '音声側への返答' }),
+  ])
+  assert.deepEqual(entries.map(entry => [entry.name, entry.title]), [
+    ['http', 'Dotから'], ['brain', 'Dot宛て'], ['brain', undefined],
+  ])
+})
+
 test('色は Role で決め、error があれば Role によらず赤にする', () => {
   const entries = historyEntries([
     record('tool'),

@@ -28,6 +28,7 @@ export type HistoryEntry = ToolEntry | InboundEntry
 // ツールの記録（tool）は呼び出しと結果を1件で持つので、引数と出力を出す。
 // それ以外の記録（後から届いた結果や通知）は、本文を出す。
 // 見出しの名前は、ツールかどうかによらず記録の source（中身を作った機能）をそのまま出す。
+// 名前付きのHTTP入力と返答は、折りたたんだまま相手を識別できるよう見出しに添える。
 export function historyEntries(records: Iterable<ConversationRecord>): HistoryEntry[] {
   return [...records].map((record): HistoryEntry => record.role === 'tool' ? {
     kind: 'tool', id: record.id, role: record.role, call_id: record.call_id ?? '', name: record.source,
@@ -35,8 +36,14 @@ export function historyEntries(records: Iterable<ConversationRecord>): HistoryEn
     error: record.error || undefined, started_at: record.created_at,
   } : {
     kind: 'inbound', id: record.id, role: record.role, name: record.source,
-    title: record.title, text: record.text, error: record.error || undefined, started_at: record.created_at,
+    title: conversationTitle(record), text: record.text, error: record.error || undefined, started_at: record.created_at,
   })
+}
+
+function conversationTitle(record: ConversationRecord): string | undefined {
+  if (record.source === 'http' && record.sender) return `${record.sender}から`
+  if (record.source === 'brain' && record.recipient) return `${record.recipient}宛て`
+  return record.title
 }
 
 export type EntryTone = 'tool' | 'background' | 'system' | 'failed'
