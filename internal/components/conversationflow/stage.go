@@ -36,6 +36,7 @@ type turn struct {
 	generation types.GenerationID
 	// utterance は、この発話の記録の ID。先に作らせた候補を探すのに使う。
 	utterance string
+	input     *types.ConversationRecord
 	// brainRequest は、頭脳AIに任せたときの依頼の ID。判定待ちの間は空。
 	brainRequest string
 	// waiting は、判定が出て、話させる候補ができあがるのを待っているときの、その候補の種類。
@@ -141,7 +142,7 @@ func (s *stage) record(ctx context.Context, input types.ConversationInput) {
 	switch {
 	case !input.ModelAlreadyKnows && input.ModelShouldRespond:
 		// 後から届いた結果や知らせへの対応は、頭脳AIが会話の履歴を読んで考える。
-		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: uuid.NewString(), Wake: record.Source == "remind"}})
+		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: uuid.NewString(), Input: &record, Wake: record.Source == "remind"}})
 	case !input.ModelAlreadyKnows:
 		// 応答を求めない記録は、参考情報として Realtime の会話に入れるだけ。
 		s.emit(ctx, types.EventConversationInput{ConversationInput: input})
@@ -161,7 +162,7 @@ func (s *stage) startTurn(ctx context.Context, record types.ConversationRecord) 
 	if s.judging != nil {
 		delete(s.candidates, s.judging.utterance)
 	}
-	s.judging = &turn{id: uuid.NewString(), generation: record.GenerationID, utterance: record.ID}
+	s.judging = &turn{id: uuid.NewString(), generation: record.GenerationID, utterance: record.ID, input: &record}
 	paused, _ := record.Metadata[types.SpeechPausedMetadataKey].(bool)
 	s.emit(ctx, types.EventDecisionRequest{DecisionRequest: types.DecisionRequest{TurnID: s.judging.id, GenerationID: record.GenerationID, SpeechPaused: paused}})
 }
@@ -203,7 +204,7 @@ func (s *stage) decided(ctx context.Context, d types.Decision) {
 		s.proceed(ctx, t)
 	case types.DecisionDelegate:
 		t.brainRequest = uuid.NewString()
-		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: t.brainRequest, GenerationID: t.generation}})
+		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: t.brainRequest, GenerationID: t.generation, Input: t.input}})
 		// 頭脳AIが考えている間の沈黙を、一次応答で埋める。頭脳AIの話す内容は、この応答の後に並ぶ。
 		t.waiting = types.CandidateFirst
 		s.proceed(ctx, t)
@@ -250,6 +251,13 @@ func (s *stage) proceed(ctx context.Context, t *turn) {
 func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) {
 	requestID, _ := record.Metadata[types.BrainRequestMetadataKey].(string)
 	t := s.turn
+	// 名前を指定した返答は履歴だけに残す。自分のターンへの返答なら、無発話でも待機を終える。
+	if record.Recipient != "" {
+		if t != nil && t.brainRequest == requestID {
+			s.endTurn(ctx)
+		}
+		return
+	}
 	if t != nil && t.brainRequest != "" && t.brainRequest == requestID {
 		// ユーザーが話し足していたら、古い答えは伝えない。
 		if !s.current(t) {

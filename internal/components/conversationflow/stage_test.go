@@ -18,6 +18,28 @@ func testStage() *stage {
 	return &stage{cfg: Config{Generation: gen, Pause: playbackpause.NewStore()}, node: &graph.Stage{Downstream: make(chan types.Event, 20)}, candidates: map[string]*candidates{}}
 }
 
+func TestNamedReplyDoesNotSpeakOrInterruptOtherTurn(t *testing.T) {
+	s := testStage()
+	req := s.userSaid("明日の天気")
+	s.judge(t, req, types.DecisionDelegate)
+	brain := s.next(t).(types.EventBrainRequest)
+	_ = s.next(t)
+	if brain.Input == nil || brain.Input.Text != "明日の天気" {
+		t.Fatal(brain)
+	}
+	ctx := context.Background()
+	s.brainSaid(ctx, types.ConversationRecord{Recipient: "検証AI", Metadata: map[string]any{types.BrainRequestMetadataKey: "別の依頼"}})
+	s.none(t)
+	if s.turn == nil {
+		t.Fatal("他の音声ターンを終えました")
+	}
+	s.brainSaid(ctx, types.ConversationRecord{Recipient: "検証AI", Metadata: map[string]any{types.BrainRequestMetadataKey: brain.RequestID}})
+	s.none(t)
+	if s.turn != nil {
+		t.Fatal("無発話の返答でも自分のターンは終了する必要があります")
+	}
+}
+
 func (s *stage) userSaid(text string) types.EventDecisionRequest {
 	s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{
 		Record: types.ConversationRecord{Role: types.RoleUser, Source: types.RealtimeSource, Text: text, GenerationID: s.cfg.Generation.Current()}, ModelAlreadyKnows: true}})

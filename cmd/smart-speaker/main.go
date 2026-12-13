@@ -230,7 +230,13 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	stages.brain, err = brain.NewStage(brain.Config{APIKey: cfg.APIKey, Endpoint: cfg.Brain.Endpoint,
 		Model: cfg.Brain.Model, ReasoningEffort: cfg.Brain.ReasoningEffort,
 		Instructions: plugin.Instructions(cfg.BrainSystemPrompt, services.Plugins),
-		Tools:        toolRegistry.Definitions, Executor: execution.NewDynamic(toolRegistry.AIHandlers),
+		Recipients: func() []string {
+			if services.Participants == nil {
+				return nil
+			}
+			return services.Participants.Names()
+		},
+		Tools: toolRegistry.Definitions, Executor: execution.NewDynamic(toolRegistry.AIHandlers),
 		History: historyStore, Memory: memoryStore, Generation: generationStore,
 	})
 	if err != nil {

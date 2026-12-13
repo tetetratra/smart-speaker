@@ -12,6 +12,8 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +37,8 @@ type Config struct {
 	Instructions string
 	// Tools は function calling 用のツール定義を返す。呼び出しのたびに取り直すので、あとから増えたツールも渡る。
 	// 組み込みの web_search はここに含めず、頭脳AIが足す。nil ならツールは web_search だけ。
+	// Recipientsは名乗ってきた会話相手の名前。依頼ごとに取り直す。
+	Recipients func() []string
 	Tools      func() []any
 	Executor   *execution.Executor
 	History    *conversationhistory.Store
@@ -131,7 +135,16 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 	// 1回の依頼の中では、2回目以降の呼び出しを前の応答の続き（previous_response_id）にして、ツールの結果だけを送る。
 	// 前の出力を入力に戻す形では、組み込みの Web 検索が読んだ内容が引き継がれず、
 	// 実機で、検索結果をもとに書いた内容を次の呼び出しで「根拠がない」と取り消していたため。
-	input := []json.RawMessage{s.prompt()}
+	recipients := []string{}
+	if s.cfg.Recipients != nil {
+		recipients = s.cfg.Recipients()
+	}
+	input := []json.RawMessage{s.prompt(req)}
+	// 後から届く通知にも依頼元を渡し、受付後の続報を同じ相手へ返せるようにする。
+	if sender := inputSender(req); sender != "" {
+		raw, _ := json.Marshal(map[string]string{"reply_to": sender})
+		ctx = execution.WithDeliveryContext(ctx, raw)
+	}
 	previous := ""
 	for step := 0; step < maxSteps; step++ {
 		if s.stale(req) {
@@ -139,28 +152,46 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			// 打ち切ったことを返し、会話の流れがターンを終えられるようにする（ためていた応答依頼もそこで流れる）。
 			// 世代は realtime-response がターンの外で話すときにも進むので、ターンがそのまま残っていることがある。
 			// 古い世代の記録なので、会話の流れはこれを伝えない。
-			s.say(ctx, req, abortedText)
+			s.say(ctx, req, abortedText, inputSender(req))
 			return
 		}
-		out, err := s.call(ctx, input, previous)
+		out, err := s.call(ctx, input, previous, recipients)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
-			s.say(ctx, req, failedText)
+			s.say(ctx, req, failedText, inputSender(req))
 			return
 		}
 		previous, input = out.id, nil
 		if len(out.calls) == 0 {
 			log.Printf("brain: 依頼 %s 完了 回数=%d 所要=%s", req.RequestID, step+1, time.Since(started).Round(time.Millisecond))
-			text := strings.TrimSpace(out.text)
+			var reply struct {
+				Recipient *string `json:"recipient"`
+				Text      string  `json:"text"`
+			}
+			if err := json.Unmarshal([]byte(out.text), &reply); err != nil && strings.TrimSpace(out.text) != "" {
+				log.Printf("brain: 返答の読み取りに失敗しました: %v", err)
+				s.say(ctx, req, failedText, inputSender(req))
+				return
+			}
+			recipient := ""
+			if reply.Recipient != nil {
+				recipient = *reply.Recipient
+				if !slices.Contains(recipients, recipient) {
+					s.say(ctx, req, failedText, inputSender(req))
+					return
+				}
+			}
+			text := strings.TrimSpace(reply.Text)
 			if text == "" {
 				// プロンプトでは必ず書くよう頼んでいるが、書かなかった理由を後から追えるよう、最後の出力の中身を残す（推論の暗号文は除く）。
 				log.Printf("brain: 依頼 %s 最後の出力 %s", req.RequestID, outputSummary(out.items))
 				text = nothingToSayText
+				recipient = inputSender(req)
 			}
-			s.say(ctx, req, text)
+			s.say(ctx, req, text, recipient)
 			return
 		}
 		for _, c := range out.calls {
@@ -176,7 +207,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		}
 	}
 	log.Printf("brain: 依頼 %s はツール呼び出しが上限の %d 回に達しました", req.RequestID, maxSteps)
-	s.say(ctx, req, failedText)
+	s.say(ctx, req, failedText, inputSender(req))
 }
 
 // failedText は、頭脳AIが答えを用意できなかったときの話す内容。
@@ -192,7 +223,7 @@ const abortedText = "[ユーザーが話し足したため、頭脳AIは考え�
 
 // say は話す内容を記録として返す。
 // 頭脳AIが用意した内容を画面でも確認できるよう、realtime-response に渡す本文を記録係から画面へ送る。
-func (s *stage) say(ctx context.Context, req types.BrainRequest, text string) {
+func (s *stage) say(ctx context.Context, req types.BrainRequest, text, recipient string) {
 	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
 	if req.Wake {
 		metadata[types.WakeMetadataKey] = true
@@ -200,7 +231,7 @@ func (s *stage) say(ctx context.Context, req types.BrainRequest, text string) {
 	text = speakable(text)
 	log.Printf("brain: 依頼 %s 応答 %q", req.RequestID, text)
 	s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano()), Role: types.RoleBackground, Text: text,
-		GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, false)
+		Sender: types.BrainSource, Recipient: recipient, GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, false)
 }
 
 // prompt は会話の履歴と長期メモリを1件の入力にする。先頭がそろうよう、変わりにくい長期メモリを先に、増えていく会話を後に置く。
@@ -208,7 +239,7 @@ func (s *stage) say(ctx context.Context, req types.BrainRequest, text string) {
 // 既定の境目（指示とツールの後ろ）だけでは、毎回4万トークン以上ある履歴がキャッシュに当たらず、依頼ごとに読み直していた。
 // さらに長期メモリの末尾にも、12時間もつ境目を置く。30分空いたあとや、古い履歴のメモリ化・再起動で履歴の境目に当たらないときも、
 // 指示・ツール・長期メモリ（入力の大半）は読み出しで済み、書き込むのは会話の分だけになる。
-func (s *stage) prompt() json.RawMessage {
+func (s *stage) prompt(req types.BrainRequest) json.RawMessage {
 	var memories []string
 	if s.cfg.Memory != nil {
 		for _, record := range s.cfg.Memory.Snapshot() {
@@ -227,7 +258,14 @@ func (s *stage) prompt() json.RawMessage {
 		}
 		content = append(content, map[string]any{"type": "input_text", "text": part.text, "prompt_cache_breakpoint": breakpoint})
 	}
-	tail := "\n" + requestInstructions + "\n\n" + strings.TrimSpace(conversation.WithCurrentTime("", time.Now()))
+	target := ""
+	if req.Input != nil {
+		target = "\n\n## 今回応答する入力\n" + conversation.RestoreContext([]types.ConversationRecord{*req.Input}, nil)
+		if sender := inputSender(req); sender != "" {
+			target += "\nこの依頼元は " + strconv.Quote(sender) + " です。通常の返答先にはこの名前を指定してください。"
+		}
+	}
+	tail := "\n" + requestInstructions + target + "\n\n" + strings.TrimSpace(conversation.WithCurrentTime("", time.Now()))
 	content = append(content, map[string]any{"type": "input_text", "text": tail})
 	raw, _ := json.Marshal(map[string]any{"role": "user", "content": content})
 	return raw
@@ -270,7 +308,7 @@ func splitMemory(parts []string, memory string) []cachePart {
 }
 
 const requestInstructions = `## 依頼
-上の会話の最後の記録（ユーザーの発話、または後から届いた結果や知らせ）に対応してください。
+「今回応答する入力」があればその記録に対応し、なければ会話の最後の記録に対応してください。
 何を書くかは「何を話すかの決め方」に従って決め、何も書かずに終えないでください。
 最後の発話が相槌（「うん」など）で、その前のユーザーの依頼にまだ答えを伝えていない（あなたの答えの途中で遮られた場合を含む）ときは、その依頼に答えてください。
 過去の会話の記録にある操作は、新しい依頼として再実行しないでください。`
@@ -311,7 +349,7 @@ type output struct {
 	text  string
 }
 
-func (s *stage) call(ctx context.Context, input []json.RawMessage, previous string) (output, error) {
+func (s *stage) call(ctx context.Context, input []json.RawMessage, previous string, recipients []string) (output, error) {
 	payload := map[string]any{
 		"model":        s.cfg.Model,
 		"instructions": s.cfg.Instructions,
@@ -319,6 +357,7 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 		"tools":        append(s.tools(), map[string]any{"type": "web_search"}),
 		// 依頼をまたぐ会話の状態は持たせず、依頼ごとに履歴をすべて渡す。依頼の中の続きは previous_response_id でつなぐので、応答は保存する。
 		"store":                true,
+		"text":                 map[string]any{"format": replyFormat(recipients)},
 		"prompt_cache_options": map[string]any{"mode": "explicit", "ttl": "30m"},
 	}
 	if previous != "" {
@@ -418,4 +457,33 @@ func outputSummary(items []json.RawMessage) string {
 		parts = append(parts, string(b))
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+// replyFormatは返答先だけを構造化し、本文の要点・参考の書き方は従来どおりに保つ。
+func replyFormat(recipients []string) map[string]any {
+	choices := []any{nil}
+	for _, name := range recipients {
+		choices = append(choices, name)
+	}
+	return map[string]any{"type": "json_schema", "name": "conversation_reply", "strict": true,
+		"schema": map[string]any{"type": "object", "properties": map[string]any{
+			"recipient": map[string]any{"type": []string{"string", "null"}, "enum": choices, "description": "返答する相手の名前。ユーザーへ声で伝える場合はnull。"},
+			"text":      map[string]any{"type": "string", "description": "伝える要点の本文と、必要なら## 参考。冒頭の見出しは付けない。"},
+		}, "required": []string{"recipient", "text"}, "additionalProperties": false}}
+}
+
+// inputSenderは直接の送信者か、後から届く通知に引き継がれた依頼元を返す。
+func inputSender(req types.BrainRequest) string {
+	if req.Input == nil {
+		return ""
+	}
+	if req.Input.Sender != "" {
+		return req.Input.Sender
+	}
+	contextText, _ := req.Input.Metadata["context"].(string)
+	var context struct {
+		ReplyTo string `json:"reply_to"`
+	}
+	_ = json.Unmarshal([]byte(contextText), &context)
+	return context.ReplyTo
 }

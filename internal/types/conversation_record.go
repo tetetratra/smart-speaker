@@ -23,9 +23,12 @@ const (
 
 // ConversationRecord は LLM に渡す会話履歴の1件です。
 type ConversationRecord struct {
-	ID           string
-	Role         string
-	Text         string
+	ID   string
+	Role string
+	Text string
+	// SenderとRecipientは外部の会話相手の識別名。Recipientが空ならユーザー宛て。
+	Sender       string `json:",omitempty"`
+	Recipient    string `json:",omitempty"`
 	GenerationID GenerationID
 	// Source は記録の中身を作った機能。ツールの記録ならツール名、それ以外は schedule・claude_code・realtime など。
 	// ツール名に合わせて、スネークケースの1語にする。

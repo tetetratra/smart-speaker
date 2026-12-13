@@ -44,7 +44,7 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 				}
 				requests <- payload
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"予定を確認しました。"}]}]}`))
+				_, _ = w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\": null, \"text\": \"予定を確認しました。\"}"}]}]}`))
 			}))
 			defer api.Close()
 			history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))
