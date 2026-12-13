@@ -88,11 +88,6 @@
   background: var(--ui-danger-bg);
   color: var(--ui-danger-text);
 }
-.memory-new-submit {
-  justify-self: start;
-  padding: 9px 13px;
-  font-size: 14px;
-}
 /* 縦画面では幅が狭いので、編集・削除ボタンを縦に並べて本文の幅を確保する。 */
 @media (orientation: portrait) {
   .memory-item-dates {
@@ -103,3 +98,8 @@
     flex-direction: column;
   }
 }
+
+.memory-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.memory-header h1 { margin: 0 auto 0 0; }
+.memory-textarea { box-sizing: border-box; }
+.memory-item-content { overflow-wrap: anywhere; }

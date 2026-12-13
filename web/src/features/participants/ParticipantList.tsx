@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react'
-import { PageLayout } from '../../shared/ui/PageLayout'
 import { listParticipants } from './api'
 
 // 会話相手はHTTPで名乗ったときに登録される。一覧は画面を開くたびに取得する。
-export function ParticipantScreen({ onBack }: { onBack: () => void }) {
+export function ParticipantList() {
   const [names, setNames] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -18,14 +17,13 @@ export function ParticipantScreen({ onBack }: { onBack: () => void }) {
     return () => controller.abort()
   }, [])
   return (
-    <PageLayout onBack={onBack}>
+    <>
       {error && <div className="error-banner">{error}</div>}
-      <section className="panel">
-        <h1>会話相手一覧</h1>
+      <div>
         {loading ? <p>読み込み中…</p> : names.length ? (
           <ul>{names.map(name => <li key={name}>{name}</li>)}</ul>
         ) : <p>登録された会話相手はいません。</p>}
-      </section>
-    </PageLayout>
+      </div>
+    </>
   )
 }

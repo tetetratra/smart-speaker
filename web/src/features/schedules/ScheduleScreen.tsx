@@ -34,6 +34,8 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
       await operation()
       setError('')
       setEditor(undefined)
+      setTester(undefined)
+      setTestResult('')
       setRevision(value => value + 1)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'スケジュールを更新できませんでした')
@@ -72,15 +74,15 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
   }
   const patchSpec = (changes: Partial<ScheduleSpec>) => setEditor(previous => previous ? { ...previous, spec: { ...previous.spec, ...changes } } : previous)
   return (
-    <PageLayout onBack={onBack}>
+    <PageLayout key={editor ? (tester ? 'test' : 'detail') : 'list'} onBack={onBack}>
       <section aria-label="スケジュール" className="schedules-view">
         <div className="schedules-header">
-          <h1>スケジュール</h1>
-          <button className="schedule-btn plain" onClick={() => setRevision(value => value + 1)}>更新</button>
-          <button className="schedule-btn primary" onClick={() => setEditor({ spec: { name: '', script: '', trigger: { cron: '0 8 * * 1-5', timezone: 'Asia/Tokyo' } } })}>追加</button>
+          <h1>{editor ? (editor.id ? 'スケジュールを編集' : 'スケジュールを追加') : 'スケジュール'}</h1>
+          {!editor && <button className="schedule-btn plain" onClick={() => setRevision(value => value + 1)}>更新</button>}
+          {!editor && <button className="schedule-btn primary" onClick={() => setEditor({ spec: { name: '', script: '', trigger: { cron: '0 8 * * 1-5', timezone: 'Asia/Tokyo' } } })}>追加</button>}
         </div>
-        <p className="schedules-hint">AIに「10分後に起こして」「平日8時に処理して。音声通知は不要」などと依頼して登録できます。日時指定のスケジュールは実行後に削除されます。</p>
-        <p className="schedules-hint">テストは保存済みのスクリプトを今すぐ実行します。家電操作や音声通知も実行されます。次回の実行日時は変わりません。一覧は繰り返しの時刻順・日時指定順・記録の種類順です。</p>
+        {!editor && <p className="schedules-hint">AIに「10分後に起こして」「平日8時に処理して。音声通知は不要」などと依頼して登録できます。日時指定のスケジュールは実行後に削除されます。</p>}
+        {editor?.id && <p className="schedules-hint">テストは保存済みのスクリプトを今すぐ実行します。家電操作や音声通知も実行されます。次回の実行日時は変わりません。</p>}
         {error && <p role="alert" className="schedule-error">{error}</p>}
         {testResult && <p role="status" className="schedules-hint">{testResult}</p>}
         {tester && <form className="schedule-card schedule-editor" onSubmit={event => {
@@ -113,12 +115,16 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
             <label>タイムゾーン<input required value={editor.spec.trigger.timezone ?? 'Asia/Tokyo'} onChange={event => patchSpec({ trigger: { ...editor.spec.trigger, timezone: event.currentTarget.value } })} /></label>
           </> : <label>日時（例: 2026-11-10T08:00:00+09:00）<input required value={editor.spec.trigger.at ?? ''} onChange={event => patchSpec({ trigger: { at: event.currentTarget.value } })} /></label>}
           <div className="schedule-actions end">
-            <button type="button" className="schedule-btn plain" disabled={pending} onClick={() => setEditor(undefined)}>キャンセル</button>
+            {editor.id && <>
+              <button type="button" className="schedule-btn plain" disabled={pending} onClick={() => startTest(schedules.find(schedule => schedule.id === editor.id)!)}>テスト</button>
+              <button type="button" className="schedule-btn danger" disabled={pending} onClick={() => remove(schedules.find(schedule => schedule.id === editor.id)!)}>削除</button>
+            </>}
+            <button type="button" className="schedule-btn plain" disabled={pending} onClick={() => { setEditor(undefined); setTester(undefined); setTestResult(''); setError('') }}>一覧に戻る</button>
             <button className="schedule-btn primary" disabled={pending}>保存</button>
           </div>
         </form>}
-        {schedules.length === 0 && !error && <p className="schedules-hint">登録済みのスケジュールはありません</p>}
-        <ul className="schedules-list">
+        {!editor && schedules.length === 0 && !error && <p className="schedules-hint">登録済みのスケジュールはありません</p>}
+        {!editor && <ul className="schedules-list">
           {[...schedules].sort(compareSchedules).map(schedule => <li className="schedule-card" key={schedule.id}>
             <div className="schedule-row">
               <div className="schedule-main">
@@ -132,15 +138,13 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
                 </span>
               </div>
               <div className="schedule-actions">
-                <button className="schedule-btn plain" disabled={pending} onClick={() => startTest(schedule)}>テスト</button>
                 <button className="schedule-btn edit" disabled={pending} onClick={() => setEditor({ id: schedule.id, spec: { name: schedule.name, script: schedule.script, trigger: { ...schedule.trigger } } })}>編集</button>
-                <button className="schedule-btn danger" disabled={pending} onClick={() => remove(schedule)}>削除</button>
               </div>
             </div>
             <p className="schedule-script" title={schedule.script}>{schedule.script}</p>
             {schedule.last_error && <p role="alert" className="schedule-error">{schedule.last_error}</p>}
           </li>)}
-        </ul>
+        </ul>}
       </section>
     </PageLayout>
   )

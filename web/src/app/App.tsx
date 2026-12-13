@@ -2,7 +2,7 @@ import React, { useCallback } from 'react'
 import { useVoiceSession } from '../features/conversation/useVoiceSession'
 import { useWakeMode } from '../features/wakemode/useWakeMode'
 import { useTheme } from '../features/theme/useTheme'
-import { ParticipantScreen } from '../features/participants/ParticipantScreen'
+import { PageNavigationContext } from '../shared/ui/PageLayout'
 import { MemoryScreen } from '../features/memory/MemoryScreen'
 import { ActionScreen } from '../features/actions/ActionScreen'
 import { ScheduleScreen } from '../features/schedules/ScheduleScreen'
@@ -26,13 +26,12 @@ export function App() {
   const wakeMode = useWakeMode(voice.state.connection === 'online')
   const goLive = useCallback(() => navigate('live'), [navigate])
   return (
-    <>
+    <PageNavigationContext.Provider value={navigate}>
       {/* メイン画面は、ホワイトボードのスクロール位置を保つために常にマウントしておき、ほかの画面を開いている間は隠す。 */}
       <div hidden={screen !== 'live'}>
         <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} />
       </div>
       {screen === 'memory' && <MemoryScreen onBack={goLive} />}
-      {screen === 'participants' && <ParticipantScreen onBack={goLive} />}
       {screen === 'actions' && <ActionScreen onBack={goLive} />}
       {screen === 'schedules' && <ScheduleScreen onBack={goLive} />}
       {screen === 'scenes' && <SceneScreen onBack={goLive} />}
@@ -52,10 +51,9 @@ export function App() {
           onRenameDisplay={voice.setDisplayName}
           playbackVolumeLevel={playbackVolumeLevel}
           onPlaybackVolumeChange={setPlaybackVolumeLevel}
-          navigate={navigate}
           onBack={goLive}
         />
       )}
-    </>
+    </PageNavigationContext.Provider>
   )
 }

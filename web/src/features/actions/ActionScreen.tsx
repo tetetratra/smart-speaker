@@ -27,14 +27,14 @@ export function ActionScreen({ onBack }: { onBack: () => void }) {
     finally { setPending(false) }
   }
   const patch = (changes: Partial<Editor>) => setEditor(value => value ? { ...value, ...changes } : value)
-  return <PageLayout onBack={onBack}>
+  return <PageLayout key={editor ? 'detail' : 'list'} onBack={onBack}>
     <section className="actions-view" aria-label="アクション">
       <div className="actions-header">
-        <h1>アクション</h1>
-        <button disabled={pending} onClick={() => setRevision(value => value + 1)}>更新</button>
-        <button disabled={pending} onClick={() => setEditor(newEditor())}>追加</button>
+        <h1>{editor ? (editor.id ? 'アクションを編集' : 'アクションを追加') : 'アクション'}</h1>
+        {!editor && <button disabled={pending} onClick={() => setRevision(value => value + 1)}>更新</button>}
+        {!editor && <button disabled={pending} onClick={() => setEditor(newEditor())}>追加</button>}
       </div>
-      <p>スケジュールやほかのアクションから、名前を指定して呼び出せます。自作アクションは編集と削除ができます。</p>
+      {!editor && <p>スケジュールやほかのアクションから、名前を指定して呼び出せます。自作アクションは編集と削除ができます。</p>}
       {error && <p role="alert" className="actions-error">{error}</p>}
       {editor && <form className="action-card action-editor" onSubmit={event => {
         event.preventDefault()
@@ -44,7 +44,6 @@ export function ActionScreen({ onBack }: { onBack: () => void }) {
           void mutate(() => saveAction({ name: editor.name, description: editor.description, parameters: parameters as Record<string, unknown>, script: editor.script, ai_callable: editor.ai_callable }, editor.id))
         } catch (err) { setError(err instanceof Error ? err.message : '引数定義のJSONを確認してください') }
       }}>
-        <h2>{editor.id ? 'アクションを編集' : 'アクションを追加'}</h2>
         <label>関数名<input required maxLength={64} value={editor.name} onChange={event => patch({ name: event.currentTarget.value })} /></label>
         <label>説明<textarea required rows={3} value={editor.description} onChange={event => patch({ description: event.currentTarget.value })} /></label>
         <label>引数定義（JSON Schema）<textarea required className="action-code" rows={8} value={editor.parameters} onChange={event => patch({ parameters: event.currentTarget.value })} /></label>
@@ -53,15 +52,19 @@ export function ActionScreen({ onBack }: { onBack: () => void }) {
         <label className="action-checkbox"><input type="checkbox" checked={editor.ai_callable} onChange={event => patch({ ai_callable: event.currentTarget.checked })} />頭脳AIから直接呼べるようにする</label>
         <p>オフでも、スケジュールやほかのアクションからは呼び出せます。名前を変更した場合は、呼び出し元のスクリプトも更新してください。</p>
         <div className="action-buttons">
-          <button type="button" disabled={pending} onClick={() => setEditor(undefined)}>キャンセル</button>
+          {editor.id && <button type="button" disabled={pending} onClick={() => {
+            if (window.confirm(`「${editor.name}」を削除しますか？ 呼び出し元のスクリプトは自動では変更されません。`)) void mutate(() => deleteAction(editor.id!))
+          }}>削除</button>}
+          <button type="button" disabled={pending} onClick={() => setEditor(undefined)}>一覧に戻る</button>
           <button disabled={pending}>{pending ? '保存中…' : '保存'}</button>
         </div>
       </form>}
-      <ul className="actions-list">
-        {actions.map(action => <li className="action-card" key={action.id}>
-          <div className="action-title"><h2>{action.name}</h2><span>{action.kind === 'custom' ? '自作' : '内蔵ツール'}</span></div>
-          <p className="action-preview">{action.description.split('\n')[0]}</p>
-          <p>{action.ai_callable ? '頭脳AIから直接呼び出し可能' : action.kind === 'builtin' ? '名前の重複により実行できません' : 'スクリプトからのみ呼び出し可能'}</p>
+      {!editor && <ul className="actions-list">
+        {[...actions].sort((a, b) => Number(a.kind === 'custom') - Number(b.kind === 'custom') || a.name.localeCompare(b.name, 'ja')).map(action => <li className="action-card" key={action.id}>
+          <div className="action-title"><h2>{action.name}</h2>
+            <span className={`action-badge ${action.kind}`}>{action.kind === 'custom' ? '自作ツール' : '内蔵ツール'}</span>
+            <span className={`action-badge ${action.ai_callable ? 'callable' : 'restricted'}`}>{action.ai_callable ? '頭脳AIから直接呼び出し可能' : action.kind === 'builtin' ? '名前の重複により実行できません' : 'スクリプトからのみ呼び出し可能'}</span>
+          </div>
           <details><summary>説明と引数定義{action.kind === 'custom' ? '、処理' : ''}</summary>
             <p className="action-description">{action.description}</p>
             <pre>{JSON.stringify(action.parameters, null, 2)}</pre>
@@ -69,12 +72,9 @@ export function ActionScreen({ onBack }: { onBack: () => void }) {
           </details>
           {action.kind === 'custom' && <div className="action-buttons">
             <button disabled={pending} onClick={() => setEditor({ ...action, parameters: JSON.stringify(action.parameters, null, 2) })}>編集</button>
-            <button disabled={pending} onClick={() => {
-              if (window.confirm(`「${action.name}」を削除しますか？ 呼び出し元のスクリプトは自動では変更されません。`)) void mutate(() => deleteAction(action.id))
-            }}>削除</button>
           </div>}
         </li>)}
-      </ul>
+      </ul>}
     </section>
   </PageLayout>
 }

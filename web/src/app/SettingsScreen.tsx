@@ -11,7 +11,7 @@ import type { ConnectionStatus, MicStatus, RecognitionStatus } from '../features
 import { PlaybackVolumeSlider } from '../plugins/playbackvolume/PlaybackVolumeSlider'
 import { MCPServerList } from '../plugins/mcp/MCPServerList'
 import type { PlaybackVolumeLevel } from '../plugins/playbackvolume/usePlaybackVolume'
-import type { Screen } from './routes'
+import { ParticipantList } from '../features/participants/ParticipantList'
 import './SettingsScreen.css'
 
 const connectionLabels: Record<ConnectionStatus, string> = { offline: 'オフライン', connecting: '接続中', online: 'オンライン' }
@@ -35,9 +35,8 @@ export function SettingsScreen(props: {
   playbackVolumeLevel: PlaybackVolumeLevel
   onPlaybackVolumeChange: (level: PlaybackVolumeLevel) => void
   onBack: () => void
-  navigate: (screen: Screen) => void
 }) {
-  const { connection, onToggleConnection, mic, recognition, wakeMode, theme, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack, navigate } = props
+  const { connection, onToggleConnection, mic, recognition, wakeMode, theme, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
@@ -46,15 +45,6 @@ export function SettingsScreen(props: {
             <span className={`live-toggle-switch ${connection === 'online' ? 'on' : ''}`}></span>
             接続
           </button>
-        </SettingsSection>
-        <SettingsSection title="画面を開く">
-          <nav className="settings-navigation" aria-label="各画面への移動">
-            <button onClick={() => navigate('scenes')} className="live-admin-btn">リモコン</button>
-            <button onClick={() => navigate('memory')} className="live-admin-btn">メモリ</button>
-            <button onClick={() => navigate('participants')} className="live-admin-btn">会話相手一覧</button>
-            <button onClick={() => navigate('actions')} className="live-admin-btn">アクション</button>
-            <button onClick={() => navigate('schedules')} className="live-admin-btn">スケジュール</button>
-          </nav>
         </SettingsSection>
         <SettingsSection title="状態">
           <div className="live-status-grid">
@@ -90,6 +80,9 @@ export function SettingsScreen(props: {
         </SettingsSection>
         <SettingsSection title="再生音量">
           <PlaybackVolumeSlider level={playbackVolumeLevel} onChange={onPlaybackVolumeChange} />
+        </SettingsSection>
+        <SettingsSection title="会話相手一覧">
+          <ParticipantList />
         </SettingsSection>
         <SettingsSection title="MCPサーバー">
           <MCPServerList />

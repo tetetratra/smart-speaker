@@ -22,7 +22,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 		return map[string]any{"screen": screen, "requested": true,
 			"instructions": "画面切替の結果です。ユーザーには「切り替えたよ」など一言だけで伝えてください。表示の完了確認についての補足は不要です。"}, nil
 	}
-	return nil, fmt.Errorf("screenにはlive・scenes・memory・schedules・actions・settings・participantsのいずれかを指定してください")
+	return nil, fmt.Errorf("screenにはlive・scenes・memory・schedules・actions・settingsのいずれかを指定してください")
 }
 
 func (t *Tool) Definition() map[string]any {
@@ -35,13 +35,12 @@ func (t *Tool) Definition() map[string]any {
 - memory: メモリ・記録・記憶
 - schedules: スケジュール・予約・ジョブ
 - actions: アクション・ツール一覧
-- settings: 設定
-- participants: 会話相手一覧
+- settings: 設定・会話相手一覧
 例: 「アプリに戻って」はlive、「SwitchBotを開いて」はscenes、「記憶の画面を見せて」はmemory、「スケジュール画面を開いて」はschedulesです。`,
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{"screen": map[string]any{
-				"type": "string", "enum": []string{"live", "scenes", "memory", "schedules", "actions", "settings", "participants"},
+				"type": "string", "enum": []string{"live", "scenes", "memory", "schedules", "actions", "settings"},
 			}},
 			"required": []string{"screen"}, "additionalProperties": false,
 		},
