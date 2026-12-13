@@ -39,3 +39,11 @@
   font-weight: 700;
   cursor: pointer;
 }
+
+.page-layout-navigation {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  overflow-x: auto;
+}
+.page-layout-navigation button { white-space: nowrap; }

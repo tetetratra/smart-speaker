@@ -35,5 +35,5 @@ func RegisterHTTP(mux *http.ServeMux, operations screenoperation.Recorder) {
 
 var screenNames = map[string]string{
 	"live": "メイン", "scenes": "リモコン", "memory": "メモリ",
-	"schedules": "スケジュール", "actions": "アクション", "settings": "設定", "participants": "会話相手一覧",
+	"schedules": "スケジュール", "actions": "アクション", "settings": "設定",
 }

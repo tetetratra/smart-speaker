@@ -1,13 +1,22 @@
-import React from 'react'
+import React, { createContext, useContext } from 'react'
+import type { Screen } from '../../app/routes'
 import './PageLayout.css'
 
-// メイン画面以外の画面の外枠。画面の高さに合わせた枠と、下の「app画面」ボタンだけを持ち、中身は各画面が描く。
+export const PageNavigationContext = createContext<(screen: Screen) => void>(() => {})
+
+// メイン画面以外の外枠。本文をスクロールさせ、画面を移動するボタンは下端に表示する。
 // 中身の領域は、収まらなければこの枠の中でスクロールする。
 export function PageLayout({ onBack, children }: { onBack: () => void; children: React.ReactNode }) {
+  const navigate = useContext(PageNavigationContext)
   return (
     <div className="page-layout">
       <div className="page-layout-body">{children}</div>
-      <button className="page-layout-back" onClick={onBack}>app画面</button>
+      <nav className="page-layout-navigation" aria-label="各画面への移動">
+        <button className="page-layout-back" onClick={onBack}>app画面</button>
+        {([['settings', '設定画面'], ['scenes', 'リモコン'], ['memory', 'メモリ'], ['actions', 'アクション'], ['schedules', 'スケジュール']] as const).map(([screen, label]) => (
+          <button key={screen} className="page-layout-back" onClick={() => navigate(screen)}>{label}</button>
+        ))}
+      </nav>
     </div>
   )
 }
