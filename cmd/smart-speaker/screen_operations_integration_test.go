@@ -168,8 +168,7 @@ func TestScreenOperationsAreSavedAndBroadcastWithoutStartingAI(t *testing.T) {
 		}
 		expectRecord(test.title, test.text)
 	}
-	request("POST", "/api/navigation", `{"screen":"settings"}`, 204)
-	expectRecord("画面移動", "設定")
+	request("POST", "/api/navigation", `{"screen":"settings"}`, 404)
 	result := request("POST", "/api/memories", `{"content":"検証用の新しいメモリ"}`, 201)
 	var item struct{ ID string }
 	if err := json.Unmarshal(result["memory"], &item); err != nil {
@@ -194,14 +193,14 @@ func TestScreenOperationsAreSavedAndBroadcastWithoutStartingAI(t *testing.T) {
 	expectRecord("スケジュール削除", item.ID)
 	// 不正な操作、読取、対象外の半覚醒は、成功した手操作として記録されない。
 	before := len(history.Snapshot())
-	request("POST", "/api/navigation", `{"screen":"invalid"}`, 400)
+	request("POST", "/api/navigation", `{"screen":"invalid"}`, 404)
 	request("POST", "/api/memories", `{"content":""}`, 400)
 	request("PUT", "/api/schedules/missing", spec, 404)
 	request("GET", "/api/memories", "", 200)
 	request("POST", "/api/wake-mode/wake", "", 200)
 	// 最後の正常操作が届いたことを待ち、それより前の失敗操作の記録が無いことを確かめる。
-	request("POST", "/api/navigation", `{"screen":"live"}`, 204)
-	expectRecord("画面移動", "メイン")
+	request("POST", "/api/memories", `{"content":"確認の最後の保存"}`, 201)
+	expectRecord("メモリ追加", "確認の最後の保存")
 	if got := len(history.Snapshot()); got != before+1 {
 		t.Fatalf("失敗・読取・半覚醒も記録しました: %d -> %d", before, got)
 	}
