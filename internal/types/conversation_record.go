@@ -41,16 +41,17 @@ type ConversationRecord struct {
 	Title    string `json:",omitempty"`
 	External bool   `json:",omitempty"`
 	CallID   string `json:",omitempty"`
-	// CallPath は外側のアクションからこの関数までの呼び出し経路。
-	CallPath  []string `json:",omitempty"`
-	Arguments string   `json:",omitempty"`
-	Output    string   `json:",omitempty"`
+	// StartedAt は画面で呼び出し順に並べるための実行開始時刻。CreatedAtは結果を受け取った時刻のままにする。
+	StartedAt time.Time `json:",omitzero"`
+	Arguments string    `json:",omitempty"`
+	Output    string    `json:",omitempty"`
 	// Error は失敗の内容。空でなければ、Role によらず失敗として画面に出す。
 	Error string `json:",omitempty"`
 }
 
 // ToolResultRecord は tool 実行結果を履歴へ保存するための payload です。
 type ToolResultRecord struct {
+	StartedAt    time.Time
 	ToolCallID   string
 	Name         string
 	Output       json.RawMessage

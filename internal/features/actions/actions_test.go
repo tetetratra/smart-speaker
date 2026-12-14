@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -159,41 +160,46 @@ func TestScheduleCollectsNestedFailuresEvenWhenHandled(t *testing.T) {
 	}
 }
 
-func TestScheduleRecordsNestedCallPaths(t *testing.T) {
-	runtime, reg, records := setup(t)
-	for _, action := range []actions.Spec{
-		spec("nested_note", `return set_whiteboard({content: args.text});`, false),
-		spec("parent_note", `nested_note(args); return nested_note({text: ""});`, false),
+func TestScheduleRecordsActionsInCallOrder(t *testing.T) {
+	for _, code := range []string{
+		`nested_note(args); return nested_note({text: ""});`,
+		`[args, {text: ""}].map(value => nested_note(value)); return {};`,
 	} {
-		if _, err := runtime.Store.Save("", action); err != nil {
-			t.Fatal(err)
-		}
-	}
-	executor := execution.NewDynamic(reg.Handlers)
-	runner := script.New(executor.Execute, runtime.Deliver).WithNames(reg.Names)
-	// 兄弟の呼び出しや別の実行に経路が混ざらず、失敗した末端にも経路が残る。
-	for attempt := 0; attempt < 2; attempt++ {
-		*records = nil
-		if err := runner.TestWithEvent(context.Background(), "s", "経路の確認", `parent_note({text:"確認"});`, nil); err == nil {
-			t.Fatal("空の書き込みが失敗していません")
-		}
-		var paths [][]string
-		var failedPaths [][]string
-		for _, input := range *records {
-			if input.Record.Role == types.RoleTool {
-				paths = append(paths, input.Record.CallPath)
-				if input.Record.Error != "" {
-					failedPaths = append(failedPaths, input.Record.CallPath)
+		t.Run(code, func(t *testing.T) {
+			runtime, reg, records := setup(t)
+			for _, action := range []actions.Spec{
+				spec("nested_note", `return set_whiteboard({content: args.text});`, false),
+				spec("parent_note", code, false),
+			} {
+				if _, err := runtime.Store.Save("", action); err != nil {
+					t.Fatal(err)
 				}
 			}
-		}
-		want := [][]string{
-			{"parent_note", "nested_note", "set_whiteboard"}, {"parent_note", "nested_note"},
-			{"parent_note", "nested_note", "set_whiteboard"}, {"parent_note", "nested_note"}, {"parent_note"},
-		}
-		if !reflect.DeepEqual(paths, want) || !reflect.DeepEqual(failedPaths, want[2:]) {
-			t.Fatal(paths, failedPaths)
-		}
+			executor := execution.NewDynamic(reg.Handlers)
+			runner := script.New(executor.Execute, runtime.Deliver).WithNames(reg.Names)
+			if err := runner.TestWithEvent(context.Background(), "s", "呼び出し順の確認", `parent_note({text:"確認"});`, nil); err == nil {
+				t.Fatal("空の書き込みが失敗していません")
+			}
+			var calls []types.ConversationRecord
+			for _, input := range *records {
+				if input.Record.Role == types.RoleTool {
+					if input.Record.StartedAt.IsZero() {
+						t.Fatal("呼び出し時刻がありません", input.Record)
+					}
+					calls = append(calls, input.Record)
+				}
+			}
+			// 結果は子から届くが、画面では親・子・内蔵関数を呼び出し順の1列に並べる。
+			sort.SliceStable(calls, func(i, j int) bool { return calls[i].StartedAt.Before(calls[j].StartedAt) })
+			var names []string
+			for _, call := range calls {
+				names = append(names, call.Source)
+			}
+			want := []string{"parent_note", "nested_note", "set_whiteboard", "nested_note", "set_whiteboard"}
+			if !reflect.DeepEqual(names, want) || calls[len(calls)-1].Error == "" {
+				t.Fatal(calls)
+			}
+		})
 	}
 }
 func TestRecursionAndDeadlineStopNestedExecution(t *testing.T) {

@@ -38,30 +38,6 @@ func TestStoreAppendAndSnapshot(t *testing.T) {
 	}
 }
 
-func TestStoreCallPathIsCopiedAndPersisted(t *testing.T) {
-	store, path := newTestStore(t)
-	callPath := []string{"parent", "child"}
-	if err := store.Append(types.ConversationRecord{ID: "call", CallPath: callPath}); err != nil {
-		t.Fatal(err)
-	}
-	callPath[0] = "changed"
-	snapshot := store.Snapshot()
-	if snapshot[0].CallPath[0] != "parent" {
-		t.Fatal(snapshot)
-	}
-	snapshot[0].CallPath[1] = "changed"
-	if store.Snapshot()[0].CallPath[1] != "child" {
-		t.Fatal("Snapshotから履歴が書き換わりました")
-	}
-	reloaded, err := NewStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := reloaded.Snapshot()[0].CallPath; len(got) != 2 || got[0] != "parent" || got[1] != "child" {
-		t.Fatal(got)
-	}
-}
-
 func TestStoreKeepsRecordsAcrossRestartAndRemovesOnlyGivenIDs(t *testing.T) {
 	store, path := newTestStore(t)
 	for _, id := range []string{"1", "2", "3"} {

@@ -3,6 +3,7 @@ package execution
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/tools"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -45,6 +46,7 @@ func (e *Executor) Title(name string, arguments json.RawMessage) string {
 
 // Execute は成功と失敗を同じJSON形式で返す。
 func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.ToolResultRecord {
+	startedAt := time.Now()
 	args := map[string]any{}
 	var argsErr error
 	if len(req.Arguments) > 0 {
@@ -58,10 +60,7 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 	} else if handler, ok := e.handler(req.Name); !ok {
 		result = map[string]any{"error": "unknown function: " + req.Name}
 	} else {
-		// 子の結果は親より先に届くため、親の記録を待たずに経路を表示できるよう実行中に関数名を引き継ぐ。
-		path, _ := ctx.Value(callPathKey{}).([]string)
-		child := context.WithValue(ctx, callPathKey{}, append(append([]string(nil), path...), req.Name))
-		out, err := handler.Run(context.WithValue(child, requestKey{}, req), args)
+		out, err := handler.Run(context.WithValue(ctx, requestKey{}, req), args)
 		if err != nil {
 			result = map[string]any{"error": err.Error()}
 		} else {
@@ -72,7 +71,7 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 	if err != nil {
 		output = []byte(`{"error":"result encoding failed"}`)
 	}
-	record := types.ToolResultRecord{ToolCallID: req.ToolCallID, Name: req.Name, GenerationID: req.GenerationID, Output: output}
+	record := types.ToolResultRecord{ToolCallID: req.ToolCallID, Name: req.Name, GenerationID: req.GenerationID, Output: output, StartedAt: startedAt}
 	if observer, ok := ctx.Value(observerKey{}).(Observer); ok {
 		if err := observer(ctx, req, record); err != nil {
 			record.Output, _ = json.Marshal(map[string]any{"error": err.Error()})
