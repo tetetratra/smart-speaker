@@ -2,6 +2,7 @@
 
 [公式 Playwright MCP](https://github.com/microsoft/playwright-mcp) を、既存の Chrome に拡張機能経由で接続するための起動設定です。
 操作するタブを自動でグループ化しない設定にしています。
+MCP が Chrome を起動するときは、`chrome-kiosk.sh` を通してキオスクモードにします。
 
 ```mermaid
 flowchart LR
@@ -27,12 +28,17 @@ Chrome と同じユーザーのデスクトップセッションで、リポジ�
 cd services/playwright-mcp
 npm install
 node node_modules/@playwright/mcp/cli.js \
-  --extension --no-tab-group --host 127.0.0.1 --port 8931
+  --extension --no-tab-group --executable-path "$PWD/chrome-kiosk.sh" \
+  --host 127.0.0.1 --port 8931
 ```
 
 MCP クライアントの接続先は `http://127.0.0.1:8931/mcp` です。同じホストから接続できます。
 停止するには、このコマンドを実行した端末で `Ctrl+C` を押します。
 常駐させる場合は、利用する環境のプロセス管理方法に合わせて起動してください。
+
+キオスク指定は Chrome の起動時に適用されます。通常表示の Chrome が動いている場合は、一度終了してから MCP で操作してください。
+タブ自体は残りますが、タブバーやアドレスバーは表示されません。タブの追加・切り替え・終了は MCP から行えます。
+キオスク表示のウィンドウを閉じるには `Alt+F4` を押します。
 
 音声は Chrome が選んでいる出力先から出ます。
 出力先を変える場合は、デスクトップのサウンド設定で選んでください。
