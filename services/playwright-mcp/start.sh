@@ -13,5 +13,6 @@ fi
 cd "$(dirname "$0")"
 exec node node_modules/@playwright/mcp/cli.js \
   --extension --no-tab-group \
+  --executable-path "$PWD/chrome-kiosk.sh" \
   --host "$host_ip" --port 8931 \
   --allowed-hosts host.docker.internal:8931
