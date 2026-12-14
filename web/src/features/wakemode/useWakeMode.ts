@@ -16,7 +16,7 @@ export type WakeModeState = {
   wake: () => Promise<void>
 }
 
-// まどろみ設定をサーバーから購読する。メイン画面（キャラクターエリアの暗さ）と設定画面（トグル）で共有する。
+// まどろみ設定をサーバーから購読する。メイン画面（設定ボタンの色）と設定画面（トグル）で共有する。
 export function useWakeMode(connected: boolean): WakeModeState {
   const [mode, setMode] = useState<WakeMode>()
   const [error, setError] = useState('')
