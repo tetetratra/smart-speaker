@@ -2,6 +2,7 @@ import React, { useMemo } from 'react'
 import { Whiteboard } from '../features/whiteboard/Whiteboard'
 import { historyEntries } from '../features/whiteboard/history'
 import { SpeechBubble } from '../features/conversation/SpeechBubble'
+import { TextMessageForm } from '../features/conversation/TextMessageForm'
 import { bubbleOf, type SessionState } from '../features/conversation/sessionReducer'
 import type { WakeModeState } from '../features/wakemode/useWakeMode'
 import type { Screen } from './routes'
@@ -44,6 +45,7 @@ export function LiveScreen(props: {
         <div className="live-right">
           <div className="live-controls-panel">
             <button onClick={() => navigate('settings')} className={`live-control-btn live-settings-${settingsMode}`}>設定</button>
+            <TextMessageForm />
           </div>
           <div className="live-character-area">
             <button

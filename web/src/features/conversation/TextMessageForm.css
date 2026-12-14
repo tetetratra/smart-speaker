@@ -1,0 +1,44 @@
+.text-message-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.text-message-form input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--live-line-strong);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.text-message-status {
+  grid-column: 1 / -1;
+  color: var(--live-muted);
+  font-size: 13px;
+}
+.text-message-status:empty {
+  display: none;
+}
+.text-message-form .error-banner {
+  grid-column: 1 / -1;
+}
+.text-message-form button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  border: 1px solid var(--ui-accent);
+  border-radius: 8px;
+  padding: 8px;
+  background: var(--ui-accent);
+  color: var(--ui-accent-text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.text-message-form button:disabled {
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent-soft-text);
+  cursor: not-allowed;
+}
