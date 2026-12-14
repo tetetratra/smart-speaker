@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -155,6 +156,44 @@ func TestScheduleCollectsNestedFailuresEvenWhenHandled(t *testing.T) {
 	}
 	if err := runner.TestWithEvent(context.Background(), "s", "確認", `handles_error({text:"確認"});`, nil); err == nil || !strings.Contains(err.Error(), "content is required") {
 		t.Fatal(err)
+	}
+}
+
+func TestScheduleRecordsNestedCallPaths(t *testing.T) {
+	runtime, reg, records := setup(t)
+	for _, action := range []actions.Spec{
+		spec("nested_note", `return set_whiteboard({content: args.text});`, false),
+		spec("parent_note", `nested_note(args); return nested_note({text: ""});`, false),
+	} {
+		if _, err := runtime.Store.Save("", action); err != nil {
+			t.Fatal(err)
+		}
+	}
+	executor := execution.NewDynamic(reg.Handlers)
+	runner := script.New(executor.Execute, runtime.Deliver).WithNames(reg.Names)
+	// 兄弟の呼び出しや別の実行に経路が混ざらず、失敗した末端にも経路が残る。
+	for attempt := 0; attempt < 2; attempt++ {
+		*records = nil
+		if err := runner.TestWithEvent(context.Background(), "s", "経路の確認", `parent_note({text:"確認"});`, nil); err == nil {
+			t.Fatal("空の書き込みが失敗していません")
+		}
+		var paths [][]string
+		var failedPaths [][]string
+		for _, input := range *records {
+			if input.Record.Role == types.RoleTool {
+				paths = append(paths, input.Record.CallPath)
+				if input.Record.Error != "" {
+					failedPaths = append(failedPaths, input.Record.CallPath)
+				}
+			}
+		}
+		want := [][]string{
+			{"parent_note", "nested_note", "set_whiteboard"}, {"parent_note", "nested_note"},
+			{"parent_note", "nested_note", "set_whiteboard"}, {"parent_note", "nested_note"}, {"parent_note"},
+		}
+		if !reflect.DeepEqual(paths, want) || !reflect.DeepEqual(failedPaths, want[2:]) {
+			t.Fatal(paths, failedPaths)
+		}
 	}
 }
 func TestRecursionAndDeadlineStopNestedExecution(t *testing.T) {

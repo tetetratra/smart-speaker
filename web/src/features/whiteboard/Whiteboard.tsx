@@ -80,13 +80,14 @@ export function Whiteboard({ tools, speech }: { tools: HistoryEntry[]; speech?: 
           const entry = event.entry
           const title = entry.title?.trim()
           const tone = entryTone(entry)
+          const callPath = entry.kind === 'tool' && entry.call_path && entry.call_path.length > 1 ? entry.call_path.join(' → ') : undefined
           return (
             <details key={event.id} className="live-board-event live-tool-entry" onToggle={event => {
               if (event.currentTarget.open) follow.current = false
             }}>
               <summary className={`live-tool-toast ${tone}`}>
                 <span className="live-tool-toast-tool">
-                  <span className="live-tool-entry-name">{entry.name}{title && ': '}</span>
+                  <span className={`live-tool-entry-name${callPath ? ' live-tool-entry-call-path' : ''}`}>{callPath ?? entry.name}{title && ': '}</span>
                   {title && <span className="live-tool-entry-title" title={entry.title!}>{title}</span>}
                 </span>
                 <span className="live-tool-entry-status">▾</span>

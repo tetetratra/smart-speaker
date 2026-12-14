@@ -13,6 +13,7 @@ export type ConversationRecord = {
   generation_id?: number
   title?: string
   call_id?: string
+  call_path?: string[] | null
   arguments?: string
   output?: string
   error?: string

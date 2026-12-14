@@ -199,6 +199,7 @@ func recordMessage(record types.ConversationRecord) map[string]any {
 		"recipient":     record.Recipient,
 		"title":         record.Title,
 		"call_id":       record.CallID,
+		"call_path":     record.CallPath,
 		"arguments":     record.Arguments,
 		"output":        record.Output,
 		"error":         record.Error,

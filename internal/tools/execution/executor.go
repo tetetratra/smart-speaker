@@ -58,7 +58,10 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 	} else if handler, ok := e.handler(req.Name); !ok {
 		result = map[string]any{"error": "unknown function: " + req.Name}
 	} else {
-		out, err := handler.Run(context.WithValue(ctx, requestKey{}, req), args)
+		// 子の結果は親より先に届くため、親の記録を待たずに経路を表示できるよう実行中に関数名を引き継ぐ。
+		path, _ := ctx.Value(callPathKey{}).([]string)
+		child := context.WithValue(ctx, callPathKey{}, append(append([]string(nil), path...), req.Name))
+		out, err := handler.Run(context.WithValue(child, requestKey{}, req), args)
 		if err != nil {
 			result = map[string]any{"error": err.Error()}
 		} else {

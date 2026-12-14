@@ -38,11 +38,13 @@ type ConversationRecord struct {
 	// 以下は画面の表示用。Text はモデル向けに今の形のまま残し、同じ内容を重ねて持つ。
 	// 古い履歴ファイルには無い項目なので、空なら保存しない。
 	// Title は何についての記録か（予定の件名、検索のクエリ、スケジュールの名前など）。件名がなければ空。
-	Title     string `json:",omitempty"`
-	External  bool   `json:",omitempty"`
-	CallID    string `json:",omitempty"`
-	Arguments string `json:",omitempty"`
-	Output    string `json:",omitempty"`
+	Title    string `json:",omitempty"`
+	External bool   `json:",omitempty"`
+	CallID   string `json:",omitempty"`
+	// CallPath は外側のアクションからこの関数までの呼び出し経路。
+	CallPath  []string `json:",omitempty"`
+	Arguments string   `json:",omitempty"`
+	Output    string   `json:",omitempty"`
 	// Error は失敗の内容。空でなければ、Role によらず失敗として画面に出す。
 	Error string `json:",omitempty"`
 }

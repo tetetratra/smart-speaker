@@ -18,6 +18,14 @@ export function wsURL(path: string): string {
   return url.toString()
 }
 
+export class HTTPError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
 // requestJSON は JSON を送受信する。応答の本文が空（削除の 204 など）なら undefined を返す。
 // 失敗したら「既定の文言 (状態コード): サーバーの応答本文」の Error を投げる。原因の手がかりを残すため、応答本文も付ける。
 // 通信そのものに失敗したときは既定の文言だけの Error を投げる。signal で中断したときは中断のエラーをそのまま投げる。
@@ -42,7 +50,7 @@ export async function requestJSON<T>(
   const text = await response.text()
   if (!response.ok) {
     const detail = text.trim()
-    throw new Error(`${failure} (${response.status})${detail ? `: ${detail}` : ''}`)
+    throw new HTTPError(response.status, `${failure} (${response.status})${detail ? `: ${detail}` : ''}`)
   }
   return (text ? JSON.parse(text) : undefined) as T
 }

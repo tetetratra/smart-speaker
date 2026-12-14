@@ -44,6 +44,17 @@ const record = (id: string, overrides: Partial<ConversationRecord> = {}): Conver
   id, role: 'tool', text: '', source: 'realtime', created_at: '2026-11-11T00:00:00.000Z', ...overrides,
 })
 
+test('親の結果が未到着でも子の呼び出し経路を表示し、古い記録は経路なしで扱う', () => {
+  const entries = historyEntries([
+    record('child', { source: 'set_whiteboard', call_path: ['parent', 'child', 'set_whiteboard'] }),
+    record('old'),
+    record('no-path', { call_path: null }),
+  ])
+  assert.deepEqual(entries.map(entry => entry.kind === 'tool' && entry.call_path), [
+    ['parent', 'child', 'set_whiteboard'], undefined, undefined,
+  ])
+})
+
 test('ツールの記録は呼び出しと結果を1件で持ち、記録の error で成功・失敗を決める', () => {
   const records = [
     record('tool-a', { source: 'set_whiteboard', call_id: 'a', title: 'メモ', arguments: '{"content":"本文"}', output: '{"content":"本文"}' }),
