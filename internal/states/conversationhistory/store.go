@@ -56,6 +56,7 @@ func (s *Store) Snapshot() []types.ConversationRecord {
 }
 
 func cloneRecord(record types.ConversationRecord) types.ConversationRecord {
+	record.CallPath = append([]string(nil), record.CallPath...)
 	if record.Metadata != nil {
 		metadata := make(map[string]any, len(record.Metadata))
 		for key, value := range record.Metadata {

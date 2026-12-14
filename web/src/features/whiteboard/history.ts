@@ -5,6 +5,7 @@ type ToolEntry = {
   id: string
   role: string
   call_id: string
+  call_path?: string[]
   name: string
   title?: string | null
   arguments: string
@@ -32,6 +33,7 @@ export type HistoryEntry = ToolEntry | InboundEntry
 export function historyEntries(records: Iterable<ConversationRecord>): HistoryEntry[] {
   return [...records].map((record): HistoryEntry => record.role === 'tool' ? {
     kind: 'tool', id: record.id, role: record.role, call_id: record.call_id ?? '', name: record.source,
+    call_path: record.call_path ?? undefined,
     title: record.title, arguments: record.arguments ?? '', output: record.output ?? '',
     error: record.error || undefined, started_at: record.created_at,
   } : {

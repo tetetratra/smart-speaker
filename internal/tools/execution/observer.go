@@ -9,6 +9,7 @@ import (
 
 type observerKey struct{}
 type requestKey struct{}
+type callPathKey struct{}
 type Observer func(context.Context, types.ToolRequest, types.ToolResultRecord) error
 
 func WithObserver(ctx context.Context, observer Observer) context.Context {
@@ -26,8 +27,10 @@ func Record(ctx context.Context, req types.ToolRequest, result types.ToolResultR
 	_ = json.Unmarshal(result.Output, &output)
 	delete(output, "instructions")
 	raw, _ := json.Marshal(output)
+	path, _ := ctx.Value(callPathKey{}).([]string)
 	record := types.ConversationRecord{ID: uuid.NewString(), Role: types.RoleTool, Source: req.Name, Title: title,
-		CallID: req.ToolCallID, GenerationID: req.GenerationID, Arguments: string(req.Arguments), Output: string(raw),
+		CallPath: append(append([]string(nil), path...), req.Name),
+		CallID:   req.ToolCallID, GenerationID: req.GenerationID, Arguments: string(req.Arguments), Output: string(raw),
 		Text: req.Name + ": " + string(req.Arguments) + " → " + string(raw), Error: types.OutputError(string(raw))}
 	return deliver(ctx, types.ExternalInput(record, DeliveryContext(ctx)))
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { PageLayout } from '../../shared/ui/PageLayout'
+import { HTTPError } from '../../shared/backend'
 import { createSchedule, deleteSchedule, listSchedules, testSchedule, updateSchedule, type TriggerSource, type Schedule, type ScheduleSpec } from './api'
 import { compareSchedules, describeTrigger, formatDateTime, triggerKind } from './trigger'
 import './ScheduleScreen.css'
@@ -13,7 +14,6 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
   const [pending, setPending] = useState(false)
   const [editor, setEditor] = useState<{ id?: string; spec: ScheduleSpec }>()
   const [tester, setTester] = useState<{ schedule: Schedule; eventJSON: string }>()
-  const [testResult, setTestResult] = useState('')
   useEffect(() => {
     const controller = new AbortController()
     listSchedules(controller.signal)
@@ -35,7 +35,6 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
       setError('')
       setEditor(undefined)
       setTester(undefined)
-      setTestResult('')
       setRevision(value => value + 1)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'スケジュールを更新できませんでした')
@@ -52,20 +51,19 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
   }
   const runTest = async (schedule: Schedule, event?: Record<string, unknown>) => {
     setPending(true)
-    setTestResult('')
     setError('')
     try {
       await testSchedule(schedule.id, event)
-      setTestResult(`「${schedule.name}」のテストが完了しました。呼び出し結果は会話の履歴に記録されます。`)
       setTester(undefined)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'スケジュールのテストに失敗しました')
+      // 実行後の失敗（500）はホワイトボードに記録される。入力や通信の失敗は、この画面で直せるように表示する。
+      if (err instanceof HTTPError && err.status === 500) setTester(undefined)
+      else setError(err instanceof Error ? err.message : 'スケジュールのテストを開始できませんでした')
     } finally {
       setPending(false)
     }
   }
   const startTest = (schedule: Schedule) => {
-    setTestResult('')
     if (schedule.trigger.source) {
       setTester({ schedule, eventJSON: JSON.stringify({ source: schedule.trigger.source, metadata: {} }, null, 2) })
     } else {
@@ -84,7 +82,6 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
         {!editor && <p className="schedules-hint">AIに「10分後に起こして」「平日8時に処理して。音声通知は不要」などと依頼して登録できます。日時指定のスケジュールは実行後に削除されます。</p>}
         {editor?.id && <p className="schedules-hint">テストは保存済みのスクリプトを今すぐ実行します。家電操作や音声通知も実行されます。次回の実行日時は変わりません。</p>}
         {error && <p role="alert" className="schedule-error">{error}</p>}
-        {testResult && <p role="status" className="schedules-hint">{testResult}</p>}
         {tester && <form className="schedule-card schedule-editor" onSubmit={event => {
           event.preventDefault()
           try {
@@ -119,7 +116,7 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
               <button type="button" className="schedule-btn plain" disabled={pending} onClick={() => startTest(schedules.find(schedule => schedule.id === editor.id)!)}>テスト</button>
               <button type="button" className="schedule-btn danger" disabled={pending} onClick={() => remove(schedules.find(schedule => schedule.id === editor.id)!)}>削除</button>
             </>}
-            <button type="button" className="schedule-btn plain" disabled={pending} onClick={() => { setEditor(undefined); setTester(undefined); setTestResult(''); setError('') }}>一覧に戻る</button>
+            <button type="button" className="schedule-btn plain" disabled={pending} onClick={() => { setEditor(undefined); setTester(undefined); setError('') }}>一覧に戻る</button>
             <button className="schedule-btn primary" disabled={pending}>保存</button>
           </div>
         </form>}
@@ -128,10 +125,7 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
           {[...schedules].sort(compareSchedules).map(schedule => <li className="schedule-card" key={schedule.id}>
             <div className="schedule-row">
               <div className="schedule-main">
-                <div className="schedule-title">
-                  <h2 className="schedule-name">{schedule.name}</h2>
-                  {schedule.last_status === 'failed' && <span className="schedule-badge danger">実行失敗</span>}
-                </div>
+                <h2 className="schedule-name">{schedule.name}</h2>
                 <span className="schedule-meta">
                   {describeTrigger(schedule)}
                   {schedule.trigger.cron && schedule.next_run_at ? ` · 次回 ${formatDateTime(schedule.next_run_at)}` : ''}
@@ -142,7 +136,6 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
               </div>
             </div>
             <p className="schedule-script" title={schedule.script}>{schedule.script}</p>
-            {schedule.last_error && <p role="alert" className="schedule-error">{schedule.last_error}</p>}
           </li>)}
         </ul>}
       </section>
