@@ -42,7 +42,7 @@ func TestSceneQueueFIFO(t *testing.T) {
 			}
 			// 最初の応答を遅くし、送信の重なりも検出する。
 			if len(paths) == 1 {
-				time.Sleep(1500 * time.Millisecond)
+				time.Sleep(6 * time.Second)
 			}
 			return sceneResponse(200, `{"statusCode":100,"body":{}}`), nil
 		})
@@ -61,11 +61,11 @@ func TestSceneQueueFIFO(t *testing.T) {
 			t.Fatalf("送信順 = %v", paths)
 		}
 		for i := 1; i < len(starts); i++ {
-			if starts[i].Sub(starts[i-1]) < time.Second {
+			if starts[i].Sub(starts[i-1]) < 5*time.Second {
 				t.Fatalf("送信間隔 = %v", starts[i].Sub(starts[i-1]))
 			}
 		}
-		if starts[1].Sub(starts[0]) != 1500*time.Millisecond {
+		if starts[1].Sub(starts[0]) != 6*time.Second {
 			t.Fatal("前の応答を待たずに送信しました")
 		}
 	})
@@ -89,7 +89,7 @@ func TestSceneQueueCancellationAndFailure(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { _, err := client.ExecuteScene(ctx, "cancelled"); done <- err }()
 		synctest.Wait()
-		// 1秒の間隔待ちでキャンセルし、後続が継続できることを確認する。
+		// 5秒の間隔待ちでキャンセルし、後続が継続できることを確認する。
 		cancel()
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatalf("キャンセル結果 = %v", err)
@@ -146,7 +146,7 @@ func TestSceneQueueAuthRetryAndReads(t *testing.T) {
 			t.Fatalf("送信回数 = %d", len(starts))
 		}
 		for i := 1; i < len(starts); i++ {
-			if starts[i].Sub(starts[i-1]) != time.Second {
+			if starts[i].Sub(starts[i-1]) != 5*time.Second {
 				t.Fatalf("送信間隔 = %v", starts[i].Sub(starts[i-1]))
 			}
 		}
@@ -173,7 +173,7 @@ func TestSceneQueueSharedByHTTPAndTool(t *testing.T) {
 	if _, err := tool.Run(context.Background(), map[string]any{"scene_name": "照明"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(starts) != 2 || starts[1].Sub(starts[0]) < 990*time.Millisecond {
+	if len(starts) != 2 || starts[1].Sub(starts[0]) < 4990*time.Millisecond {
 		t.Fatalf("送信時刻 = %v", starts)
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const minSceneSendInterval = 5 * time.Second
+
 type sceneExecution struct {
 	ctx     context.Context
 	sceneID string
@@ -56,7 +58,7 @@ func (c *Client) runScenes() {
 	}
 }
 
-// sendScene は認証の再試行も含め、送信開始の間隔を最低1秒空ける。
+// sendScene は認証の再試行も含め、送信開始の間隔を最低5秒空ける。
 // runScenes だけが呼ぶため、実行中の操作と次の操作が重ならない。
 func (c *Client) sendScene(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
@@ -76,6 +78,6 @@ func (c *Client) sendScene(req *http.Request) (*http.Response, error) {
 	if err := c.applyAuth(req); err != nil {
 		return nil, err
 	}
-	c.nextSceneSend = time.Now().Add(time.Second)
+	c.nextSceneSend = time.Now().Add(minSceneSendInterval)
 	return c.http.Do(req)
 }
