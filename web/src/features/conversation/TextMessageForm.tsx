@@ -30,7 +30,6 @@ export function TextMessageForm() {
       <input
         type="text"
         aria-label="AIに伝えたいこと"
-        placeholder="AIに伝えたいことを入力"
         value={text}
         disabled={sending}
         onKeyDown={event => {
