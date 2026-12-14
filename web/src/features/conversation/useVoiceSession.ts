@@ -3,6 +3,8 @@ import { createVoiceSession, type VoiceSession } from './voiceSession'
 import { initialSessionState, sessionReducer, type SessionState } from './sessionReducer'
 import { refreshDisplayNameCookie } from '../display/displayName'
 
+declare const __FRONTEND_VERSION__: string
+
 // useVoiceSession は音声接続（createVoiceSession）を持ち、その出来事から画面に出す会話の状態を作る。
 // volume は再生音量の倍率。onRawMessage には受け取ったメッセージを加工前のまま渡す。
 export function useVoiceSession(volume: number, onRawMessage: (message: unknown) => void): {
@@ -23,6 +25,8 @@ export function useVoiceSession(volume: number, onRawMessage: (message: unknown)
   useEffect(() => {
     const session = createVoiceSession({
       initialVolume: volumeRef.current,
+      frontendVersion: __FRONTEND_VERSION__,
+      onVersionMismatch: () => window.location.reload(),
       onEvent: dispatch,
       onRawMessage: (message) => onRawMessageRef.current(message),
       beforeConnect: refreshDisplayNameCookie,

@@ -34,13 +34,16 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 	theme.RegisterWS(mux, services.Theme, operations)
 	schedules.RegisterHTTP(mux, services.Schedules, operations)
 	actions.RegisterHTTP(mux, services.Actions)
-	registerWebUI(mux, cfg.WebDistDir)
+	frontendVersion, err := registerWebUI(mux, cfg.WebDistDir)
+	if err != nil {
+		return nil, nil, err
+	}
 	plugin.RegisterHTTP(services.Plugins, mux)
 	server := &http.Server{
 		Addr:    cfg.WSAddr,
 		Handler: mux,
 	}
-	chat := wschat.NewStage(mux, services.Displays, operations)
+	chat := wschat.NewStage(mux, services.Displays, operations, frontendVersion)
 	return server, chat, nil
 }
 

@@ -21,7 +21,7 @@ function setup() {
     constructor(url: string) { this.url = url; sockets.push(this) }
     send(data: string) { this.sent.push(JSON.parse(data)) }
     close() { this.readyState = 3; this.onclose?.() }
-    open() { this.readyState = 1; this.onopen?.() }
+    open(version: string | null = 'test-version') { this.readyState = 1; this.onopen?.(); if (version !== null) this.receive({ type: 'frontend_version', version }) }
     receive(message: unknown) { this.onmessage?.({ data: JSON.stringify(message) }) }
   }
   class FakePeer {
@@ -58,12 +58,12 @@ function setup() {
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
-test('開いたらマイクを取って offer を送り、届いたメッセージを出来事とログに渡す', async () => {
+test('バージョンが一致したらマイクを取って offer を送り、届いたメッセージを出来事とログに渡す', async () => {
   const env = setup()
   const events: string[] = []
   const raw: unknown[] = []
   try {
-    const session = createVoiceSession({ initialVolume: 1, onEvent: (event: SessionEvent) => events.push(event.type), onRawMessage: (message) => raw.push(message) })
+    const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {}, onEvent: (event: SessionEvent) => events.push(event.type), onRawMessage: (message) => raw.push(message) })
     session.connect()
     assert.equal(env.sockets[0].url, 'ws://localhost:8081/ws/chat')
     env.sockets[0].open()
@@ -73,7 +73,7 @@ test('開いたらマイクを取って offer を送り、届いたメッセー�
     env.sockets[0].receive({ type: 'speech_start' })
     env.sockets[0].receive({ type: 'webrtc.ice', candidate: { candidate: 'x' } })
     assert.deepEqual(events, ['connecting', 'open', 'mic_ready', 'message'])
-    assert.equal(raw.length, 2)
+    assert.equal(raw.length, 3)
     session.disconnect()
   } finally { env.restore() }
 })
@@ -82,7 +82,7 @@ test('閉じたら 1 秒から倍々で 10 回までつなぎ直す', () => {
   const env = setup()
   const events: string[] = []
   try {
-    const session = createVoiceSession({ initialVolume: 1, onEvent: (event) => events.push(event.type), onRawMessage: () => {} })
+    const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {}, onEvent: (event) => events.push(event.type), onRawMessage: () => {} })
     session.connect()
     for (let i = 0; i < 11; i++) {
       env.sockets.at(-1)!.close()
@@ -101,7 +101,7 @@ test('切断した後に取れたマイクは止め、出来事を出さない�
   const env = setup()
   const events: string[] = []
   try {
-    const session = createVoiceSession({ initialVolume: 1, onEvent: (event) => events.push(event.type), onRawMessage: () => {} })
+    const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {}, onEvent: (event) => events.push(event.type), onRawMessage: () => {} })
     session.connect()
     env.sockets[0].open()
     session.disconnect()
@@ -119,7 +119,7 @@ test('接続し直した後に、前の接続のマイクが取れても無視�
   const env = setup()
   const events: string[] = []
   try {
-    const session = createVoiceSession({ initialVolume: 1, onEvent: (event) => events.push(event.type), onRawMessage: () => {} })
+    const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {}, onEvent: (event) => events.push(event.type), onRawMessage: () => {} })
     session.connect()
     env.sockets[0].open()
     session.connect()
@@ -138,7 +138,7 @@ test('接続を試みるたびに beforeConnect を呼び、端末の選択と�
   const env = setup()
   let refreshed = 0
   try {
-    const session = createVoiceSession({ initialVolume: 1, onEvent: () => {}, onRawMessage: () => {}, beforeConnect: () => refreshed++ })
+    const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {}, onEvent: () => {}, onRawMessage: () => {}, beforeConnect: () => refreshed++ })
     session.connect()
     // 開く前の操作は送らずに捨てる。
     session.selectDisplay('SE')
@@ -157,7 +157,7 @@ test('接続を試みるたびに beforeConnect を呼び、端末の選択と�
 test('自分が端末一覧に載ったとき一度だけ選び、後から他端末へ切り替えられても奪い返さない', () => {
   const env = setup()
   try {
-    const session = createVoiceSession({ initialVolume: 1, onEvent: () => {}, onRawMessage: () => {} })
+    const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {}, onEvent: () => {}, onRawMessage: () => {} })
     session.connect()
     const socket = env.sockets[0]
     socket.open()
@@ -179,12 +179,49 @@ test('自分が端末一覧に載ったとき一度だけ選び、後から他�
 test('接続時に自分が選択済みなら余分な選択要求を送らない', () => {
   const env = setup()
   try {
-    const session = createVoiceSession({ initialVolume: 1, onEvent: () => {}, onRawMessage: () => {} })
+    const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {}, onEvent: () => {}, onRawMessage: () => {} })
     session.connect()
     env.sockets[0].open()
     env.sockets[0].receive({ type: 'displays', displays: [{ name: 'この端末', self: true, active: true }] })
     env.sockets[0].receive({ type: 'displays', displays: [{ name: 'この端末', self: true, active: false }] })
     assert.deepEqual(env.sockets[0].sent, [])
+    session.disconnect()
+  } finally { env.restore() }
+})
+
+test('接続ごとにバージョンを確認し、不一致ならマイクを取らず一度だけ更新を依頼する', () => {
+  const env = setup()
+  let reloads = 0
+  const events: string[] = []
+  try {
+    const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => reloads++, onEvent: event => events.push(event.type), onRawMessage: () => {} })
+    session.connect()
+    env.sockets[0].open(null)
+    assert.equal(env.microphones.length, 0)
+    assert.deepEqual(events, ['connecting'])
+    env.sockets[0].receive({ type: 'frontend_version', version: 'test-version' })
+    env.sockets[0].receive({ type: 'frontend_version', version: 'test-version' })
+    assert.equal(env.microphones.length, 1)
+    assert.equal(reloads, 0)
+    env.sockets[0].close()
+    env.timers[0].fn()
+    env.sockets[1].open('next-version')
+    env.sockets[1].receive({ type: 'frontend_version', version: 'next-version' })
+    assert.equal(reloads, 1)
+    assert.equal(env.microphones.length, 1)
+    assert.equal(env.timers.length, 1)
+    assert.deepEqual(events, ['connecting', 'open', 'closed', 'connecting'])
+    session.disconnect()
+  } finally { env.restore() }
+})
+
+test('開発用の画面はビルド済みサーバーにも接続できる', () => {
+  const env = setup()
+  try {
+    const session = createVoiceSession({ initialVolume: 1, frontendVersion: '', onVersionMismatch: () => assert.fail('開発画面は更新しません'), onEvent: () => {}, onRawMessage: () => {} })
+    session.connect()
+    env.sockets[0].open('production-version')
+    assert.equal(env.microphones.length, 1)
     session.disconnect()
   } finally { env.restore() }
 })

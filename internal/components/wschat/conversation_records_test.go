@@ -27,7 +27,7 @@ func TestConversationRecordsOnlySendDiff(t *testing.T) {
 	defer cancel()
 	long := strings.Repeat("長い日本語", 3000)
 	mux := http.NewServeMux()
-	stage := NewStage(mux, nil, nil)
+	stage := NewStage(mux, nil, nil, "test-version")
 	stage.Run(ctx)
 	defer stage.CloseFn()
 	server := httptest.NewServer(mux)
@@ -39,6 +39,18 @@ func TestConversationRecordsOnlySendDiff(t *testing.T) {
 			t.Fatal(err)
 		}
 		conn.SetReadLimit(1024 * 1024)
+		_, first, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var version struct {
+			Type    string `json:"type"`
+			Version string `json:"version"`
+		}
+		if err := json.Unmarshal(first, &version); err != nil || version.Type != "frontend_version" || version.Version != "test-version" {
+			t.Fatalf("接続直後のビルドIDが不正です: %s (%v)", first, err)
+		}
+
 		t.Cleanup(func() { conn.CloseNow() })
 		// 接続登録が済んだことを、シグナリングの受信で確認する。
 		if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"webrtc.offer","sdp":"test"}`)); err != nil {

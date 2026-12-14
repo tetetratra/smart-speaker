@@ -52,7 +52,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	chat := wschat.NewStage(mux, nil, nil)
+	chat := wschat.NewStage(mux, nil, nil, "")
 	// 初期化済みのサービスへ接続する。chatはRun中に接続ハンドラが使うcontextを用意する。
 	chatReady := make(chan struct{})
 	chatRun := chat.Run

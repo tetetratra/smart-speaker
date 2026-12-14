@@ -55,6 +55,8 @@ npm run build
 go test -race ./...
 ```
 
+`npm run build` は画面のJavaScriptと `web/dist/build-info.json` に同じビルドIDを書き込みます。ビルド済みの画面を配信する場合は、両方を同じビルドの成果物として配置してください。Viteの開発サーバーで開いた画面は、自動リロードの対象外です。
+
 ## 外部 API を使わないローカル確認
 
 偽の Realtime API・Decisions API・Responses API と音声合成のアダプタにつないで、アプリを起動します。本物の API キーや家電の操作は使いません。

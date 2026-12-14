@@ -14,6 +14,7 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"nhooyr.io/websocket"
+	"nhooyr.io/websocket/wsjson"
 
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/graph"
@@ -24,14 +25,15 @@ import (
 // pushes graph events to the connected client, and receives WebRTC signaling
 // messages from the client.
 // displays には接続した端末を登録し、端末の一覧と選択の変更を各接続へ送る。nil なら端末を扱わない。
-func NewStage(mux *http.ServeMux, displays *display.Store, operations screenoperation.Recorder) *graph.Stage {
+func NewStage(mux *http.ServeMux, displays *display.Store, operations screenoperation.Recorder, frontendVersion string) *graph.Stage {
 	holder := &connHolder{}
 	c := &chatWS{
-		upstream:   make(chan types.Event),
-		downstream: make(chan types.Event),
-		holder:     holder,
-		displays:   displays,
-		operations: operations,
+		upstream:        make(chan types.Event),
+		downstream:      make(chan types.Event),
+		holder:          holder,
+		displays:        displays,
+		operations:      operations,
+		frontendVersion: frontendVersion,
 	}
 	mux.HandleFunc("/ws/chat", c.handleWS)
 	c.node = &graph.Stage{
@@ -102,17 +104,18 @@ func (h *connHolder) clearAll() {
 }
 
 type chatWS struct {
-	node       *graph.Stage
-	upstream   chan types.Event
-	downstream chan types.Event
-	holder     *connHolder
-	displays   *display.Store
-	operations screenoperation.Recorder
-	once       sync.Once
-	ctx        context.Context
-	cancel     context.CancelFunc
-	closerWG   sync.WaitGroup
-	nextConnID uint64
+	frontendVersion string
+	node            *graph.Stage
+	upstream        chan types.Event
+	downstream      chan types.Event
+	holder          *connHolder
+	displays        *display.Store
+	operations      screenoperation.Recorder
+	once            sync.Once
+	ctx             context.Context
+	cancel          context.CancelFunc
+	closerWG        sync.WaitGroup
+	nextConnID      uint64
 }
 
 func (c *chatWS) run(ctx context.Context) {
@@ -233,6 +236,14 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(rw, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		log.Printf("wschat accept error: %v", err)
+		return
+	}
+	// ほかの通知が届く前に、音声接続の準備に使う画面の ID を送る。
+	writeCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	err = wsjson.Write(writeCtx, conn, map[string]any{"type": "frontend_version", "version": c.frontendVersion})
+	cancel()
+	if err != nil {
+		conn.CloseNow()
 		return
 	}
 	connID := fmt.Sprintf("ws-%d", atomic.AddUint64(&c.nextConnID, 1))
