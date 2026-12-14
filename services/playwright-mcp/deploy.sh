@@ -33,7 +33,7 @@ printf '%s\n' "$token_env" | ssh "$remote" '
 '
 unset token_env
 
-COPYFILE_DISABLE=1 tar --no-xattrs -C "$service_dir" -cf - package.json start.sh chrome-kiosk.sh playwright-mcp.service | \
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$service_dir" -cf - package.json start.sh playwright-mcp.service | \
   ssh "$remote" 'tar -C ~/.local/share/smart-speaker/playwright-mcp -xf -'
 
 ssh "$remote" 'bash -s' <<'REMOTE'
@@ -44,7 +44,7 @@ node_bin="$(dirname "$node_path")"
 export PATH="$node_bin:$PATH"
 cd ~/.local/share/smart-speaker/playwright-mcp
 npm install --omit=dev --ignore-scripts --no-audit --no-fund
-chmod 700 start.sh chrome-kiosk.sh
+chmod 700 start.sh
 umask 077
 printf 'PATH="%s:/usr/local/bin:/usr/bin:/bin"\n' "$node_bin" > ~/.config/smart-speaker/playwright-mcp-runtime.env
 cp playwright-mcp.service ~/.config/systemd/user/smart-speaker-playwright-mcp.service
