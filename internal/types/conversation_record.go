@@ -6,6 +6,9 @@ import (
 )
 
 const (
+	// TextInputSource は、ユーザーが画面から送った文字入力の Source。
+	TextInputSource = "text_input"
+
 	// RoleUser はユーザーの発話・入力。
 	RoleUser = "user"
 	// RoleAgent はモデルの発話。

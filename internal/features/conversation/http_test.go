@@ -3,16 +3,67 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
+
+func TestHTTPUserInputRequestsSpokenReplyWithoutRegisteringParticipant(t *testing.T) {
+	var inputs []types.ConversationInput
+	// 外部の会話相手を登録するStoreがなくても、本人の入力は受け付けられる。
+	service := &Service{Deliver: func(_ context.Context, input types.ConversationInput) error {
+		inputs = append(inputs, input)
+		return nil
+	}}
+	mux := http.NewServeMux()
+	RegisterHTTP(mux, service)
+	for _, body := range []string{`{}`, `{"text":" "}`, `{"text":123}`, `null`, `{"text":"依頼"} {}`, `{"text":"依頼"}x`} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/conversation/user", strings.NewReader(body)))
+		if w.Code != http.StatusBadRequest || len(inputs) != 0 {
+			t.Fatal(body, w.Code, inputs)
+		}
+	}
+	for range 2 {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/conversation/user", strings.NewReader(`{"text":"  明日の予定を\n教えて  "}`)))
+		var receipt struct {
+			AcceptedAt time.Time `json:"accepted_at"`
+		}
+		if w.Code != http.StatusAccepted || json.Unmarshal(w.Body.Bytes(), &receipt) != nil || receipt.AcceptedAt.IsZero() {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		input := inputs[len(inputs)-1]
+		if input.Record.ID == "" || input.Record.Role != types.RoleUser || input.Record.Source != types.TextInputSource ||
+			input.Record.Sender != "" || input.Record.Recipient != "" || input.Record.External ||
+			input.Record.Text != "明日の予定を\n教えて" || !input.Record.CreatedAt.Equal(receipt.AcceptedAt) ||
+			!input.ModelShouldRespond || input.ModelAlreadyKnows {
+			t.Fatal(input)
+		}
+	}
+	if inputs[0].Record.ID == inputs[1].Record.ID {
+		t.Fatal("別々の送信が同じ記録IDになりました")
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/user", nil))
+	if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "POST" {
+		t.Fatal(w.Code, w.Header())
+	}
+	service.Deliver = func(context.Context, types.ConversationInput) error { return errors.New("受付失敗") }
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/conversation/user", strings.NewReader(`{"text":"依頼"}`)))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}
 
 func TestHTTPValidationAndRegistrationBeforeDelivery(t *testing.T) {
 	store, err := participants.NewStore(filepath.Join(t.TempDir(), "participants.json"))

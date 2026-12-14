@@ -198,15 +198,15 @@ func TestOutOfTurnAnswerIsHeldDuringTurn(t *testing.T) {
 	}
 }
 
-// リマインダーの応答だけに半覚醒の目印を付け、ターン中に待機させても失わない。
-func TestReminderWakeFollowsAnswerThroughHeldResponse(t *testing.T) {
-	for _, source := range []string{"remind", "claude_code", "custom_event"} {
+// リマインダーと本人の文字入力の応答に半覚醒の目印を付け、ターン中に待機させても失わない。
+func TestWakeFollowsAnswerThroughHeldResponse(t *testing.T) {
+	for _, source := range []string{"remind", types.TextInputSource, "claude_code", "custom_event"} {
 		t.Run(source, func(t *testing.T) {
 			s := testStage()
 			s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{
 				Record: types.ConversationRecord{Role: types.RoleSystem, Source: source, Text: "知らせて"}, ModelShouldRespond: true}})
 			background := s.next(t).(types.EventBrainRequest)
-			if background.Wake != (source == "remind") {
+			if background.Wake != (source == "remind" || source == types.TextInputSource) {
 				t.Fatal(background)
 			}
 			req := s.userSaid("テレビの声")
