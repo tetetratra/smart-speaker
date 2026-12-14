@@ -10,6 +10,36 @@ import (
 )
 
 func RegisterHTTP(mux *http.ServeMux, service *Service) {
+	mux.HandleFunc("/api/conversation/user", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, "POST")
+			return
+		}
+		var input struct {
+			Text string `json:"text"`
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024))
+		if err := decoder.Decode(&input); err != nil {
+			http.Error(w, "textを持つJSONを指定してください", http.StatusBadRequest)
+			return
+		}
+		if decoder.Decode(new(any)) != io.EOF {
+			http.Error(w, "JSONは1件だけ指定してください", http.StatusBadRequest)
+			return
+		}
+		accepted, err := service.SubmitUser(r.Context(), input.Text)
+		if errors.Is(err, ErrEmptyText) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err != nil {
+			log.Printf("conversation: 文字入力の受付に失敗しました: %v", err)
+			http.Error(w, "文字入力を受け付けられませんでした", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"accepted_at": accepted})
+	})
 	mux.HandleFunc("/api/conversation/guide", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")

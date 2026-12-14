@@ -1,6 +1,6 @@
 // Package conversationflow は会話の流れを決める。会話の記録（conversationrecorder が保存したもの）を受け取り、
 // ユーザーの発話なら振り分け（decision）を頼み、判定結果に応じて頭脳AI（brain）に任せたり、realtime-response に応答を頼んだりする。
-// 後から届いた結果や知らせで応答を求めるもの（ModelShouldRespond）は、頭脳AIに回す。
+// 画面からの文字入力や、後から届いた結果・知らせで応答を求めるもの（ModelShouldRespond）は、頭脳AIに回す。
 //
 // 書き起こし・振り分けを待ってから応答を作ると、一次応答まで時間がかかる。そこで、発話が確定した時点で
 // 「そのまま返す場合の応答」と「頭脳AIに任せる場合の一次応答」の候補を realtime-response に作らせておき、
@@ -141,8 +141,9 @@ func (s *stage) record(ctx context.Context, input types.ConversationInput) {
 	record := input.Record
 	switch {
 	case !input.ModelAlreadyKnows && input.ModelShouldRespond:
-		// 後から届いた結果や知らせへの対応は、頭脳AIが会話の履歴を読んで考える。
-		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: uuid.NewString(), Input: &record, Wake: record.Source == "remind"}})
+		// 文字入力や、後から届いた結果・知らせへの対応は、頭脳AIが会話の履歴を読んで考える。
+		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: uuid.NewString(), Input: &record,
+			Wake: record.Source == "remind" || record.Source == types.TextInputSource}})
 	case !input.ModelAlreadyKnows:
 		// 応答を求めない記録は、参考情報として Realtime の会話に入れるだけ。
 		s.emit(ctx, types.EventConversationInput{ConversationInput: input})

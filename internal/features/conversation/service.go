@@ -1,4 +1,4 @@
-// Package conversation は、外部の会話相手からの入力と、共有履歴の取得を扱う。
+// Package conversation は、画面や外部の会話相手からの入力と、共有履歴の取得を扱う。
 package conversation
 
 import (
@@ -14,6 +14,7 @@ import (
 )
 
 var ErrInvalidInput = errors.New("senderとtextに空でない文字列を指定してください")
+var ErrEmptyText = errors.New("textに空でない文字列を指定してください")
 
 type Service struct {
 	Participants *participants.Store
@@ -36,6 +37,24 @@ func (s *Service) Submit(ctx context.Context, sender, text string) (time.Time, e
 	accepted := time.Now().UTC()
 	err := s.Deliver(ctx, types.ConversationInput{
 		Record:             types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUser, Source: "http", Sender: sender, Text: text, CreatedAt: accepted, External: true},
+		ModelShouldRespond: true,
+	})
+	return accepted, err
+}
+
+// SubmitUser は本人の文字入力を渡す。外部の会話相手として登録せず、返答先をユーザーの音声にする。
+func (s *Service) SubmitUser(ctx context.Context, text string) (time.Time, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return time.Time{}, ErrEmptyText
+	}
+	if err := ctx.Err(); err != nil {
+		return time.Time{}, err
+	}
+	accepted := time.Now().UTC()
+	err := s.Deliver(ctx, types.ConversationInput{
+		Record: types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUser,
+			Source: types.TextInputSource, Text: text, CreatedAt: accepted},
 		ModelShouldRespond: true,
 	})
 	return accepted, err

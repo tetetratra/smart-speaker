@@ -101,7 +101,12 @@ func TestHTTPConversationPollsFollowup(t *testing.T) {
 			if step >= 3 {
 				text = "検証完了:" + marker
 			}
-			reply, _ := json.Marshal(map[string]any{"recipient": sender, "text": text})
+			var recipient any = sender
+			if step >= 4 {
+				recipient = nil
+				text = "文字入力への返答:" + marker
+			}
+			reply, _ := json.Marshal(map[string]any{"recipient": recipient, "text": text})
 			output = []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(reply)}}}}
 		}
 		writeJSON(w, 200, map[string]any{"id": "probe-response", "output": output})
@@ -239,4 +244,30 @@ func TestHTTPConversationPollsFollowup(t *testing.T) {
 		t.Fatal(status, string(body))
 	}
 	t.Log("同じsinceで受付と完了の2回の返答を取得し、両方とも同じ相手宛てで読み上げないことを確認しました")
+
+	// 本人の文字入力は同じ履歴を使い、名前付きの外部相手へではなく、音声側へ返す。
+	userText := "文字入力の検証です。「文字入力への返答:" + marker + "」とユーザーへ返答してください。ツールは使わないでください。"
+	status, body = request("POST", "/api/conversation/user", map[string]string{"text": userText}, false)
+	if status != http.StatusAccepted {
+		t.Fatal(status, string(body))
+	}
+	select {
+	case e := <-spoken:
+		response, ok := e.(types.EventResponseRequest)
+		if !ok || !response.Wake || !response.NewGeneration || !strings.Contains(response.Notice, marker) {
+			t.Fatal("本人への音声応答依頼が届きません", e)
+		}
+	case <-ctx.Done():
+		t.Fatal("文字入力への音声応答依頼が届きません")
+	}
+	var found bool
+	for _, record := range history.Snapshot() {
+		if record.Source == types.TextInputSource && record.Text == userText {
+			found = record.Role == types.RoleUser && record.Sender == ""
+		}
+	}
+	if !found || len(peers.Names()) != 1 || peers.Names()[0] != sender {
+		t.Fatal("本人の記録または外部会話相手の一覧が不正です", history.Snapshot(), peers.Names())
+	}
+	t.Log("本人の文字入力が共有履歴に入り、半覚醒を伴う音声応答へ渡ることを確認しました")
 }
