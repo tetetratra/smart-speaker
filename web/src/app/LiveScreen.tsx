@@ -22,8 +22,8 @@ export function LiveScreen(props: {
   const offline = session.connection === 'offline'
   const self = session.displays.find((display) => display.self)
   const active = connected && self?.active === true
-  // 未接続、非選択、会話の受付状態の順で背景を決める。
-  const characterMode = !connected ? 'off'
+  // 未接続、非選択、会話の受付状態の順で設定ボタンの背景を決める。
+  const settingsMode = !connected ? 'off'
     : !active ? 'inactive'
     : !wakeMode.mode?.required ? 'normal'
     : wakeMode.mode.awake ? 'awake' : 'dozing'
@@ -43,12 +43,12 @@ export function LiveScreen(props: {
         </div>
         <div className="live-right">
           <div className="live-controls-panel">
-            <button onClick={() => navigate('settings')} className="live-control-btn">設定</button>
+            <button onClick={() => navigate('settings')} className={`live-control-btn live-settings-${settingsMode}`}>設定</button>
           </div>
           <div className="live-character-area">
             <button
               type="button"
-              className={`live-volume-control live-character-${characterMode}`}
+              className="live-volume-control"
               aria-label="キャラクターエリア"
               disabled={!canWake && !canSelect}
               onClick={handleCharacterTap}

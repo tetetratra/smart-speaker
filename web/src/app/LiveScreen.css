@@ -47,22 +47,12 @@
   flex: 1;
   transition: background-color 0.3s;
 }
-/* 非選択端末は灰色、選択端末は会話の受付状態に応じた色にする。 */
-.live-volume-control.live-character-inactive {
-  background: var(--live-character-inactive);
-}
-.live-volume-control.live-character-normal {
-  background: var(--live-panel-soft);
-}
-.live-volume-control.live-character-off {
-  background: var(--live-character-off);
-}
-.live-volume-control.live-character-awake {
-  background: var(--live-character-awake);
-}
-.live-volume-control.live-character-dozing {
-  background: var(--live-character-dim);
-}
+/* 設定ボタンで、接続・選択端末・会話の受付状態を示す。 */
+.live-settings-inactive { background: var(--live-status-inactive); color: var(--live-text); }
+.live-settings-normal { background: var(--live-panel-soft); color: var(--live-text); }
+.live-settings-off { background: var(--live-status-off); color: var(--live-text); }
+.live-settings-awake { background: var(--live-status-awake); color: var(--live-text); }
+.live-settings-dozing { background: var(--live-status-dozing); color: var(--live-text); }
 .live-controls-panel {
   display: grid;
   gap: 8px;
