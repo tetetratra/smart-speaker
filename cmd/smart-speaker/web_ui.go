@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -9,24 +11,34 @@ import (
 	"strings"
 )
 
-func registerWebUI(mux *http.ServeMux, distDir string) {
+func registerWebUI(mux *http.ServeMux, distDir string) (string, error) {
 	if distDir == "" {
 		distDir = "web/dist"
 	}
 	absDir, err := filepath.Abs(distDir)
 	if err != nil {
 		log.Printf("web ui: invalid dist dir: %v", err)
-		return
+		return "", nil
 	}
 	info, err := os.Stat(absDir)
 	if err != nil || !info.IsDir() {
 		log.Printf("web ui: dist dir not found: %s", absDir)
-		return
+		return "", nil
 	}
 	indexPath := filepath.Join(absDir, "index.html")
 	if info, err := os.Stat(indexPath); err != nil || info.IsDir() {
 		log.Printf("web ui: index.html not found: %s", indexPath)
-		return
+		return "", nil
+	}
+	data, err := os.ReadFile(filepath.Join(absDir, "build-info.json"))
+	if err != nil {
+		return "", fmt.Errorf("画面のビルド情報を読み込めません: %w", err)
+	}
+	var build struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(data, &build); err != nil || build.Version == "" {
+		return "", fmt.Errorf("画面のビルド情報が不正です: %s", absDir)
 	}
 	log.Printf("web ui: serve %s", absDir)
 
@@ -38,11 +50,17 @@ func registerWebUI(mux *http.ServeMux, distDir string) {
 		}
 		cleanPath := path.Clean("/" + strings.TrimPrefix(r.URL.Path, "/"))
 		if cleanPath == "/" {
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("ETag", fmt.Sprintf("%q", build.Version))
 			http.ServeFile(w, r, indexPath)
 			return
 		}
 		targetPath := filepath.Join(absDir, strings.TrimPrefix(cleanPath, "/"))
 		if info, err := os.Stat(targetPath); err == nil && !info.IsDir() {
+			if cleanPath == "/index.html" {
+				w.Header().Set("Cache-Control", "no-cache")
+				w.Header().Set("ETag", fmt.Sprintf("%q", build.Version))
+			}
 			fileServer.ServeHTTP(w, r)
 			return
 		}
@@ -54,6 +72,9 @@ func registerWebUI(mux *http.ServeMux, distDir string) {
 		}
 
 		// SPA ルーティング向けに index.html を直接返す（URL書き換えしない）。
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("ETag", fmt.Sprintf("%q", build.Version))
 		http.ServeFile(w, r, indexPath)
 	}))
+	return build.Version, nil
 }

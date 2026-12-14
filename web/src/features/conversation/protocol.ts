@@ -50,7 +50,10 @@ export type WebRTCSignalMessage =
   | { type: 'webrtc.answer'; sdp?: string }
   | { type: 'webrtc.ice'; candidate?: RTCIceCandidateInit }
 
+export type FrontendVersionMessage = { type: 'frontend_version'; version: string }
+
 export type ServerMessage =
+  | FrontendVersionMessage
   | PlaybackProgressMessage
   | PlaybackStopMessage
   | RealtimeStatusMessage

@@ -27,11 +27,13 @@ export type VoiceSession = {
 // beforeConnect は、接続を試みる直前（自動でつなぎ直すときも）に呼ぶ。接続時に送る cookie を書き直すのに使う。
 export function createVoiceSession(options: {
   initialVolume: number
+  frontendVersion: string
+  onVersionMismatch: () => void
   onEvent: (event: SessionEvent) => void
   onRawMessage: (message: unknown) => void
   beforeConnect?: () => void
 }): VoiceSession {
-  const { onEvent, onRawMessage, beforeConnect } = options
+  const { onEvent, onRawMessage, beforeConnect, frontendVersion, onVersionMismatch } = options
   let volume = options.initialVolume
   let socket: Socket | null = null
   let peer: Peer | null = null
@@ -66,18 +68,29 @@ export function createVoiceSession(options: {
       stopPeer()
       // 接続ごとに一度だけ選ぶ。他端末へ切り替えられた後は奪い返さない。
       let selectSelf = true
+      let versionChecked = false
       const current: Socket = createSocket(wsURL('/ws/chat'), {
         onConnecting: () => {
           selectSelf = true
+          versionChecked = false
           beforeConnect?.()
           onEvent({ type: 'connecting' })
         },
-        onOpen: () => {
-          onEvent({ type: 'open' })
-          startPeer(current)
-        },
         onMessage: (message) => {
           onRawMessage(message)
+          if (message?.type === 'frontend_version' && typeof message.version === 'string') {
+            if (versionChecked) return
+            versionChecked = true
+            // 開発用 Vite は ID を持たず、ビルド済み画面だけを更新対象にする。
+            if (frontendVersion && message.version !== frontendVersion) {
+              current.close()
+              onVersionMismatch()
+              return
+            }
+            onEvent({ type: 'open' })
+            startPeer(current)
+            return
+          }
           if (selectSelf && message?.type === 'displays' && Array.isArray(message.displays)) {
             const self = (message.displays as Display[]).find((display) => display.self)
             if (self) {
