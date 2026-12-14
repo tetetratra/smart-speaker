@@ -201,7 +201,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			// ツールの実行はユーザーがまだ知らないので、画面に出す。
 			s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool, Text: c.Name + ": " + c.Arguments + " → " + output,
 				GenerationID: req.GenerationID, Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)),
-				CallID: c.CallID, Arguments: c.Arguments, Output: output, Error: types.OutputError(output)}, false)
+				CallID: c.CallID, StartedAt: result.StartedAt, Arguments: c.Arguments, Output: output, Error: types.OutputError(output)}, false)
 			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": output})
 			input = append(input, item)
 		}

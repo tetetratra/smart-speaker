@@ -189,7 +189,7 @@ func messageForEvent(evt types.Event) (map[string]any, string, bool) {
 }
 
 func recordMessage(record types.ConversationRecord) map[string]any {
-	return map[string]any{
+	message := map[string]any{
 		"id":            record.ID,
 		"role":          record.Role,
 		"generation_id": uint64(record.GenerationID),
@@ -199,12 +199,15 @@ func recordMessage(record types.ConversationRecord) map[string]any {
 		"recipient":     record.Recipient,
 		"title":         record.Title,
 		"call_id":       record.CallID,
-		"call_path":     record.CallPath,
 		"arguments":     record.Arguments,
 		"output":        record.Output,
 		"error":         record.Error,
 		"created_at":    record.CreatedAt,
 	}
+	if !record.StartedAt.IsZero() {
+		message["started_at"] = record.StartedAt
+	}
+	return message
 }
 
 func (c *chatWS) writeMessage(ctx context.Context, msg map[string]any, targetID string) bool {

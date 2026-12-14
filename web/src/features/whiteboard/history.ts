@@ -5,7 +5,6 @@ type ToolEntry = {
   id: string
   role: string
   call_id: string
-  call_path?: string[]
   name: string
   title?: string | null
   arguments: string
@@ -33,9 +32,8 @@ export type HistoryEntry = ToolEntry | InboundEntry
 export function historyEntries(records: Iterable<ConversationRecord>): HistoryEntry[] {
   return [...records].map((record): HistoryEntry => record.role === 'tool' ? {
     kind: 'tool', id: record.id, role: record.role, call_id: record.call_id ?? '', name: record.source,
-    call_path: record.call_path ?? undefined,
     title: record.title, arguments: record.arguments ?? '', output: record.output ?? '',
-    error: record.error || undefined, started_at: record.created_at,
+    error: record.error || undefined, started_at: record.started_at ?? record.created_at,
   } : {
     kind: 'inbound', id: record.id, role: record.role, name: record.source,
     title: conversationTitle(record), text: record.text, error: record.error || undefined, started_at: record.created_at,
@@ -63,7 +61,7 @@ export type BoardEvent =
 
 // 履歴全体から表示を組み立て、ツールの結果は対応する呼び出しの直後に置く。
 export function whiteboardEvents(tools: HistoryEntry[]): BoardEvent[] {
-  return [...tools].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at)).flatMap(entry => {
+  return [...tools].sort((a, b) => compareTime(a.started_at, b.started_at)).flatMap(entry => {
     const events: BoardEvent[] = [{ id: `tool-${entry.id}`, kind: 'history', entry, timestamp: Date.parse(entry.started_at) }]
     if (entry.kind !== 'tool' || entry.error) return events
     switch (entry.name) {
@@ -80,4 +78,12 @@ export function whiteboardEvents(tools: HistoryEntry[]): BoardEvent[] {
     }
     return events
   })
+}
+
+// Goの記録時刻はナノ秒まで持つ。同じミリ秒内の呼び出しも、結果の到着順によらず呼び出し順に並べる。
+function compareTime(a: string, b: string): number {
+  const milliseconds = Date.parse(a) - Date.parse(b)
+  if (milliseconds !== 0) return milliseconds
+  const remainder = (value: string) => Number((value.match(/\.(\d+)/)?.[1] ?? '').padEnd(9, '0').slice(3))
+  return remainder(a) - remainder(b)
 }

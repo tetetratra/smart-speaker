@@ -44,15 +44,15 @@ const record = (id: string, overrides: Partial<ConversationRecord> = {}): Conver
   id, role: 'tool', text: '', source: 'realtime', created_at: '2026-11-11T00:00:00.000Z', ...overrides,
 })
 
-test('親の結果が未到着でも子の呼び出し経路を表示し、古い記録は経路なしで扱う', () => {
+test('子の結果が先に届いてもアクションを呼び出し順に1件ずつ表示する', () => {
   const entries = historyEntries([
-    record('child', { source: 'set_whiteboard', call_path: ['parent', 'child', 'set_whiteboard'] }),
-    record('old'),
-    record('no-path', { call_path: null }),
+    record('child', { source: 'child', started_at: '2026-11-11T00:00:00.123000002Z' }),
+    record('parent', { source: 'parent', started_at: '2026-11-11T09:00:00.123000001+09:00' }),
+    record('next', { source: 'next', started_at: '2026-11-11T00:00:00.12301Z' }),
   ])
-  assert.deepEqual(entries.map(entry => entry.kind === 'tool' && entry.call_path), [
-    ['parent', 'child', 'set_whiteboard'], undefined, undefined,
-  ])
+  const events = whiteboardEvents(entries)
+  assert.deepEqual(events.map(event => event.kind === 'history' && event.entry.name), ['parent', 'child', 'next'])
+  assert.equal(historyEntries([record('old')])[0].started_at, '2026-11-11T00:00:00.000Z')
 })
 
 test('ツールの記録は呼び出しと結果を1件で持ち、記録の error で成功・失敗を決める', () => {
