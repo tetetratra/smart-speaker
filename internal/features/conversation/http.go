@@ -92,8 +92,9 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 				if sender == "" {
 					sender = record.Role
 				}
-				records = append(records, map[string]any{"id": record.ID, "role": record.Role, "source": record.Source, "sender": sender,
-					"recipient": record.Recipient, "text": record.Text, "created_at": record.CreatedAt, "error": record.Error})
+				message := RecordMessage(record)
+				message["sender"] = sender
+				records = append(records, message)
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"records": records})
 		default:

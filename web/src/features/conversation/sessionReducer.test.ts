@@ -12,10 +12,10 @@ test('HTTPの入力と頭脳AIの返答は両方ともホワイトボードに�
   const next = sessionReducer(state, exchange)
   assert.equal(bubbleOf(next).user, '音声の質問')
   assert.equal(next.waitingForResponse, state.waitingForResponse)
-  assert.deepEqual(historyEntries(next.records.values()).map(entry => entry.kind === 'inbound' && [entry.name, entry.text]), [
+  assert.deepEqual(historyEntries(splitRecords([...next.records.values()]).others).map(entry => entry.kind === 'inbound' && [entry.name, entry.text]), [
     ['http', '外部AIからの質問'], ['brain', '頭脳AIの返答'],
   ])
-  assert.equal(sessionReducer(next, exchange).records.size, 2)
+  assert.equal(sessionReducer(next, exchange).records.size, 3)
 })
 import type { ConversationRecord } from './protocol.ts'
 
@@ -96,7 +96,8 @@ test('今の世代の発話が届いたら認識を完了にする', () => {
 test('ユーザーの発話以外の記録はホワイトボードに足し、同じ ID は重複させない', () => {
   const board = message({ type: 'conversation_records', records: [record('t1', 'tool', '', 1), record('u1', 'user', '書いて', 1)] })
   const state = run(board, board)
-  assert.deepEqual([...state.records.keys()], ['t1'])
+  assert.deepEqual([...state.records.keys()], ['t1', 'u1'])
+  assert.deepEqual(splitRecords([...state.records.values()]).others.map(record => record.id), ['t1'])
   assert.equal(state.utterances.length, 2)
 })
 
@@ -108,7 +109,7 @@ test('接続の出来事ごとに、消すものと残すものを分ける', ()
   )
   const kept = (state: SessionState) => ({
     connection: state.connection, mic: state.mic, recognition: state.recognition, generation: state.generation,
-    bubble: bubbleOf(state).visible, speaking: state.speaking, board: state.records.size,
+    bubble: bubbleOf(state).visible, speaking: state.speaking, board: splitRecords([...state.records.values()]).others.length,
   })
   assert.deepEqual(kept(talking()), { connection: 'online', mic: 'idle', recognition: 'done', generation: 3, bubble: true, speaking: true, board: 1 })
   // 接続を試み始めた: 世代・発話・再生中の区間を消し、ホワイトボードの記録は残す。
@@ -256,4 +257,18 @@ test('返答待ち中に音声の検出・終了が重なっても、確定し�
   const state = run(userRecords(['質問', 1]), message({ type: 'speech_start' }), message({ type: 'speech_end' }), { type: 'bubble_timeout' })
   assert.equal(state.waitingForResponse, true)
   assert.equal(bubbleOf(state).visible, true)
+})
+
+test('既知の発話や通知も全履歴に保持し、ホワイトボードと吹き出しには追加しない', () => {
+  const before = run(userRecords(['質問', 2]), progress(2, '返答'))
+  const records = [
+    { ...record('agent', 'agent', '返答', 2), user_already_knows: true },
+    { ...record('quiet-user', 'user', '', 2), user_already_knows: true },
+    { ...record('notice', 'system', '音声が遮られた', 2), user_already_knows: true },
+  ]
+  const next = sessionReducer(before, message({ type: 'conversation_records', records }))
+  assert.equal(next.records.size, 4)
+  assert.deepEqual(bubbleOf(next), bubbleOf(before))
+  assert.equal(next.waitingForResponse, before.waitingForResponse)
+  assert.deepEqual(splitRecords(records), { utterances: [], others: [] })
 })

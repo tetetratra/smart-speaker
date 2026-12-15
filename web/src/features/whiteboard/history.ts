@@ -46,23 +46,31 @@ function conversationTitle(record: ConversationRecord): string | undefined {
   return record.title
 }
 
-export type EntryTone = 'tool' | 'background' | 'system' | 'failed'
+export type EntryTone = 'tool' | 'background' | 'system' | 'failed' | 'user' | 'agent'
 
 // entryTone は項目の色を決める。error があれば Role によらず失敗（赤）、
-// なければ Role ごとに tool は青、background は緑、system（ほかの Role も）はオレンジにする。
+// なければ Role ごとに色を分ける。user と agent の色は会話履歴で使う。
 export function entryTone(entry: HistoryEntry): EntryTone {
   if (entry.error) return 'failed'
-  if (entry.role === 'tool' || entry.role === 'background') return entry.role
+  if (entry.role === 'tool' || entry.role === 'background' || entry.role === 'user' || entry.role === 'agent') return entry.role
   return 'system'
 }
 export type BoardEvent =
   | { id: string; kind: 'board'; content: string }
   | { id: string; kind: 'history'; entry: HistoryEntry; timestamp: number }
 
+// 会話履歴では、ホワイトボードの本文を展開せず、全記録を時刻順に並べる。
+export function conversationEvents(entries: HistoryEntry[]): Extract<BoardEvent, { kind: 'history' }>[] {
+  return [...entries].sort((a, b) => compareTime(a.started_at, b.started_at)).map(entry => ({
+    id: `tool-${entry.id}`, kind: 'history', entry, timestamp: Date.parse(entry.started_at),
+  }))
+}
+
 // 履歴全体から表示を組み立て、ツールの結果は対応する呼び出しの直後に置く。
 export function whiteboardEvents(tools: HistoryEntry[]): BoardEvent[] {
-  return [...tools].sort((a, b) => compareTime(a.started_at, b.started_at)).flatMap(entry => {
-    const events: BoardEvent[] = [{ id: `tool-${entry.id}`, kind: 'history', entry, timestamp: Date.parse(entry.started_at) }]
+  return conversationEvents(tools).flatMap(event => {
+    const entry = event.entry
+    const events: BoardEvent[] = [event]
     if (entry.kind !== 'tool' || entry.error) return events
     switch (entry.name) {
       case 'set_whiteboard': {

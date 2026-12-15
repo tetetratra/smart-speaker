@@ -33,7 +33,7 @@ func TestKnownRecordsAreSavedThenForwardedToFlow(t *testing.T) {
 	}
 	// 会話の流れが次を決められるよう、保存した記録をそのまま流す。
 	for _, id := range []string{"speech", "reply"} {
-		e := (<-s.node.Downstream).(types.EventConversationInput)
+		e := nextForwarded(s).(types.EventConversationInput)
 		if e.Record.ID != id || !e.ModelAlreadyKnows {
 			t.Fatal(e)
 		}
@@ -79,8 +79,8 @@ func nextForwarded(s *stage) types.Event {
 	}
 }
 
-// 画面に出すかどうかは Role ではなく UserAlreadyKnows で決める。
-func TestOnlyRecordsUserDoesNotKnowAreSentToScreen(t *testing.T) {
+// 全記録と表示判定の印を送り、画面側で表示先を決められるようにする。
+func TestAllRecordsAndVisibilityAreSentToScreen(t *testing.T) {
 	s := testStage(t)
 	for _, input := range []types.ConversationInput{
 		{Record: types.ConversationRecord{ID: "user", Role: types.RoleUser, Text: "こんにちは"}, UserAlreadyKnows: true},
@@ -95,9 +95,12 @@ func TestOnlyRecordsUserDoesNotKnowAreSentToScreen(t *testing.T) {
 	for len(s.node.Downstream) > 0 {
 		if e, ok := (<-s.node.Downstream).(types.EventConversationRecordAdded); ok {
 			sent = append(sent, e.ConversationRecord.ID)
+			if e.UserAlreadyKnows != (e.ID != "tool") {
+				t.Fatal("表示判定が失われました", e)
+			}
 		}
 	}
-	if strings.Join(sent, ",") != "tool" {
+	if strings.Join(sent, ",") != "user,agent,interrupted,tool" {
 		t.Fatal(sent)
 	}
 	if len(s.history.Snapshot()) != 4 {
