@@ -60,3 +60,6 @@
 .live-tool-entry-body p { margin: 0 0 8px; color: var(--live-muted); }
 .live-tool-entry-body h3 { margin: 8px 0 4px; font-size: 12px; }
 .live-tool-entry-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+
+.live-tool-entry > summary.user { background: #dff7f6; border-color: #7ac9c5; color: #145d59; }
+.live-tool-entry > summary.agent { background: #f1e9fc; border-color: #c2a3e6; color: #60358a; }

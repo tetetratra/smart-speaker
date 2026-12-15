@@ -12,7 +12,7 @@ type ConversationInput struct {
 	// ModelShouldRespond は、モデルに文脈へ足したうえで応答も依頼することを表す。
 	// ModelAlreadyKnows が true のときは使わない。
 	ModelShouldRespond bool
-	// UserAlreadyKnows は、ユーザーがもう知っている（画面に出さない）ことを表す。
+	// UserAlreadyKnows は、ユーザーがもう知っている（ホワイトボードには出さない）ことを表す。
 	UserAlreadyKnows bool
 	// Subscribable は、スケジュールが購読できる記録であることを表す。記録係（conversationrecorder）が記録したあと、スケジュールへも流す。
 	// 立てるのは記録を作って送る側だけ。スケジュールの実行結果には立てない（自分の結果で発火し続けないように）。
@@ -28,7 +28,10 @@ type EventConversationActive struct{}
 
 // EventConversationRecordAdded は、記録係（conversationrecorder）が保存した記録を画面へ知らせる。
 // 世代を持たないので、世代フィルタに捨てられない（世代判定の破棄対象に加えないこと）。
-type EventConversationRecordAdded struct{ ConversationRecord }
+type EventConversationRecordAdded struct {
+	ConversationRecord
+	UserAlreadyKnows bool
+}
 
 func (EventConversationInput) isEvent()       {}
 func (EventConversationActive) isEvent()      {}

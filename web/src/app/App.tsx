@@ -10,6 +10,7 @@ import { playbackVolumeGains, usePlaybackVolume } from '../plugins/playbackvolum
 import { SceneScreen } from '../plugins/switchbot/SceneScreen'
 import { screenFromMessage, useScreen } from './routes'
 import { LiveScreen } from './LiveScreen'
+import { ConversationHistoryScreen } from '../features/conversation/ConversationHistoryScreen'
 import { SettingsScreen } from './SettingsScreen'
 
 // App は画面をまたいで生きる状態（音声接続・まどろみ・テーマ・再生音量）を持ち、機能どうしをつなぐ。
@@ -31,6 +32,7 @@ export function App() {
       <div hidden={screen !== 'live'}>
         <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} />
       </div>
+      {screen === 'history' && <ConversationHistoryScreen records={voice.state.records} connection={voice.state.connection} onBack={goLive} />}
       {screen === 'memory' && <MemoryScreen onBack={goLive} />}
       {screen === 'actions' && <ActionScreen onBack={goLive} />}
       {screen === 'schedules' && <ScheduleScreen onBack={goLive} />}

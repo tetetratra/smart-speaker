@@ -118,3 +118,34 @@ func TestHTTPValidationAndRegistrationBeforeDelivery(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
+	history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now()
+	for _, record := range []types.ConversationRecord{
+		{ID: "user", Role: types.RoleUser, Text: "買い物メモを書いて", CreatedAt: at},
+		{ID: "agent", Role: types.RoleAgent, Text: "書いたよ", CreatedAt: at},
+		{ID: "tool", Role: types.RoleTool, Source: "set_whiteboard", Title: "買い物", CallID: "c1", StartedAt: at, CreatedAt: at, Arguments: `{"content":"牛乳"}`, Output: `{"content":"牛乳"}`},
+	} {
+		if err := history.Append(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	RegisterHTTP(mux, &Service{History: history})
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation?since=0001-01-01T00:00:00Z", nil))
+	var response struct {
+		Records []map[string]any `json:"records"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Records) != 3 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	tool := response.Records[2]
+	if tool["call_id"] != "c1" || tool["title"] != "買い物" || tool["arguments"] != `{"content":"牛乳"}` || tool["output"] != `{"content":"牛乳"}` || tool["started_at"] == nil {
+		t.Fatal(tool)
+	}
+}

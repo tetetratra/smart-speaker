@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"nhooyr.io/websocket"
 	"nhooyr.io/websocket/wsjson"
@@ -180,34 +181,13 @@ func messageForEvent(evt types.Event) (map[string]any, string, bool) {
 	case types.EventSpeechEnd:
 		msg = map[string]any{"type": "speech_end"}
 	case types.EventConversationRecordAdded:
-		record := ev.ConversationRecord
-		msg = map[string]any{"type": "conversation_records", "records": []map[string]any{recordMessage(record)}}
+		record := conversation.RecordMessage(ev.ConversationRecord)
+		record["user_already_knows"] = ev.UserAlreadyKnows
+		msg = map[string]any{"type": "conversation_records", "records": []map[string]any{record}}
 	default:
 		return nil, "", false
 	}
 	return msg, targetID, true
-}
-
-func recordMessage(record types.ConversationRecord) map[string]any {
-	message := map[string]any{
-		"id":            record.ID,
-		"role":          record.Role,
-		"generation_id": uint64(record.GenerationID),
-		"text":          record.Text,
-		"source":        record.Source,
-		"sender":        record.Sender,
-		"recipient":     record.Recipient,
-		"title":         record.Title,
-		"call_id":       record.CallID,
-		"arguments":     record.Arguments,
-		"output":        record.Output,
-		"error":         record.Error,
-		"created_at":    record.CreatedAt,
-	}
-	if !record.StartedAt.IsZero() {
-		message["started_at"] = record.StartedAt
-	}
-	return message
 }
 
 func (c *chatWS) writeMessage(ctx context.Context, msg map[string]any, targetID string) bool {

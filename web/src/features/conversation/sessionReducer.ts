@@ -35,7 +35,7 @@ export type SessionState = {
   // 返答待ちの間は、前の読み上げ終了による吹き出しの非表示を抑止する。
   waitingForResponse: boolean
   bubbleDismissed: boolean
-  // ホワイトボードに出す記録。接続し直しても消さない（再接続時にサーバーが送り直し、同じ ID は上書きされる）。
+  // 会話履歴に出す全記録。接続し直しても消さない（再接続時にサーバーが送り直し、同じ ID は上書きされる）。
   records: Map<string, ConversationRecord>
   // 接続中の端末の一覧。接続していない間は空。
   displays: Display[]
@@ -139,9 +139,9 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
   }
 }
 
-// 画面に届いた記録を、音声のユーザー発話（吹き出し）とそれ以外（ホワイトボード）に分けて足す。
+// 全記録を保持しながら、音声のユーザー発話だけを吹き出しにも渡す。
 function reduceRecords(state: SessionState, records: ConversationRecord[]): SessionState {
-  const { utterances, others } = splitRecords(records)
+  const { utterances } = splitRecords(records)
   let next = state
   for (const utterance of utterances) {
     const generation = utterance.generationId !== undefined && utterance.generationId > next.generation ? utterance.generationId : next.generation
@@ -154,10 +154,10 @@ function reduceRecords(state: SessionState, records: ConversationRecord[]): Sess
       ...(current ? { speaking: false, recognition: 'done' as const, mic: 'idle' as const, waitingForResponse: true, bubbleDismissed: false } : {}),
     }
   }
-  if (others.length > 0) {
+  if (records.length > 0) {
     const merged = new Map(next.records)
     // 同じ ID が届いても重複させない。
-    for (const record of others) merged.set(record.id, record)
+    for (const record of records) merged.set(record.id, record)
     next = { ...next, records: merged }
   }
   return next
@@ -170,6 +170,7 @@ export function splitRecords(records: ConversationRecord[]) {
   const utterances: Utterance[] = []
   const others: ConversationRecord[] = []
   for (const record of records) {
+    if (record.user_already_knows) continue
     if (record.role !== 'user' || record.source === 'http') {
       others.push(record)
       continue

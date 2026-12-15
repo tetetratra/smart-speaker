@@ -52,3 +52,14 @@ func TestMessageForRecordIncludesGeneration(t *testing.T) {
 		t.Fatal(msg)
 	}
 }
+
+func TestKnownRecordStillReachesScreenWithVisibilityFlag(t *testing.T) {
+	msg, _, ok := messageForEvent(types.EventConversationRecordAdded{ConversationRecord: types.ConversationRecord{ID: "known", Role: types.RoleAgent, Text: "返答"}, UserAlreadyKnows: true})
+	if !ok {
+		t.Fatal("既知の記録を送っていません")
+	}
+	record := msg["records"].([]map[string]any)[0]
+	if record["user_already_knows"] != true || record["text"] != "返答" {
+		t.Fatal(record)
+	}
+}

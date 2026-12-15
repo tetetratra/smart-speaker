@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react'
 import type { PlaybackSpeech } from '../conversation/sessionReducer'
 import { createWhiteboardAutoScroll, whiteboardScrollSpeed, WHITEBOARD_FIXED_SPEED, type SpeechTiming, type WhiteboardAutoScroll } from './autoScroll'
-import { entryTone, whiteboardEvents, type HistoryEntry } from './history'
+import { conversationEvents, entryTone, whiteboardEvents, type HistoryEntry } from './history'
 import './Whiteboard.css'
 export type { HistoryEntry } from './history'
 
@@ -11,7 +11,7 @@ function prettyJSON(value: string) {
 }
 
 // speech は今再生中の読み上げ区間。書き込みのスクロールの速さを読み上げに合わせるのに使う。
-export function Whiteboard({ tools, speech }: { tools: HistoryEntry[]; speech?: PlaybackSpeech }) {
+export function Whiteboard({ tools, speech, history = false }: { tools: HistoryEntry[]; speech?: PlaybackSpeech; history?: boolean }) {
   const boardRef = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -44,7 +44,7 @@ export function Whiteboard({ tools, speech }: { tools: HistoryEntry[]; speech?: 
     if (current?.isActive()) current.run(whiteboardScrollSpeed(current.distance(), timing, timing.startedAt))
   }, [speech])
 
-  const events = useMemo(() => whiteboardEvents(tools), [tools])
+  const events = useMemo(() => history ? conversationEvents(tools) : whiteboardEvents(tools), [tools, history])
 
   useEffect(() => {
     const board = boardRef.current
@@ -68,7 +68,7 @@ export function Whiteboard({ tools, speech }: { tools: HistoryEntry[]; speech?: 
   }, [events])
 
   return (
-    <div className="live-board" ref={boardRef} aria-label="ホワイトボード" onScroll={() => {
+    <div className="live-board" ref={boardRef} aria-label={history ? '会話履歴' : 'ホワイトボード'} onScroll={() => {
       const board = boardRef.current
       if (board) follow.current = board.scrollHeight - board.clientHeight - board.scrollTop < 32
     }}>
@@ -78,16 +78,18 @@ export function Whiteboard({ tools, speech }: { tools: HistoryEntry[]; speech?: 
             return <div key={event.id} className="live-board-event live-board-entry">{event.content}</div>
           }
           const entry = event.entry
-          const title = entry.title?.trim()
-          const tone = entryTone(entry)
+          const isSpeech = history && entry.name !== 'http' && entry.kind === 'inbound' && (entry.role === 'user' || entry.role === 'agent')
+          const name = isSpeech ? (entry.role === 'user' ? 'ユーザー' : 'AI') : entry.name
+          const title = (isSpeech && entry.kind === 'inbound' ? entry.text : entry.title)?.trim()
+          const tone = !history && (entry.role === 'user' || entry.role === 'agent') && !entry.error ? 'system' : entryTone(entry)
           return (
             <details key={event.id} className="live-board-event live-tool-entry" onToggle={event => {
               if (event.currentTarget.open) follow.current = false
             }}>
               <summary className={`live-tool-toast ${tone}`}>
                 <span className="live-tool-toast-tool">
-                  <span className="live-tool-entry-name">{entry.name}{title && ': '}</span>
-                  {title && <span className="live-tool-entry-title" title={entry.title!}>{title}</span>}
+                  <span className="live-tool-entry-name">{name}{title && ': '}</span>
+                  {title && <span className="live-tool-entry-title" title={title}>{title}</span>}
                 </span>
                 <span className="live-tool-entry-status">▾</span>
               </summary>

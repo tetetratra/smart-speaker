@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { entryTone, historyEntries, whiteboardEvents, type HistoryEntry } from './history.ts'
+import { conversationEvents, entryTone, historyEntries, whiteboardEvents, type HistoryEntry } from './history.ts'
 import type { ConversationRecord } from '../conversation/protocol.ts'
 
 const tool = (id: string, overrides: Record<string, unknown> = {}): HistoryEntry => ({
@@ -99,4 +99,16 @@ test('色は Role で決め、error があれば Role によらず赤にする',
     record('claude-failed', { role: 'background', text: '失敗', error: '中止' }),
   ])
   assert.deepEqual(entries.map(entryTone), ['tool', 'background', 'system', 'failed', 'failed'])
+})
+
+test('会話履歴は全種類を色分けし、ホワイトボードの本文を別項目に展開しない', () => {
+  const entries = historyEntries([
+    record('user', { role: 'user', text: '質問' }),
+    record('agent', { role: 'agent', text: '返答' }),
+    record('board', { source: 'set_whiteboard', output: '{"content":"買い物メモ"}' }),
+    record('system', { role: 'system', text: '通知' }),
+  ])
+  assert.deepEqual(entries.map(entryTone), ['user', 'agent', 'tool', 'system'])
+  assert.deepEqual(conversationEvents(entries).map(event => event.id), ['tool-user', 'tool-agent', 'tool-board', 'tool-system'])
+  assert.equal(whiteboardEvents(entries).filter(event => event.kind === 'board').length, 1)
 })
