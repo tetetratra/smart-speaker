@@ -1,80 +1,33 @@
 # Playwright MCP
 
-[公式 Playwright MCP](https://github.com/microsoft/playwright-mcp) を、既存の Chrome に拡張機能経由で接続するための起動設定です。
-操作するタブを自動でグループ化しない設定にしています。
-付属の起動設定から開くスピーカー用 Chrome では、拡張機能がデバッグ接続したときの通知バーを表示しません。すでに起動している Chrome に反映するには、一度終了し、`chrome-launch.sh` 経由で起動し直してください。この設定は、その Chrome 内の他の拡張機能の同じ通知にも適用されます。
-
-```mermaid
-flowchart LR
-  client[MCP クライアント] -->|HTTP / MCP| mcp[Playwright MCP]
-  mcp --> extension[Chrome 拡張機能]
-  extension --> chrome[Chrome]
-  chrome --> output[画面・音声出力]
-```
+[公式 Playwright MCP](https://github.com/microsoft/playwright-mcp) を、同じホスト上で起動している Chrome に CDP 経由で接続するための起動設定です。既存の Chrome プロファイルを使うため、ログイン状態を引き継ぎ、既に開いているタブを操作できます。
 
 ## 実行環境と接続準備
 
-Node.js 22 以降と npm、Chrome、ログイン済みのデスクトップセッションが必要です。
-Chrome に [Playwright 拡張機能](https://github.com/microsoft/playwright/tree/main/packages/extension#readme)を入れ、Web サイトへのログインは Chrome で済ませます。
+Node.js 22 以降と npm、Chrome 144 以降、ログイン済みのデスクトップセッションが必要です。操作対象の Chrome で `chrome://inspect/#remote-debugging` を開き、リモートデバッグを有効にします。接続を求めるダイアログが出たら、Chrome 上で許可します。Chrome は自動起動しません。接続中は Chrome に自動操作の通知バーが表示されます。
 
-接続のたびに出る承認画面を省くには、拡張機能の画面からトークンをコピーし、起動するプロセスの環境変数 `PLAYWRIGHT_MCP_EXTENSION_TOKEN` に設定します。
-この値は Chrome への接続に使うもので、MCP の HTTP 認証用ではありません。
-
-## 直接起動する
-
-Chrome と同じユーザーのデスクトップセッションで、リポジトリ直下から実行します。
-
-```sh
-cd services/playwright-mcp
-npm install
-node node_modules/@playwright/mcp/cli.js \
-  --extension --no-tab-group --host 127.0.0.1 --port 8931
-```
-
-MCP クライアントの接続先は `http://127.0.0.1:8931/mcp` です。同じホストから接続できます。
-停止するには、このコマンドを実行した端末で `Ctrl+C` を押します。
-常駐させる場合は、利用する環境のプロセス管理方法に合わせて起動してください。
-
-音声は Chrome が選んでいる出力先から出ます。
-出力先を変える場合は、デスクトップのサウンド設定で選んでください。
+常駐する Playwright MCP は `--shared-browser-context` を使い、接続保持サービスが同じブラウザへの接続を1本残します。MCP クライアントだけを再起動した場合は、同じタブを引き継げます。Chrome や Playwright MCP 自体を再起動した場合は、Chrome で新しい接続の許可が必要です。許可を拒否した場合は、設定を確認してから接続保持サービスだけを再起動してください。
 
 ## 付属スクリプトで常駐させる
 
-`deploy.sh` は、Linux 上の systemd ユーザーサービスとして導入・更新するためのスクリプトです。
-この方法では、接続先に Docker と `ip` コマンド、systemd のユーザーサービスが必要です。
-Node と npm は SSH の `PATH` から使えるようにします。
-導入元には、このリポジトリ、Node.js 22 以降、Docker CLI、SSH と、接続先を指す Docker context `production` を用意します。
+`deploy.sh` は Linux 上の systemd ユーザーサービスとして導入・更新するためのスクリプトです。導入先には前述の要件に加えて Python 3、Docker、`ip` コマンドが必要です。導入元では、Docker context `production` が導入先の SSH 接続を指すように設定します。拡張機能や拡張機能のトークンは不要です。
 
-1. 導入元のリポジトリ直下の `.env` に `PLAYWRIGHT_MCP_EXTENSION_TOKEN` を書きます。
-2. リポジトリ直下で実行します。
+```sh
+./services/playwright-mcp/deploy.sh
+```
 
-   ```sh
-   ./services/playwright-mcp/deploy.sh
-   # 別の .env を指定する場合
-   ./services/playwright-mcp/deploy.sh /path/to/.env
-   ```
-
-   起動ファイルと固定バージョンの依存を、接続先の `~/.local/share/smart-speaker/playwright-mcp/` に導入します。
-   `.env` からはトークンだけを SSH の標準入力で送り、`~/.config/smart-speaker/playwright-mcp.env` に所有者だけが読める権限で保存します。
-   デスクトップの環境変数は systemd のユーザーマネージャーから引き継ぎ、ログイン時に起動、ログアウト時に停止します。
-
-トークンを更新した場合も、この導入手順を実行します。
+このスクリプトは Playwright MCP 自体も再起動します。MCP クライアントだけを更新する場合は、実行する必要はありません。
 
 ### 接続できる範囲
 
-付属の `start.sh` は `docker0` の IPv4 アドレスのポート `8931` だけで待ち受け、Host ヘッダー `host.docker.internal:8931` を受け付けます。
-コンテナから接続する場合は、`host.docker.internal:host-gateway` をホスト名の設定に追加し、`http://host.docker.internal:8931/mcp` に接続します。
-LAN・Tailscale のアドレスでは待ち受けず、ポート転送も追加しません。
-ホストとほかの Docker コンテナも接続できるため、このホスト上のプロセス・コンテナを信頼する構成です。HTTP の認証は追加しません。
-`--allowed-hosts` は Host ヘッダーの検査であり、クライアントの認証ではありません。
+Playwright MCP は `docker0` のホストゲートウェイのポート `8931` で待ち受けます。コンテナからは `host.docker.internal:host-gateway` をホスト名の設定に追加し、`http://host.docker.internal:8931/mcp` に接続します。LAN や VPN のアドレスでは待ち受けず、Chrome の CDP 接続も同じホスト内に限ります。MCP に接続できるクライアントは同じログイン状態とタブにアクセスできるので、このホストの信頼できるプロセス・コンテナだけに接続させてください。
 
-### 状態確認・停止
+### 状態確認・再許可
 
-以下は導入先に SSH して実行します。
+導入先で実行します。
 
 ```sh
-systemctl --user status smart-speaker-playwright-mcp
-journalctl --user -u smart-speaker-playwright-mcp -n 50 --no-pager
-systemctl --user restart smart-speaker-playwright-mcp
-systemctl --user disable --now smart-speaker-playwright-mcp
+systemctl --user status smart-speaker-playwright-mcp smart-speaker-playwright-mcp-keeper
+journalctl --user -u smart-speaker-playwright-mcp-keeper -n 30 --no-pager
+systemctl --user restart smart-speaker-playwright-mcp-keeper
 ```

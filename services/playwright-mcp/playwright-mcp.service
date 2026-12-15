@@ -5,7 +5,6 @@ PartOf=graphical-session.target
 [Service]
 Type=simple
 WorkingDirectory=%h/.local/share/smart-speaker/playwright-mcp
-EnvironmentFile=%h/.config/smart-speaker/playwright-mcp.env
 EnvironmentFile=%h/.config/smart-speaker/playwright-mcp-runtime.env
 ExecStart=%h/.local/share/smart-speaker/playwright-mcp/start.sh
 Restart=on-failure

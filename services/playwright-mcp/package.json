@@ -2,12 +2,12 @@
   "name": "smart-speaker-playwright-mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "既存の Chrome に拡張機能経由で接続する公式 Playwright MCP の起動設定",
+  "description": "既存の Chrome に CDP 経由で接続する公式 Playwright MCP の起動設定",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s test -p '*_test.py'"
   },
   "dependencies": {
     "@playwright/mcp": "0.0.87"
