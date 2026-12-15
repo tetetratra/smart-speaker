@@ -1,0 +1,15 @@
+[Unit]
+Description=Keep the smart-speaker Playwright browser connection alive
+PartOf=smart-speaker-playwright-mcp.service
+After=smart-speaker-playwright-mcp.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/smart-speaker/playwright-mcp
+ExecStart=/usr/bin/python3 keeper.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=5
+
+[Install]
+WantedBy=smart-speaker-playwright-mcp.service
