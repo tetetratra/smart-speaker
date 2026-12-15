@@ -2,6 +2,7 @@
 
 [公式 Playwright MCP](https://github.com/microsoft/playwright-mcp) を、既存の Chrome に拡張機能経由で接続するための起動設定です。
 操作するタブを自動でグループ化しない設定にしています。
+付属の起動設定から開くスピーカー用 Chrome では、拡張機能がデバッグ接続したときの通知バーを表示しません。すでに起動している Chrome に反映するには、一度終了し、`chrome-launch.sh` 経由で起動し直してください。この設定は、その Chrome 内の他の拡張機能の同じ通知にも適用されます。
 
 ```mermaid
 flowchart LR
