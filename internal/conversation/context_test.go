@@ -24,12 +24,15 @@ func TestRestoreWritesOneLinePerRecordWithoutInternalFields(t *testing.T) {
 	at := time.Date(2026, 11, 20, 1, 15, 30, 0, time.UTC)
 	records := []types.ConversationRecord{
 		{ID: "3/item_a", GenerationID: 12, Role: types.RoleUser, Text: "今日の予定は？", Source: "realtime", CreatedAt: at},
+		{ID: "post", Role: types.RoleUserPost, Source: types.TextInputSource, Text: "写真を見て", CreatedAt: at},
 		{ID: "3/tool/c", Role: types.RoleTool, Text: "list_events: {} → 歯医者", Source: "list_events", CallID: "c", CreatedAt: at},
 		{ID: "x", Role: types.RoleBackground, Text: "調べた結果", Source: "web_search", CreatedAt: at},
 	}
 	got := RestoreContext(records, nil)
 	for _, want := range []string{
 		"[11/20 10:15] user: 今日の予定は？\n",
+		"[11/20 10:15] user_post(text_input): 写真を見て\n",
+		"- user_post:",
 		"[11/20 10:15] tool: list_events: {} → 歯医者\n",
 		"[11/20 10:15] background(web_search): 調べた結果\n",
 		"- background:", // 凡例

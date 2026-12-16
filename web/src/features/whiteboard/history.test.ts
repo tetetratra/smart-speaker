@@ -82,7 +82,7 @@ test('後から届いた結果や通知は差し込みとして出し、見出�
 
 test('HTTP入力は送信者、名前付きの返答は宛先を見出しに出し、未指定なら追加しない', () => {
   const entries = historyEntries([
-    record('input', { role: 'user', source: 'http', sender: 'Dot', text: '質問' }),
+    record('input', { role: 'user_post', source: 'http', sender: 'Dot', text: '質問' }),
     record('reply', { role: 'background', source: 'brain', recipient: 'Dot', text: '返答' }),
     record('voice', { role: 'background', source: 'brain', text: '音声側への返答' }),
   ])
@@ -97,20 +97,23 @@ test('色は Role で決め、error があれば Role によらず赤にする',
     record('search', { role: 'background', text: '検索結果' }),
     record('remind', { role: 'system', text: '指示' }),
     record('job-failed', { role: 'system', text: '失敗', error: '例外' }),
+    record('post', { role: 'user_post' }),
+    record('post-failed', { role: 'user_post', error: '失敗' }),
     record('claude-failed', { role: 'background', text: '失敗', error: '中止' }),
   ])
-  assert.deepEqual(entries.map(entryTone), ['tool', 'background', 'system', 'failed', 'failed'])
+  assert.deepEqual(entries.map(entryTone), ['tool', 'background', 'system', 'failed', 'user_post', 'failed', 'failed'])
 })
 
 test('会話履歴は全種類を色分けし、ホワイトボードの本文を別項目に展開しない', () => {
   const entries = historyEntries([
     record('user', { role: 'user', text: '質問' }),
+    record('post', { role: 'user_post', source: 'text_input', text: '投稿' }),
     record('agent', { role: 'agent', text: '返答' }),
     record('board', { source: 'set_whiteboard', arguments: '{"content":"買い物メモ"}', output: '{}' }),
     record('system', { role: 'system', text: '通知' }),
   ])
-  assert.deepEqual(entries.map(entryTone), ['user', 'agent', 'tool', 'system'])
-  assert.deepEqual(conversationEvents(entries).map(event => event.id), ['tool-user', 'tool-agent', 'tool-board', 'tool-system'])
+  assert.deepEqual(entries.map(entryTone), ['user', 'user_post', 'agent', 'tool', 'system'])
+  assert.deepEqual(conversationEvents(entries).map(event => event.id), ['tool-user', 'tool-post', 'tool-agent', 'tool-board', 'tool-system'])
   assert.equal(whiteboardEvents(entries).filter(event => event.kind === 'board').length, 1)
 })
 

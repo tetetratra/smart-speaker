@@ -43,7 +43,7 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := history.Append(types.ConversationRecord{ID: "photo", Role: types.RoleUser, Text: "育てている植物です", Images: images, CreatedAt: testNow.Add(-time.Hour)}); err != nil {
+			if err := history.Append(types.ConversationRecord{ID: "photo", Role: types.RoleUserPost, Text: "育てている植物です", Images: images, CreatedAt: testNow.Add(-time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			payloads := make(chan []map[string]any, 1)
