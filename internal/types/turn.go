@@ -124,6 +124,9 @@ const BrainSource = "brain"
 // BrainRequestMetadataKey は、頭脳AIの話す内容の記録に、どの依頼への答えかを入れる Metadata のキー。
 const BrainRequestMetadataKey = "brain_request"
 
+// BrainNoReplyMetadataKey は、頭脳AIが明示的に無応答を選んだことを示す。
+const BrainNoReplyMetadataKey = "brain_no_reply"
+
 // WakeMetadataKey は、頭脳AIの答えを話すときに半覚醒にすることを伝える Metadata のキー。値は true。
 const WakeMetadataKey = "wake"
 

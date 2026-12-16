@@ -305,3 +305,26 @@ func TestPausedSpeechIsPassedToDecision(t *testing.T) {
 		t.Fatal(req)
 	}
 }
+
+func TestBrainNoReplyEndsOnlyMatchingTurnWithoutSpeaking(t *testing.T) {
+	s := testStage()
+	ctx := context.Background()
+	req := s.userSaid("返答しないで")
+	s.judge(t, req, types.DecisionDelegate)
+	brain := s.next(t).(types.EventBrainRequest)
+	_ = s.next(t) // 音声側ですでに発行された一次応答は、頭脳AIの判断では取り消さない。
+	s.brainSaid(ctx, types.ConversationRecord{Metadata: map[string]any{
+		types.BrainRequestMetadataKey: "other", types.BrainNoReplyMetadataKey: true,
+	}})
+	s.none(t)
+	if s.turn == nil {
+		t.Fatal("無関係なターンを終了しました")
+	}
+	s.brainSaid(ctx, types.ConversationRecord{Metadata: map[string]any{
+		types.BrainRequestMetadataKey: brain.RequestID, types.BrainNoReplyMetadataKey: true,
+	}})
+	s.none(t)
+	if s.turn != nil {
+		t.Fatal("応答を待っているターンを終了しませんでした")
+	}
+}
