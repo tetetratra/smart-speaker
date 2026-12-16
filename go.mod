@@ -10,6 +10,7 @@ require (
 )
 
 require (
+	github.com/bep/imagemeta v1.0.0
 	github.com/dop251/goja v0.0.0-20251201205617-2bb4c724c0f9
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0

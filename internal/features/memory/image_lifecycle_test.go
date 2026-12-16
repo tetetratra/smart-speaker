@@ -39,7 +39,7 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 				t.Fatal(err)
 			}
 			url := "data:image/png;base64," + base64.StdEncoding.EncodeToString(data.Bytes())
-			images, err := history.SaveImages([]string{url})
+			images, err := history.SaveImages([]types.PreparedConversationImage{{Data: data.Bytes(), MediaType: "image/png"}})
 			if err != nil {
 				t.Fatal(err)
 			}

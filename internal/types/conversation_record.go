@@ -64,6 +64,12 @@ type ConversationImage struct {
 	Size      int    `json:"size"`
 }
 
+// PreparedConversationImage は入力の検証・前処理を終えた添付画像。MediaType は Data の画像形式。
+type PreparedConversationImage struct {
+	Data      []byte
+	MediaType string
+}
+
 // ToolResultRecord は tool 実行結果を履歴へ保存するための payload です。
 type ToolResultRecord struct {
 	StartedAt    time.Time

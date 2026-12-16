@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
+	"github.com/tetetratra/smart-speaker/internal/conversation/attachments"
 )
 
 func RegisterHTTP(mux *http.ServeMux, service *Service) {
@@ -38,7 +38,7 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 			return
 		}
 		accepted, err := service.SubmitUser(r.Context(), input.Text, input.ModelShouldRespond == nil || *input.ModelShouldRespond, input.Images...)
-		if errors.Is(err, ErrEmptyText) || errors.Is(err, conversationhistory.ErrInvalidImage) {
+		if errors.Is(err, ErrEmptyText) || errors.Is(err, attachments.ErrInvalidImage) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
