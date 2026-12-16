@@ -1,76 +1,35 @@
 package conversationhistory
 
 import (
-	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"image"
-	_ "image/jpeg"
-	_ "image/png"
-	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
-
-	_ "golang.org/x/image/webp"
 
 	"github.com/google/uuid"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-// MaxImageBytes は1回の発言に添付できる画像の合計サイズ。
-const MaxImageBytes = 20 << 20
-
-var ErrInvalidImage = errors.New("画像は合計20MB以内のJPEG・PNG・WebPを指定してください")
-
 func (s *Store) imagePath(id string) (string, error) {
 	if _, err := uuid.Parse(id); err != nil {
-		return "", ErrInvalidImage
+		return "", err
 	}
 	return filepath.Join(filepath.Dir(s.path), "conversation-images", id), nil
 }
 
-// SaveImages はすべての画像を検証してから保存する。会話の記録には参照だけを入れる。
-func (s *Store) SaveImages(urls []string) ([]types.ConversationImage, error) {
-	images := make([]types.ConversationImage, 0, len(urls))
-	var bodies [][]byte
-	total := 0
-	for _, url := range urls {
-		header, encoded, ok := strings.Cut(url, ",")
-		data, err := base64.StdEncoding.DecodeString(encoded)
-		if !ok || err != nil || len(data) == 0 {
-			return nil, ErrInvalidImage
-		}
-		mediaType := http.DetectContentType(data)
-		if (mediaType != "image/jpeg" && mediaType != "image/png" && mediaType != "image/webp") || header != "data:"+mediaType+";base64" {
-			return nil, ErrInvalidImage
-		}
-		total += len(data)
-		if total > MaxImageBytes {
-			return nil, ErrInvalidImage
-		}
-		// 圧縮されたファイルが小さくても、展開時のメモリが極端に大きくなる画像は受け付けない。
-		config, _, err := image.DecodeConfig(bytes.NewReader(data))
-		if err != nil {
-			return nil, ErrInvalidImage
-		}
-		if int64(config.Width)*int64(config.Height) > 50_000_000 {
-			return nil, fmt.Errorf("%w（1枚5000万画素以内）", ErrInvalidImage)
-		}
-		if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
-			return nil, ErrInvalidImage
-		}
-		images = append(images, types.ConversationImage{ID: uuid.NewString(), MediaType: mediaType, Size: len(data)})
-		bodies = append(bodies, data)
-	}
-	for i, image := range images {
+// SaveImages は検証・前処理済みの画像を保存する。会話の記録には参照だけを入れる。
+func (s *Store) SaveImages(prepared []types.PreparedConversationImage) ([]types.ConversationImage, error) {
+	images := make([]types.ConversationImage, 0, len(prepared))
+	for i, item := range prepared {
+		image := types.ConversationImage{ID: uuid.NewString(), MediaType: item.MediaType, Size: len(item.Data)}
+		images = append(images, image)
 		path, _ := s.imagePath(image.ID)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			s.deleteImages(images[:i])
 			return nil, err
 		}
-		if err := os.WriteFile(path, bodies[i], 0o600); err != nil {
+		if err := os.WriteFile(path, item.Data, 0o600); err != nil {
 			s.deleteImages(images[:i+1])
 			return nil, err
 		}

@@ -96,7 +96,7 @@ func TestBuildConfigDefaults(t *testing.T) {
 	if cfg.ConversationQuietAfter != 5*time.Minute {
 		t.Errorf("ConversationQuietAfter = %s", cfg.ConversationQuietAfter)
 	}
-	if cfg.Memory.HistoryMaxBytes != 100_000 {
+	if cfg.Memory.HistoryMaxBytes != 1_000_000 {
 		t.Errorf("Memory = %+v", cfg.Memory)
 	}
 	if len(cfg.RTCIceAdvertiseIPs) != 0 {

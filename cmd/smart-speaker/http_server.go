@@ -8,6 +8,7 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/app"
 	"github.com/tetetratra/smart-speaker/internal/components/wschat"
+	"github.com/tetetratra/smart-speaker/internal/conversation/attachments"
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	conversationapi "github.com/tetetratra/smart-speaker/internal/features/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
@@ -18,13 +19,14 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtimeServices) (*http.Server, *graph.Stage, error) {
 	mux := http.NewServeMux()
 	if services.Participants != nil {
 		participants.RegisterHTTP(mux, services.Participants)
-		conversationapi.RegisterHTTP(mux, &conversationapi.Service{Participants: services.Participants, History: services.History, Deliver: services.Deliver})
+		registerConversationHTTP(mux, services)
 	}
 	operations := screenoperation.New(services.Deliver)
 	memory.RegisterHTTP(mux, memoryStore, operations)
@@ -45,6 +47,13 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 	}
 	chat := wschat.NewStage(mux, services.Displays, operations, frontendVersion)
 	return server, chat, nil
+}
+
+func registerConversationHTTP(mux *http.ServeMux, services runtimeServices) {
+	conversationapi.RegisterHTTP(mux, &conversationapi.Service{
+		Participants: services.Participants, History: services.History, Deliver: services.Deliver,
+		PrepareImages: func(urls []string) ([]types.PreparedConversationImage, error) { return attachments.Prepare(urls, 960) },
+	})
 }
 
 func closeHTTPServer(server *http.Server) {

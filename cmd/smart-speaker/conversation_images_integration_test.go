@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,7 +21,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/conversationflow"
 	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
 	"github.com/tetetratra/smart-speaker/internal/components/gateway"
-	conversationapi "github.com/tetetratra/smart-speaker/internal/features/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/graph"
@@ -111,7 +111,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 	go func() { done <- g.Run(ctx) }()
 	defer func() { cancel(); <-done; g.Close() }()
 	mux := http.NewServeMux()
-	conversationapi.RegisterHTTP(mux, &conversationapi.Service{History: history, Deliver: gw.Deliver})
+	registerConversationHTTP(mux, runtimeServices{History: history, Deliver: gw.Deliver})
 	post := func(text string, images []string, flag *bool) {
 		t.Helper()
 		body := map[string]any{"text": text, "images": images}
@@ -144,9 +144,17 @@ func testImageResponse(t *testing.T, respond *bool) {
 		return parts
 	}
 	var urls []string
-	for _, shade := range []color.RGBA{{R: 255, A: 255}, {B: 255, A: 255}} {
-		pic := image.NewRGBA(image.Rect(0, 0, 2, 2))
-		pic.Set(0, 0, shade)
+	for i, shade := range []color.RGBA{{R: 255, A: 255}, {B: 255, A: 255}} {
+		bounds := image.Rect(0, 0, 2, 2)
+		if i == 0 {
+			bounds = image.Rect(0, 0, 800, 1600)
+		}
+		pic := image.NewRGBA(bounds)
+		for y := 0; y < bounds.Dy(); y++ {
+			for x := 0; x < bounds.Dx(); x++ {
+				pic.SetRGBA(x, y, shade)
+			}
+		}
 		var data bytes.Buffer
 		if err := png.Encode(&data, pic); err != nil {
 			t.Fatal(err)
@@ -166,7 +174,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 		for _, invalid := range []map[string]any{
 			{"text": " "},
 			{"text": " ", "model_should_respond": false},
-			{"text": " ", "images": []string{"invalid"}, "model_should_respond": false},
+			{"text": " ", "images": []string{urls[0], "invalid"}, "model_should_respond": false},
 			{"text": " ", "images": urls},
 			{"text": " ", "images": urls, "model_should_respond": true},
 		} {
@@ -218,8 +226,16 @@ func testImageResponse(t *testing.T, respond *bool) {
 				imagePositions = append(imagePositions, i)
 			}
 		}
-		if len(images) != 2 || images[0] != urls[0] || images[1] != urls[1] {
-			t.Fatal("画像の順序・内容が違います", len(images))
+		if len(images) != 2 || images[1] != urls[1] {
+			t.Fatal("画像の順序か、小さい画像の内容が違います", len(images))
+		}
+		resized := decodeTestImageURL(t, images[0])
+		actual, err := png.Decode(bytes.NewReader(resized))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if actual.Bounds().Size() != image.Pt(480, 960) || color.RGBAModel.Convert(actual.At(240, 480)) != (color.RGBA{R: 255, A: 255}) {
+			t.Fatal("大きい画像の縦横比か内容が違います", actual.Bounds())
 		}
 		if !strings.Contains(text.String(), "user_post(text_input):") {
 			t.Fatal("投稿がユーザー入力として頭脳AIへ渡りません", text.String())
@@ -256,8 +272,29 @@ func testImageResponse(t *testing.T, respond *bool) {
 	checkImageHistoryPrefix(t, second, third)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+record.Images[0].ID, nil))
-	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
-		t.Fatal(w.Code, w.Header())
+	// 保存・画面・頭脳AIで同じ縮小済みのデータを使う。元画像のファイルは追加しない。
+	var resizedURL string
+	for _, part := range parts {
+		if part["type"] == "input_image" {
+			resizedURL, _ = part["image_url"].(string)
+			break
+		}
+	}
+	want := decodeTestImageURL(t, resizedURL)
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" ||
+		!bytes.Equal(w.Body.Bytes(), want) || record.Images[0].Size != len(want) {
+		t.Fatal("画面・頭脳AI・履歴のサイズは同じ保存済み画像を指す想定です", w.Code, w.Header())
+	}
+	dir := filepath.Join(filepath.Dir(historyPath), "conversation-images")
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 2 {
+		t.Fatal("添付につき1ファイルだけを保存する想定です", err, files)
+	}
+	for _, img := range record.Images {
+		info, err := os.Stat(filepath.Join(dir, img.ID))
+		if err != nil || info.Size() != int64(img.Size) {
+			t.Fatal("添付の保存サイズがメタデータと一致しません", err)
+		}
 	}
 	if err := history.ArchivePrefix([]types.ConversationRecord{record}); err != nil {
 		t.Fatal(err)
@@ -279,7 +316,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 		t.Fatal(err)
 	}
 	restartedMux := http.NewServeMux()
-	conversationapi.RegisterHTTP(restartedMux, &conversationapi.Service{History: reopened})
+	registerConversationHTTP(restartedMux, runtimeServices{History: reopened})
 	w = httptest.NewRecorder()
 	restartedMux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation?since=2000-01-01T00:00:00Z", nil))
 	if w.Code != 200 || strings.Contains(w.Body.String(), record.ID) {
@@ -299,10 +336,8 @@ func testImageResponse(t *testing.T, respond *bool) {
 	if err != nil {
 		t.Fatal("再起動後に元の画像が読めません", err)
 	}
-	for i, img := range original.Images {
-		if gotImages[img.ID] != urls[i] {
-			t.Fatal("再起動後の画像の内容か順序が違います")
-		}
+	if gotImages[original.Images[0].ID] != resizedURL || gotImages[original.Images[1].ID] != urls[1] {
+		t.Fatal("再起動後の画像の内容か順序が違います")
 	}
 }
 
@@ -334,5 +369,53 @@ func checkImageHistoryPrefix(t *testing.T, previous, current []map[string]any) {
 	}
 	if marks != 2 || current[len(current)-2]["prompt_cache_breakpoint"] == nil {
 		t.Fatalf("履歴の境目は前回と今回の2個の想定です: %d", marks)
+	}
+}
+
+func decodeTestImageURL(t *testing.T, url string) []byte {
+	t.Helper()
+	header, encoded, ok := strings.Cut(url, ",")
+	if !ok || header != "data:image/png;base64" {
+		t.Fatal("想定したPNGのデータURLではありません")
+	}
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestConversationHTTPLeavesPreviouslyStoredLargeImageUntouched(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	history, err := conversationhistory.NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 800, 1600))); err != nil {
+		t.Fatal(err)
+	}
+	// 旧実装が保存していた原寸ファイルと記録を用意する。
+	images, err := history.SaveImages([]types.PreparedConversationImage{{Data: data.Bytes(), MediaType: "image/png"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := history.Append(types.ConversationRecord{ID: "legacy", Images: images}); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := conversationhistory.NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	registerConversationHTTP(mux, runtimeServices{History: restarted})
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+images[0].ID, nil))
+	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), data.Bytes()) {
+		t.Fatal("既存の画像に変更が入りました", w.Code)
+	}
+	_, urls, err := restarted.SnapshotWithImages()
+	if err != nil || !bytes.Equal(decodeTestImageURL(t, urls[images[0].ID]), data.Bytes()) {
+		t.Fatal("既存の原寸画像が通常の応答で使えません", err)
 	}
 }
