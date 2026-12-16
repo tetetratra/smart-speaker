@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/tetetratra/smart-speaker/internal/types"
 	_ "golang.org/x/image/webp"
 )
 
@@ -18,16 +19,10 @@ const MaxImageBytes = 20 << 20
 
 var ErrInvalidImage = errors.New("画像は合計20MB以内のJPEG・PNG・WebPを指定してください")
 
-// Image は検証・前処理を終えた画像。MediaType は Data の形式。
-type Image struct {
-	Data      []byte
-	MediaType string
-}
-
 // Prepare は全件を検証し、長辺が maxEdge を超える画像は縮小する。0 以下なら原寸のまま。
 // 受信サイズとデコード前の画素数の制限を、縮小前の画像にも適用する。
-func Prepare(urls []string, maxEdge int) ([]Image, error) {
-	images := make([]Image, 0, len(urls))
+func Prepare(urls []string, maxEdge int) ([]types.PreparedConversationImage, error) {
+	images := make([]types.PreparedConversationImage, 0, len(urls))
 	received, prepared := 0, 0
 	for _, url := range urls {
 		header, encoded, ok := strings.Cut(url, ",")
@@ -54,7 +49,7 @@ func Prepare(urls []string, maxEdge int) ([]Image, error) {
 		if err != nil {
 			return nil, ErrInvalidImage
 		}
-		img := Image{Data: data, MediaType: mediaType}
+		img := types.PreparedConversationImage{Data: data, MediaType: mediaType}
 		if maxEdge > 0 && max(config.Width, config.Height) > maxEdge {
 			img, err = resize(img, src, format, maxEdge)
 			if err != nil {

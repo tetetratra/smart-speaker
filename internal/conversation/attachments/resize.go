@@ -6,10 +6,11 @@ import (
 	"image/jpeg"
 	"image/png"
 
+	"github.com/tetetratra/smart-speaker/internal/types"
 	"golang.org/x/image/draw"
 )
 
-func resize(original Image, src image.Image, format string, limit int) (Image, error) {
+func resize(original types.PreparedConversationImage, src image.Image, format string, limit int) (types.PreparedConversationImage, error) {
 	w, h := src.Bounds().Dx(), src.Bounds().Dy()
 	edge := max(w, h)
 	// 短辺が0になるほど細長い場合も、少なくとも1ピクセル残す。
@@ -21,9 +22,9 @@ func resize(original Image, src image.Image, format string, limit int) (Image, e
 	var out bytes.Buffer
 	if format == "jpeg" {
 		err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: 90})
-		return Image{Data: out.Bytes(), MediaType: "image/jpeg"}, err
+		return types.PreparedConversationImage{Data: out.Bytes(), MediaType: "image/jpeg"}, err
 	}
 	// PNGとWebPの透明度を保つためPNGにする。
 	err := png.Encode(&out, dst)
-	return Image{Data: out.Bytes(), MediaType: "image/png"}, err
+	return types.PreparedConversationImage{Data: out.Bytes(), MediaType: "image/png"}, err
 }

@@ -21,7 +21,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/conversationflow"
 	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
 	"github.com/tetetratra/smart-speaker/internal/components/gateway"
-	"github.com/tetetratra/smart-speaker/internal/conversation/attachments"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/graph"
@@ -397,7 +396,7 @@ func TestConversationHTTPLeavesPreviouslyStoredLargeImageUntouched(t *testing.T)
 		t.Fatal(err)
 	}
 	// 旧実装が保存していた原寸ファイルと記録を用意する。
-	images, err := history.SaveImages([]attachments.Image{{Data: data.Bytes(), MediaType: "image/png"}})
+	images, err := history.SaveImages([]types.PreparedConversationImage{{Data: data.Bytes(), MediaType: "image/png"}})
 	if err != nil {
 		t.Fatal(err)
 	}

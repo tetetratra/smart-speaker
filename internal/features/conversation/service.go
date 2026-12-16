@@ -22,7 +22,7 @@ type Service struct {
 	History      *conversationhistory.Store
 	Deliver      func(context.Context, types.ConversationInput) error
 	// PrepareImages は添付の検証と前処理。nil なら検証だけ行う。
-	PrepareImages func([]string) ([]attachments.Image, error)
+	PrepareImages func([]string) ([]types.PreparedConversationImage, error)
 }
 
 // Submit は名前の登録を終えてから入力を渡す。頭脳AIの完了は待たない。
@@ -58,7 +58,7 @@ func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespon
 	if len(imageURLs) > 0 {
 		prepare := s.PrepareImages
 		if prepare == nil {
-			prepare = func(urls []string) ([]attachments.Image, error) { return attachments.Prepare(urls, 0) }
+			prepare = func(urls []string) ([]types.PreparedConversationImage, error) { return attachments.Prepare(urls, 0) }
 		}
 		prepared, err := prepare(imageURLs)
 		if err != nil {

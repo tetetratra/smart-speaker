@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 
 	"github.com/google/uuid"
-	"github.com/tetetratra/smart-speaker/internal/conversation/attachments"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -20,7 +19,7 @@ func (s *Store) imagePath(id string) (string, error) {
 }
 
 // SaveImages は検証・前処理済みの画像を保存する。会話の記録には参照だけを入れる。
-func (s *Store) SaveImages(prepared []attachments.Image) ([]types.ConversationImage, error) {
+func (s *Store) SaveImages(prepared []types.PreparedConversationImage) ([]types.ConversationImage, error) {
 	images := make([]types.ConversationImage, 0, len(prepared))
 	for i, item := range prepared {
 		image := types.ConversationImage{ID: uuid.NewString(), MediaType: item.MediaType, Size: len(item.Data)}

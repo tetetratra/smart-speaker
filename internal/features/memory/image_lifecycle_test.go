@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tetetratra/smart-speaker/internal/conversation/attachments"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -40,7 +39,7 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 				t.Fatal(err)
 			}
 			url := "data:image/png;base64," + base64.StdEncoding.EncodeToString(data.Bytes())
-			images, err := history.SaveImages([]attachments.Image{{Data: data.Bytes(), MediaType: "image/png"}})
+			images, err := history.SaveImages([]types.PreparedConversationImage{{Data: data.Bytes(), MediaType: "image/png"}})
 			if err != nil {
 				t.Fatal(err)
 			}
