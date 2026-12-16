@@ -81,6 +81,13 @@ curl -X POST http://127.0.0.1:18082/debug/utterance -d '{"text":"割り込み後
 curl -X POST http://127.0.0.1:18082/debug/utterance -d '{"text":"ホワイトボード:今日の予定"}'
 ```
 
+偽APIのエラーは、次の操作で切り替えられます。メッセージを設定して画面から文章を送ると、ホワイトボードと会話履歴でAPIのエラーメッセージを確認できます。空文字に戻すと通常の応答へ戻ります。
+
+```sh
+curl -X POST http://127.0.0.1:18082/debug/api-error -d '{"message":"API verification error"}'
+curl -X POST http://127.0.0.1:18082/debug/api-error -d '{"message":""}'
+```
+
 ## 外部サービス連携の設定
 
 ### MCP サーバー
