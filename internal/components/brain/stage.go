@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -182,12 +183,19 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			if ctx.Err() != nil {
 				return
 			}
+			notice := failedText
 			if usedRecall {
 				// APIのエラー本文に、送信した履歴や画像の一部が含まれる場合がある。
-				err = fmt.Errorf("履歴の確認後にモデルの呼び出しに失敗しました")
+				var apiError *openaiapi.Error
+				if strings.HasPrefix(err.Error(), "413 ") || (errors.As(err, &apiError) && apiError.Code == "context_length_exceeded") {
+					err = errors.New("取得した会話や画像がモデルで一度に扱える量を超えました")
+					notice = "取得した会話や画像が一度に扱える量を超えたため、日時の範囲や画像を絞るよう短く伝えてください。"
+				} else {
+					err = errors.New("履歴の確認後にモデルの呼び出しに失敗しました")
+				}
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
-			s.reply(ctx, req, failedText, inputSender(req), err.Error())
+			s.reply(ctx, req, notice, inputSender(req), err.Error())
 			return
 		}
 		previous, input = out.id, nil
