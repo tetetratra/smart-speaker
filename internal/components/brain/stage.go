@@ -22,6 +22,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/graph"
+	"github.com/tetetratra/smart-speaker/internal/openaiapi"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -167,7 +168,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				return
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
-			s.say(ctx, req, failedText, inputSender(req))
+			s.reply(ctx, req, failedText, inputSender(req), err.Error())
 			return
 		}
 		previous, input = out.id, nil
@@ -244,13 +245,17 @@ const abortedText = "[ユーザーが話し足したため、頭脳AIは考え�
 // say は話す内容を記録として返す。
 // 頭脳AIが用意した内容を画面でも確認できるよう、realtime-response に渡す本文を記録係から画面へ送る。
 func (s *stage) say(ctx context.Context, req types.BrainRequest, text, recipient string) {
+	s.reply(ctx, req, text, recipient, "")
+}
+
+func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, recipient, responseError string) {
 	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
 	if req.Wake {
 		metadata[types.WakeMetadataKey] = true
 	}
 	text = speakable(text)
 	log.Printf("brain: 依頼 %s 応答 %q", req.RequestID, text)
-	s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano()), Role: types.RoleBackground, Text: text,
+	s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano()), Role: types.RoleBackground, Text: text, Error: responseError,
 		Sender: types.BrainSource, Recipient: recipient, GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, false)
 }
 
@@ -408,10 +413,11 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(resp.Body)
-		return output{}, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(msg)))
+		return output{}, openaiapi.ResponseError(resp.Status, msg)
 	}
 	var decoded struct {
 		ID     string            `json:"id"`
+		Error  *openaiapi.Error  `json:"error"`
 		Output []json.RawMessage `json:"output"`
 		Usage  struct {
 			InputTokens        int `json:"input_tokens"`
@@ -424,6 +430,9 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
 		return output{}, fmt.Errorf("応答の読み取り: %w", err)
+	}
+	if decoded.Error != nil {
+		return output{}, decoded.Error
 	}
 	log.Printf("brain: 使用量 入力=%d（キャッシュ=%d、書き込み=%d） 出力=%d", decoded.Usage.InputTokens, decoded.Usage.InputTokensDetails.CachedTokens,
 		decoded.Usage.InputTokensDetails.CacheWriteTokens, decoded.Usage.OutputTokens)

@@ -590,10 +590,13 @@ func TestMemorizeOldKeepsRecordsWhenExtractionFails(t *testing.T) {
 	history := newTestHistory(t, at("old", 48*time.Hour), at("recent", time.Hour))
 	done := make(chan struct{})
 	creator := &fakeOperationCreator{err: errors.New("抽出失敗"), onCreate: func() { close(done) }}
-	newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[1:])).MemorizeOld(context.Background(), history)
+	hook := newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[1:]))
+	hook.MemorizeOld(context.Background(), history)
 	<-done
-	// 失敗後に消されないことを、少し待ってから確かめる。
-	time.Sleep(50 * time.Millisecond)
+	input := hook.waitNotice(t)
+	if input.Record.Error != "抽出失敗" || input.UserAlreadyKnows || !input.ModelAlreadyKnows {
+		t.Fatal(input)
+	}
 	waitHistory(t, history, "old", "recent")
 }
 

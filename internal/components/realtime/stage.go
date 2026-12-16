@@ -199,7 +199,7 @@ func (s *stage) forward(ctx context.Context, node *graph.Stage) {
 	}
 }
 
-// status は接続状態を画面へ知らせる。画面には状態だけを出すので、エラーの中身はログに残す。
+// status は接続状態を画面へ知らせる。エラーの詳細はログと会話の記録に残す。
 func (s *stage) status(ctx context.Context, status, message string) {
 	if message != "" {
 		log.Printf("Realtime: %s: %s", status, message)
@@ -259,7 +259,7 @@ func (s *stage) run(ctx context.Context) {
 			continue
 		}
 		if in.err != nil {
-			s.disconnect(ctx, in.err)
+			s.apiError(ctx, in.err)
 			continue
 		}
 		if in.conn != nil {
@@ -309,6 +309,17 @@ func (s *stage) connect(ctx context.Context) {
 	}()
 }
 
+// apiError はAPIの失敗を通常の会話記録で知らせ、接続を切り直す。
+func (s *stage) apiError(ctx context.Context, err error) {
+	s.disconnect(ctx, err)
+	s.recordAPIError(ctx, err)
+}
+
+func (s *stage) recordAPIError(ctx context.Context, err error) {
+	s.saveRecord(ctx, types.ConversationRecord{ID: fmt.Sprintf("%d/api-error/%d", s.epoch, time.Now().UnixNano()), Role: types.RoleSystem,
+		Source: types.RealtimeSource, Text: "Realtime APIの呼び出しに失敗しました。", Error: err.Error(), CreatedAt: time.Now()}, false)
+}
+
 func (s *stage) disconnect(ctx context.Context, err error) {
 	s.epoch++ // キューに残る旧接続のイベントを、その場で失効させる。
 	if s.transport != nil {
@@ -336,6 +347,7 @@ func (s *stage) disconnect(ctx context.Context, err error) {
 	// 話し終わりや書き起こしが届かなくなるので、止めていた読み上げを再開する。旧応答の音声は、すぐ後で世代を進めて捨てる。
 	s.cfg.Pause.Reset()
 	s.status(ctx, "error", err.Error())
+
 	// 接続をまたいだ旧応答を次の世代へ付け替えない。
 	if change, ok := s.controller.Start("disconnect/" + strconv.FormatUint(s.epoch, 10)); ok {
 		s.emit(ctx, types.EventGenerationChanged{GenerationChanged: change})

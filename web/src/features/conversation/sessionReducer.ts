@@ -119,7 +119,9 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
     }
     case 'realtime_status': {
       const recognition: RecognitionStatus = message.status === 'connected' ? 'idle' : message.status === 'error' ? 'error' : 'connecting'
-      return { ...state, recognition }
+      return { ...state, recognition,
+        ...(message.status === 'error' ? { speaking: false, waitingForResponse: false } : {}),
+      }
     }
     case 'speech_start':
       // 音声の検出だけでは文章が増えていないため、非表示や返答待ちの状態は変えない。
