@@ -30,6 +30,18 @@ import (
 
 // HTTP受付から記録・頭脳AI・読み上げ依頼までを通し、画像が履歴と同じ寿命で渡ることを確認する。
 func TestConversationImagesReachBrainAndSpokenReply(t *testing.T) {
+	yes, no := true, false
+	for _, tc := range []struct {
+		name    string
+		respond *bool
+	}{
+		{"default", nil}, {"explicit true", &yes}, {"history only", &no},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testImageResponse(t, tc.respond) })
+	}
+}
+
+func testImageResponse(t *testing.T, respond *bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))
@@ -80,14 +92,21 @@ func TestConversationImagesReachBrainAndSpokenReply(t *testing.T) {
 	defer func() { cancel(); <-done; g.Close() }()
 	mux := http.NewServeMux()
 	conversationapi.RegisterHTTP(mux, &conversationapi.Service{History: history, Deliver: gw.Deliver})
-	send := func(images []string) []map[string]any {
+	post := func(text string, images []string, flag *bool) {
 		t.Helper()
-		raw, _ := json.Marshal(map[string]any{"text": "画像の違いを教えて", "images": images})
+		body := map[string]any{"text": text, "images": images}
+		if flag != nil {
+			body["model_should_respond"] = *flag
+		}
+		raw, _ := json.Marshal(body)
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/conversation/user", bytes.NewReader(raw)))
 		if w.Code != 202 {
 			t.Fatal(w.Code, w.Body.String())
 		}
+	}
+	reply := func() []map[string]any {
+		t.Helper()
 		var parts []map[string]any
 		select {
 		case parts = <-received:
@@ -114,9 +133,55 @@ func TestConversationImagesReachBrainAndSpokenReply(t *testing.T) {
 		}
 		urls = append(urls, "data:image/png;base64,"+base64.StdEncoding.EncodeToString(data.Bytes()))
 	}
-	parts := send(urls)
+	send := func() []map[string]any {
+		t.Helper()
+		post("画像の違いを教えて", nil, nil)
+		return reply()
+	}
+	text := "画像の違いを教えて"
+	if respond != nil && !*respond {
+		text = " \t "
+	}
+	if respond != nil && !*respond {
+		for _, invalid := range []map[string]any{
+			{"text": " "},
+			{"text": " ", "model_should_respond": false},
+			{"text": " ", "images": []string{"invalid"}, "model_should_respond": false},
+			{"text": " ", "images": urls},
+			{"text": " ", "images": urls, "model_should_respond": true},
+		} {
+			raw, err := json.Marshal(invalid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/conversation/user", bytes.NewReader(raw)))
+			if w.Code != http.StatusBadRequest {
+				t.Fatal(w.Code, w.Body.String())
+			}
+		}
+	}
+	post(text, urls, respond)
+	if respond != nil && !*respond {
+		deadline := time.Now().Add(3 * time.Second)
+		for len(history.Snapshot()) == 0 && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		if len(history.Snapshot()) != 1 {
+			t.Fatal("画像付きの記録が保存されません")
+		}
+		select {
+		case <-received:
+			t.Fatal("保存時に頭脳AIが呼ばれました")
+		case <-spoken:
+			t.Fatal("保存時に読み上げが発生しました")
+		case <-time.After(50 * time.Millisecond):
+		}
+		post("画像の違いを教えて", nil, nil)
+	}
+	parts := reply()
 	record := history.Snapshot()[0]
-	if len(record.Images) != 2 || record.Text != "画像の違いを教えて" {
+	if len(record.Images) != 2 || record.Text != strings.TrimSpace(text) {
 		t.Fatal(record)
 	}
 	check := func(parts []map[string]any) {
@@ -141,7 +206,7 @@ func TestConversationImagesReachBrainAndSpokenReply(t *testing.T) {
 		}
 	}
 	check(parts)
-	check(send(nil))
+	check(send())
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+record.Images[0].ID, nil))
 	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
@@ -150,7 +215,7 @@ func TestConversationImagesReachBrainAndSpokenReply(t *testing.T) {
 	if err := history.Remove([]string{record.ID}); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range send(nil) {
+	for _, part := range send() {
 		if part["type"] == "input_image" {
 			t.Fatal("削除された履歴の画像が再送されています")
 		}

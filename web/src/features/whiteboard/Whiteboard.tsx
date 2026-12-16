@@ -81,7 +81,8 @@ export function Whiteboard({ tools, speech, history = false }: { tools: HistoryE
           const entry = event.entry
           const isSpeech = history && entry.name !== 'http' && entry.kind === 'inbound' && (entry.role === 'user' || entry.role === 'agent')
           const name = isSpeech ? (entry.role === 'user' ? 'ユーザー' : 'AI') : entry.name
-          const title = (isSpeech && entry.kind === 'inbound' ? entry.text : entry.title)?.trim()
+          const title = (isSpeech && entry.kind === 'inbound' ? entry.text : entry.title)?.trim() ||
+            (entry.kind === 'inbound' && !entry.text?.trim() && entry.images?.length ? '画像のみ' : undefined)
           const tone = !history && (entry.role === 'user' || entry.role === 'agent') && !entry.error ? 'system' : entryTone(entry)
           return (
             <details key={event.id} className="live-board-event live-tool-entry" onToggle={event => {
@@ -97,8 +98,7 @@ export function Whiteboard({ tools, speech, history = false }: { tools: HistoryE
               <div className="live-tool-entry-body">
                 {entry.kind === 'inbound' ? <>
                   <p>{new Date(event.timestamp).toLocaleString('ja-JP')}<br />出どころ: {entry.name}{entry.error && <><br />失敗: {entry.error}</>}</p>
-                  <h3>モデルに渡した本文</h3>
-                  <pre>{entry.text}</pre>
+                  {entry.text && <><h3>モデルに渡した本文</h3><pre>{entry.text}</pre></>}
                   {entry.images?.map(image => <img key={image.id} className="live-history-image"
                     src={apiURL(`/api/conversation/images/${image.id}`)} alt="会話に添付した画像" loading="lazy" />)}
                 </> : <>

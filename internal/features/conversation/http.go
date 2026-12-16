@@ -19,8 +19,9 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 			return
 		}
 		var input struct {
-			Text   string   `json:"text"`
-			Images []string `json:"images"`
+			Text               string   `json:"text"`
+			Images             []string `json:"images"`
+			ModelShouldRespond *bool    `json:"model_should_respond"`
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 30<<20))
 		if err := decoder.Decode(&input); err != nil {
@@ -36,7 +37,7 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 			http.Error(w, "JSONは1件だけ指定してください", http.StatusBadRequest)
 			return
 		}
-		accepted, err := service.SubmitUser(r.Context(), input.Text, input.Images...)
+		accepted, err := service.SubmitUser(r.Context(), input.Text, input.ModelShouldRespond == nil || *input.ModelShouldRespond, input.Images...)
 		if errors.Is(err, ErrEmptyText) || errors.Is(err, conversationhistory.ErrInvalidImage) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
