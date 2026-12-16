@@ -21,8 +21,6 @@ type Backend struct {
 	conn       *websocket.Conn
 	count      int
 	text, user string
-	// notice は、直前に Realtime の会話へ足された system の知らせ（頭脳AIの話す内容など）。
-	notice string
 }
 
 // whiteboardPrefix で始まる発話は、振り分けで頭脳AIに任せ、頭脳AIがツール（set_whiteboard）を呼ぶ。
@@ -130,12 +128,6 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 		case "conversation.item.delete":
 			b.send(map[string]any{"type": "conversation.item.deleted", "item_id": m["item_id"]})
 		case "conversation.item.create":
-			if item, _ := m["item"].(map[string]any); item["role"] == "system" {
-				content, _ := item["content"].([]any)
-				if len(content) > 0 {
-					b.notice, _ = content[0].(map[string]any)["text"].(string)
-				}
-			}
 			b.send(map[string]any{"type": "conversation.item.added", "item": m["item"], "previous_item_id": m["previous_item_id"]})
 		case "response.create":
 			// 会話の外の応答のうち、書き起こしには話したことにした文をそのまま返す。
@@ -163,11 +155,6 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 			responseID, itemID := fmt.Sprintf("response%d", b.count), fmt.Sprintf("assistant%d", b.count)
 			metadata := m["response"].(map[string]any)["metadata"]
 			text := "確認しました。\n" + b.text + "。続けて話してください。"
-			// 頭脳AIの話す内容が届いていれば、それを伝える。
-			if _, answer, ok := strings.Cut(b.notice, brainAnswerPrefix); ok {
-				answer, _, _ = strings.Cut(answer, "\n")
-				text = answer + "。"
-			}
 			events := []any{
 				map[string]any{"type": "response.created", "response": map[string]any{"id": responseID, "metadata": metadata}},
 				map[string]any{"type": "conversation.item.added", "previous_item_id": b.user, "item": map[string]any{"id": itemID}},
@@ -187,9 +174,6 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
-
-// brainAnswerPrefix は、偽の頭脳AIが返す話す内容の書き出し。
-const brainAnswerPrefix = "頭脳AIの答え: "
 
 // decisions は Decisions API の代わり。ホワイトボードの依頼は頭脳AIに任せ、相槌は応答しない。それ以外は Realtime がそのまま返す。
 func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
@@ -257,10 +241,10 @@ func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
 		content, _, _ = strings.Cut(prompt[i+len(whiteboardPrefix):], "\n")
 		content = strings.TrimSpace(content)
 	}
-	reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": brainAnswerPrefix + "ホワイトボードに書いたよ"})
+	reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": "ホワイトボードに書いたよ。", "reference": "会話AIだけが参照する補足です。", "no_reply": false})
 	output := []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(reply)}}}}
 	if images > 0 {
-		reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": fmt.Sprintf("画像%d枚を受け取りました。これはローカル確認用の応答です。", images)})
+		reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": fmt.Sprintf("画像%d枚を受け取りました。これはローカル確認用の応答です。", images), "reference": "", "no_reply": false})
 		output = []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(reply)}}}}
 	} else if payload.Input[len(payload.Input)-1]["type"] != "function_call_output" {
 		arguments, _ := json.Marshal(map[string]string{"content": content})

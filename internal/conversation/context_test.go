@@ -71,3 +71,16 @@ func TestHistoryBytesCountsRestoredRecords(t *testing.T) {
 		t.Fatalf("HistoryBytes(nil) = %d, want 0", got)
 	}
 }
+
+func TestReferenceIsContextAndCountsTowardHistorySize(t *testing.T) {
+	record := types.ConversationRecord{Role: types.RoleBackground, Text: "読めるよ。", Reference: "補足の文章"}
+	context := ContextRecord(record)
+	if !strings.Contains(context, "補足（読み上げない）: 補足の文章") {
+		t.Fatal(context)
+	}
+	without := record
+	without.Reference = ""
+	if HistoryBytes([]types.ConversationRecord{record}) <= HistoryBytes([]types.ConversationRecord{without}) {
+		t.Fatal("補足も履歴の容量に含める必要があります")
+	}
+}

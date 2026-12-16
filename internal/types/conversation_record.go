@@ -28,10 +28,12 @@ const (
 
 // ConversationRecord は LLM に渡す会話履歴の1件です。
 type ConversationRecord struct {
-	ID     string
-	Role   string
-	Text   string
-	Images []ConversationImage `json:",omitempty"`
+	ID   string
+	Role string
+	Text string
+	// Reference は読み上げず、後の会話の回答に使う補足。
+	Reference string              `json:",omitempty"`
+	Images    []ConversationImage `json:",omitempty"`
 	// SenderとRecipientは外部の会話相手の識別名。Recipientが空ならユーザー宛て。
 	Sender       string `json:",omitempty"`
 	Recipient    string `json:",omitempty"`

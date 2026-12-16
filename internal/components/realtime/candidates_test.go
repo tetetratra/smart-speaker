@@ -72,7 +72,7 @@ func TestRequestWithTextSpeaksIt(t *testing.T) {
 	s := newTestStage(t)
 	gen := s.cfg.Generation.Current()
 	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: gen, Text: "予定をのぞいてみるね"}})
-	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: gen, Notice: "## 用意した内容\n会議が1件"}})
+	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: gen, Text: "会議が1件あるよ。"}})
 	create := popCommand(t, s, "conversation.item.create")
 	item := create["item"].(map[string]any)
 	id := item["id"].(string)
@@ -84,10 +84,17 @@ func TestRequestWithTextSpeaksIt(t *testing.T) {
 	if text.ItemID != id || text.Text != "予定をのぞいてみるね" || text.GenerationID != gen || !done.Done || done.ItemID != id {
 		t.Fatal(text, done)
 	}
-	// 続く頭脳AIの答えは、ふつうの応答として作らせる。
-	if response, notice := popResponse(t, s); response == nil || !strings.Contains(notice, "会議が1件") {
-		t.Fatal(response, notice)
+	// 続く頭脳AIの答えも、生成を挟まず同じ入口で読み上げる。
+	answer := popCommand(t, s, "conversation.item.create")["item"].(map[string]any)
+	if answer["role"] != "assistant" || answer["content"].([]any)[0].(map[string]any)["text"] != "会議が1件あるよ。" {
+		t.Fatal(answer)
 	}
+	answerText := (<-s.response.Downstream).(types.EventResponseText)
+	answerDone := (<-s.response.Downstream).(types.EventResponseText)
+	if answerText.Text != "会議が1件あるよ。" || answerText.GenerationID != gen || !answerDone.Done {
+		t.Fatal(answerText, answerDone)
+	}
+	noCommand(t, s)
 	s.sent(context.Background(), types.AudioFrame{GenerationID: gen, ItemID: id, SegmentID: id + "/0", Final: true, Text: "予定をのぞいてみるね"})
 	record := (<-s.response.Downstream).(types.EventConversationInput).Record
 	if record.Role != types.RoleAgent || record.Text != "予定をのぞいてみるね" || record.ID != fmt.Sprintf("%d/%s/0", s.epoch, id) {

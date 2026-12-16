@@ -104,7 +104,7 @@ func TestDelegateDecisionAsksBrainAndSendsFirstResponseThenAnswer(t *testing.T) 
 	}
 	s.brainAnswered(brain.RequestID, "明後日がよい")
 	answer := s.next(t).(types.EventResponseRequest)
-	if !strings.Contains(answer.Notice, "明後日がよい") || answer.GenerationID != gen || answer.NewGeneration {
+	if !strings.Contains(answer.Text, "明後日がよい") || answer.GenerationID != gen || answer.NewGeneration {
 		t.Fatal(answer)
 	}
 	if s.turn != nil {
@@ -158,7 +158,7 @@ func TestBackchannelKeepsTurn(t *testing.T) {
 		}
 		s.brainAnswered(brain.RequestID, "晴れ")
 		answer := s.next(t).(types.EventResponseRequest)
-		if !strings.Contains(answer.Notice, "晴れ") || answer.GenerationID != gen {
+		if !strings.Contains(answer.Text, "晴れ") || answer.GenerationID != gen {
 			t.Fatal(choice, answer)
 		}
 	}
@@ -193,7 +193,7 @@ func TestOutOfTurnAnswerIsHeldDuringTurn(t *testing.T) {
 		t.Fatal("ターンの応答より先に、ためた依頼を流しました", res)
 	}
 	held := s.next(t).(types.EventResponseRequest)
-	if !held.NewGeneration || !strings.Contains(held.Notice, "テストが直ったよ") {
+	if !held.NewGeneration || !strings.Contains(held.Text, "テストが直ったよ") {
 		t.Fatal(held)
 	}
 }
@@ -326,5 +326,22 @@ func TestBrainNoReplyEndsOnlyMatchingTurnWithoutSpeaking(t *testing.T) {
 	s.none(t)
 	if s.turn != nil {
 		t.Fatal("応答を待っているターンを終了しませんでした")
+	}
+}
+
+// 頭脳AIの本文と補足は、一次応答待ちでも対のまま持ち、完成文を生成し直させない。
+func TestBrainTextAndReferenceFollowHeldAnswer(t *testing.T) {
+	s := testStage()
+	s.committedUtterance(t, "1/u1")
+	req := s.saidWithID(t, "1/u1", "画像を説明して")
+	gen := s.judge(t, req, types.DecisionDelegate)
+	brain := s.next(t).(types.EventBrainRequest)
+	s.brainSaid(context.Background(), types.ConversationRecord{Text: "画像を読めるよ。", Reference: "下端は切れている。", Metadata: map[string]any{types.BrainRequestMetadataKey: brain.RequestID}})
+	s.none(t)
+	s.candidate("1/u1", types.CandidateFirst, "見てみるね。", true)
+	s.next(t)
+	answer := s.next(t).(types.EventResponseRequest)
+	if answer.Text != "画像を読めるよ。" || answer.Reference != "下端は切れている。" || answer.Notice != "" || answer.GenerationID != gen {
+		t.Fatal(answer)
 	}
 }

@@ -44,13 +44,15 @@ type BrainRequest struct {
 }
 
 // ResponseRequest は、realtime-response への応答依頼。system の item に Notice を足してから応答を作らせる。
-// Text があれば応答は作らせず、その文章を Realtime の会話に足して、そのまま話させる（先に作っておいた候補を使うとき）。
+// Text があれば応答は作らせず、その文章を Realtime の会話に足して、そのまま話させる。
 type ResponseRequest struct {
 	GenerationID GenerationID
-	// Notice は、system の item に時刻と一緒に入れる文（頭脳AIの話す内容、この応答だけへの指示）。
+	// Notice は、system の item に時刻と一緒に入れる、この応答だけへの指示。
 	Notice string
 	// Text は、そのまま話させる文章。
 	Text string
+	// Reference は読み上げず、会話AIへ渡す補足。
+	Reference string
 	// NewGeneration は、応答の前に新しい世代を始めることを表す。ターンの外で話すとき（後から届いた記録への対応）に使う。
 	NewGeneration bool
 	// Wake は、待機が終わって話し始めるときに半覚醒にし、会話の時計を進めることを表す。

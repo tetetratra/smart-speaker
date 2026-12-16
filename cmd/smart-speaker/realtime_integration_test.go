@@ -18,6 +18,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/localverify"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 	opus "gopkg.in/hraban/opus.v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"nhooyr.io/websocket"
@@ -41,7 +42,27 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	backend, handler := localverify.New(ctx)
-	fake := httptest.NewServer(handler)
+	var ttsMu sync.Mutex
+	var ttsTexts []string
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tts" {
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			r.Body = io.NopCloser(strings.NewReader(string(raw)))
+			var payload struct{ Text string }
+			if err := json.Unmarshal(raw, &payload); err != nil {
+				t.Error(err)
+				return
+			}
+			ttsMu.Lock()
+			ttsTexts = append(ttsTexts, payload.Text)
+			ttsMu.Unlock()
+		}
+		handler.ServeHTTP(w, r)
+	}))
 	defer fake.Close()
 	cfg := app.Config{APIKey: "local", RealtimeEndpoint: strings.Replace(fake.URL, "http", "ws", 1) + "/realtime", Memory: app.MemoryConfig{Model: "local"},
 		DecisionsEndpoint:       fake.URL + "/decisions",
@@ -388,6 +409,12 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 				answered = true
 			}
 		}
+	}
+	ttsMu.Lock()
+	synthesized := strings.Join(ttsTexts, "")
+	ttsMu.Unlock()
+	if !strings.Contains(synthesized, "ホワイトボードに書いたよ。") || strings.Contains(synthesized, "会話AIだけが参照する補足") {
+		t.Fatalf("頭脳AIの本文だけをTTSへ渡す必要があります: %q", synthesized)
 	}
 	t.Log("発話の確定→候補の作成→振り分け→一次応答の候補の読み上げ→頭脳AIのツール呼び出し（set_whiteboard）→話す内容の読み上げを確認")
 	if reminder {

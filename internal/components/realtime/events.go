@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 type serverEvent struct {
@@ -291,7 +292,7 @@ func (s *stage) makeCandidates(ctx context.Context, req types.ResponseCandidates
 	s.flushExternal()
 	// 日時の知らせは、ふつうの応答と同じく会話の末尾に足す。候補ごとに instructions を変えるとキャッシュが効かなくなるため、
 	// instructions を変えるのは、この候補だけへの指示（Notice）がある候補だけにする。
-	s.sendNotice(time.Now(), "")
+	s.sendNotice(time.Now(), s.playbackNotice())
 	for _, c := range req.Candidates {
 		response := map[string]any{"conversation": "none", "output_modalities": []string{"text"},
 			"metadata": map[string]string{candidateKindKey: string(c.Kind), candidateUtteranceKey: req.UtteranceID}}
@@ -338,13 +339,19 @@ func (s *stage) failCandidates(ctx context.Context) {
 // speak は、渡された文章（先に作っておいた候補）を assistant の item として会話に足し、その item の ID で読み上げへ流す。
 // 読み上げ済みの記録や、遮られたときの修復は、ふつうの応答と同じくこの ID で扱える。
 func (s *stage) speak(ctx context.Context, gen types.GenerationID, text string) {
-	id := "item_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:24]
-	s.transport.send(map[string]any{"type": "conversation.item.create", "item": map[string]any{"id": id, "type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": text}}}})
+	id := s.addAssistantText(text)
 	s.items[id] = &assistantItem{generation: gen, generated: text}
 	s.itemOrder = append(s.itemOrder, id)
 	s.pendingOutput[id] = true
 	s.emit(ctx, types.EventResponseText{ResponseText: types.ResponseText{GenerationID: gen, ResponseID: id, ItemID: id, Text: text}})
 	s.emit(ctx, types.EventResponseText{ResponseText: types.ResponseText{GenerationID: gen, ResponseID: id, ItemID: id, Done: true}})
+}
+
+// addAssistantText は、今のセッションにアシスタントの文章を足す。
+func (s *stage) addAssistantText(text string) string {
+	id := "item_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:24]
+	s.transport.send(map[string]any{"type": "conversation.item.create", "item": map[string]any{"id": id, "type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": text}}}})
+	return id
 }
 
 // outputText は応答の文章の差分を読み上げへ流し、読み上げ前に止めたときの補正に使えるよう覚えておく。
@@ -432,20 +439,6 @@ func (s *stage) maybeRespond(ctx context.Context) {
 		s.awake = true
 		s.emit(ctx, types.EventConversationActive{})
 	}
-	// 先に作っておいた候補を話すときは、応答を作らせずに会話へ足して流す。続けて次の依頼も送れる。
-	if req.Text != "" {
-		s.pendingRequests = s.pendingRequests[1:]
-		s.speak(ctx, req.GenerationID, req.Text)
-		s.maybeRespond(ctx)
-		return
-	}
-	s.externalRequested = make(map[string]bool, len(s.externalPending))
-	for id := range s.externalPending {
-		if !s.externalApplied[id] {
-			continue
-		}
-		s.externalRequested[id] = true
-	}
 	s.pendingRequests = s.pendingRequests[1:]
 	gen := req.GenerationID
 	if req.NewGeneration {
@@ -453,8 +446,24 @@ func (s *stage) maybeRespond(ctx context.Context) {
 		s.emit(ctx, types.EventGenerationChanged{GenerationChanged: change})
 		gen = change.GenerationID
 	}
+	// 完成した文章は作り手によらず同じ入口で、会話への追加と読み上げを行う。
+	if req.Text != "" {
+		if req.Reference != "" {
+			// 補足はユーザーの新しい入力ではなく、今の会話だけで使う。
+			s.addAssistantText("補足（読み上げない）: " + req.Reference)
+		}
+		s.speak(ctx, gen, req.Text)
+		s.maybeRespond(ctx)
+		return
+	}
+	s.externalRequested = make(map[string]bool, len(s.externalPending))
+	for id := range s.externalPending {
+		if s.externalApplied[id] {
+			s.externalRequested[id] = true
+		}
+	}
 	response := map[string]any{"output_modalities": []string{"text"}, "metadata": map[string]string{"generation": strconv.FormatUint(uint64(gen), 10)}}
-	s.sendNotice(time.Now(), strings.TrimSpace(req.Notice))
+	s.sendNotice(time.Now(), strings.TrimSpace(req.Notice+"\n"+s.playbackNotice()))
 	s.transport.send(map[string]any{"type": "response.create", "response": response})
 	// response.createdを受信するまでの二重開始を防ぐ。
 	s.active = "pending"
@@ -471,6 +480,7 @@ func (s *stage) repairInterrupted() bool {
 		if item.generation >= s.cfg.Generation.Current() || sameSpokenText(item.generated, item.sent) {
 			continue
 		}
+		s.sendNotice(time.Now(), unreadNotice(item))
 		replacement := "item_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:24]
 		previous := s.previous[id]
 		if previous == "" {
@@ -511,4 +521,35 @@ func sameSpokenText(a, b string) bool {
 		}, s)
 	}
 	return normalize(a) == normalize(b)
+}
+
+// playbackNotice は、候補生成が割り込み判定より先でも、送り終えた欠片と未読本文を区別できるようにする。
+func (s *stage) playbackNotice() string {
+	var notices []string
+	for _, id := range s.itemOrder {
+		if item := s.items[id]; item != nil && s.pendingOutput[id] && !sameSpokenText(item.generated, item.sent) {
+			notices = append(notices, unreadNotice(item))
+		}
+	}
+	return strings.Join(notices, "\n")
+}
+
+func unreadNotice(item *assistantItem) string {
+	return "読み上げの進捗です。新しい依頼ではありません。同じ本文の古い進捗より、この進捗を優先してください。\n" +
+		"送り終えた欠片: " + item.sent + "\n" +
+		"未読本文（途中で止めた欠片の先頭から）: " + unreadText(item.generated, item.sent)
+}
+
+// unreadText は、分割時に除かれた空白を読み飛ばし、送信完了した欠片の後ろを元の本文から取り出す。
+func unreadText(generated, sent string) string {
+	rest := generated
+	for _, r := range sent {
+		if unicode.IsSpace(r) {
+			continue
+		}
+		rest = strings.TrimLeftFunc(rest, unicode.IsSpace)
+		_, size := utf8.DecodeRuneInString(rest)
+		rest = rest[size:]
+	}
+	return strings.TrimLeftFunc(rest, unicode.IsSpace)
 }
