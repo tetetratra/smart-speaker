@@ -91,7 +91,7 @@ func (c Config) PluginConfigNames() []string {
 type MemoryConfig struct {
 	Model     string
 	StorePath string
-	// HistoryMaxBytes は、古い会話から長期メモリにし始める履歴の大きさ。
+	// HistoryMaxBytes は、古い会話から長期メモリにし始める履歴の文章のバイト数。
 	HistoryMaxBytes int
 }
 

@@ -8,17 +8,15 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-// HistoryBytes は、記録の文章のUTF-8バイト数と添付画像の保存サイズの合計を返す。
-// 古い履歴をメモリ化するかどうかの判定に使う。
-func HistoryBytes(records []types.ConversationRecord) int {
-	total := 0
+// HistorySize は、通常の応答に渡す履歴の文章と添付画像のバイト数を別々に返す。
+func HistorySize(records []types.ConversationRecord) (text, images int) {
 	for _, record := range records {
-		total += len(contextRecord(record)) + 1
+		text += len(contextRecord(record)) + 1
 		for _, image := range record.Images {
-			total += image.Size
+			images += image.Size
 		}
 	}
-	return total
+	return text, images
 }
 
 // historyLegend は、過去の会話の各行の読み方。ロールの意味はモデルに伝えないと区別しにくい。

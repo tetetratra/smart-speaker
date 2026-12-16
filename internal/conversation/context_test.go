@@ -61,10 +61,10 @@ func TestRestoreDoesNotIncludeUnspokenGeneratedText(t *testing.T) {
 func TestHistoryBytesCountsRestoredRecords(t *testing.T) {
 	records := []types.ConversationRecord{{ID: "a", Text: "こんにちは", Metadata: map[string]any{"generated_text": strings.Repeat("長い", 100)}}, {ID: "b", Text: "ありがとう"}}
 	_, lines, _ := strings.Cut(RestoreContext(records, nil), historyLegend+"\n")
-	if got, want := HistoryBytes(records), len(lines); got != want {
-		t.Fatalf("HistoryBytes() = %d, want %d", got, want)
+	if text, images := HistorySize(records); text != len(lines) || images != 0 {
+		t.Fatalf("HistorySize() = (%d, %d), want (%d, 0)", text, images, len(lines))
 	}
-	if got := HistoryBytes(nil); got != 0 {
-		t.Fatalf("HistoryBytes(nil) = %d, want 0", got)
+	if text, images := HistorySize(nil); text != 0 || images != 0 {
+		t.Fatalf("HistorySize(nil) = (%d, %d), want (0, 0)", text, images)
 	}
 }

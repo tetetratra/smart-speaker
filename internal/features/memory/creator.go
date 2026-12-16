@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,7 +23,9 @@ var errPartiallyApplied = errors.New("memory operations partially applied")
 
 const (
 	// DefaultMaxHistoryBytes は、メモリ化を始める履歴の大きさの既定値。
-	DefaultMaxHistoryBytes = 1000000
+	DefaultMaxHistoryBytes = 100_000
+	// 添付画像には別の目安を使う。最新の塊は画像サイズだけを理由に退避しない。
+	maxHistoryImageBytes = 1_000_000
 	// chunkGap は、会話の塊を区切る記録の間隔。メモリ化を始める無操作時間の既定値と同じにする。
 	chunkGap = 30 * time.Minute
 	// NoticeSource は、メモリ化したことを履歴に残す記録の Source。
@@ -34,7 +37,7 @@ type CreatorHookConfig struct {
 	Memory           memoryWriter
 	// Deliver は、メモリ化したことを知らせる記録を会話へ届ける。記録係（conversationrecorder）が保存してホワイトボードに出す。
 	Deliver gateway.Deliver
-	// MaxHistoryBytes は、履歴がこれを超えたら古い塊からメモリ化する。0 以下なら既定値。
+	// MaxHistoryBytes は、履歴の文章がこのバイト数を超えたら古い塊からメモリ化する。0 以下なら既定値。
 	MaxHistoryBytes int
 	// Now は今の日時。テストで差し替える。
 	Now func() time.Time
@@ -46,6 +49,7 @@ type CreatorHook struct {
 	deliver          gateway.Deliver
 	maxHistoryBytes  int
 	now              func() time.Time
+	running          atomic.Bool
 }
 
 type operationCreator interface {
@@ -96,11 +100,16 @@ func (a IdleAction) After() time.Duration    { return a.Wait }
 func (a IdleAction) Run(ctx context.Context) { a.Hook.MemorizeOld(ctx, a.History) }
 
 // MemorizeOld は、古い会話を塊の単位で長期メモリにする。
-// 履歴が maxHistoryBytes を超えたときだけ、古い塊から対象にする。
+// 履歴の文章や添付画像の量が多くなったとき、古い塊から対象にする。
 // 抽出に成功した記録だけを通常の履歴から退避し、失敗したら次の発火で再試行できるよう残す。
 func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhistory.Store) {
+	// API を待つ間に次の無操作時間を迎えても、同じ範囲を二重に抽出しない。
+	if !h.running.CompareAndSwap(false, true) {
+		return
+	}
 	old := h.selectOld(history.Snapshot())
 	if len(old) == 0 {
+		h.running.Store(false)
 		return
 	}
 	// メモリ化したことを知らせる記録は、それ自体をメモリにしない。容量超過の対象になったら退避だけする。
@@ -113,6 +122,7 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 	until := old[len(old)-1].CreatedAt
 	log.Printf("古い履歴のメモリ化を開始します: %d件", len(old))
 	go func() {
+		defer h.running.Store(false)
 		applied, err := h.ExecRecords(ctx, targets)
 		if errors.Is(err, errPartiallyApplied) {
 			// 抽出自体は済んでいるため、再試行で追加を重複させないよう履歴は退避する。
@@ -144,14 +154,25 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 	}()
 }
 
-// selectOld は、メモリ化する記録を古いほうから塊の単位で選ぶ。
-// 履歴が maxHistoryBytes を超えなくなるまで、古い塊から選ぶ。
+// selectOld は、文章と画像を別々に見て、収まるまで古い塊を選ぶ。
 func (h *CreatorHook) selectOld(records []types.ConversationRecord) []types.ConversationRecord {
 	chunks := splitChunks(records)
-	n, selected := 0, 0
-	for n < len(chunks) && conversation.HistoryBytes(records[selected:]) > h.maxHistoryBytes {
-		selected += len(chunks[n])
-		n++
+	if len(chunks) == 0 {
+		return nil
+	}
+	text, images := conversation.HistorySize(records)
+	_, latestImages := conversation.HistorySize(chunks[len(chunks)-1])
+	selected := 0
+	// 最新の塊だけで画像の目安を超えても、それだけでは退避しない。
+	// 画像以外の短いやりとりまで巻き込まず、次の質問でも画像を使えるようにする。
+	for _, chunk := range chunks {
+		if text <= h.maxHistoryBytes && (images <= maxHistoryImageBytes || images <= latestImages) {
+			break
+		}
+		t, i := conversation.HistorySize(chunk)
+		text -= t
+		images -= i
+		selected += len(chunk)
 	}
 	return records[:selected]
 }
