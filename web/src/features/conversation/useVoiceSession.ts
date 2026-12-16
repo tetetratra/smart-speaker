@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
 import { createVoiceSession, type VoiceSession } from './voiceSession'
-import { initialSessionState, sessionReducer, type SessionState } from './sessionReducer'
+import { bubbleTimeoutMs, initialSessionState, sessionReducer, type SessionState } from './sessionReducer'
 import { refreshDisplayNameCookie } from '../display/displayName'
 
 declare const __FRONTEND_VERSION__: string
@@ -43,12 +43,15 @@ export function useVoiceSession(volume: number, onRawMessage: (message: unknown)
     sessionRef.current?.setVolume(volume)
   }, [volume])
 
-  // 終了通知から3秒後に表示だけを消す。音声検出中や返答待ちは取り消す。
+  // 新しい発話や読み上げで期限を更新し、発話中・再生中は止める。
+  const { utterance, speech, waitingForResponse, speaking, mic } = state
   useEffect(() => {
-    if (!state.speech || state.speaking || state.mic === 'detecting' || state.waitingForResponse || state.bubbleDismissed) return
-    const timer = window.setTimeout(() => dispatch({ type: 'bubble_timeout' }), 3000)
+    const bubble = { utterance, speech, waitingForResponse }
+    const timeout = bubbleTimeoutMs({ ...bubble, speaking, mic })
+    if (timeout === undefined) return
+    const timer = window.setTimeout(() => dispatch({ type: 'bubble_timeout', bubble }), timeout)
     return () => window.clearTimeout(timer)
-  }, [state.speech, state.speaking, state.mic, state.waitingForResponse, state.bubbleDismissed])
+  }, [utterance, speech, waitingForResponse, speaking, mic])
 
   const connect = useCallback(() => sessionRef.current?.connect(), [])
   const disconnect = useCallback(() => sessionRef.current?.disconnect(), [])

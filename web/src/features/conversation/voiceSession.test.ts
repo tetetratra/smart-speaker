@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createVoiceSession } from './voiceSession.ts'
-import type { SessionEvent } from './sessionReducer.ts'
+import { bubbleOf, initialSessionState, sessionReducer, type SessionEvent } from './sessionReducer.ts'
 
 // WebSocket・RTCPeerConnection・マイク・タイマーを差し替え、音声接続の出来事の順番を確かめる。
 function setup() {
@@ -224,4 +224,31 @@ test('開発用の画面はビルド済みサーバーにも接続できる', ()
     assert.equal(env.microphones.length, 1)
     session.disconnect()
   } finally { env.restore() }
+})
+
+
+test('再接続を待つ間にも旧ソケットの再生通知で吹き出しを戻さない', () => {
+  const env = setup()
+  let state = initialSessionState()
+  const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {},
+    onEvent: event => { state = sessionReducer(state, event) }, onRawMessage: () => {} })
+  try {
+    session.connect()
+    const oldSocket = env.sockets[0]
+    oldSocket.open()
+    oldSocket.receive({ type: 'playback_progress', generation_id: 4, text: '前の応答' })
+    assert.equal(bubbleOf(state).assistant, '前の応答')
+    oldSocket.close()
+    assert.equal(bubbleOf(state).visible, false)
+    oldSocket.receive({ type: 'playback_progress', generation_id: 4, text: '遅れた応答' })
+    assert.equal(bubbleOf(state).visible, false)
+    env.timers[0].fn()
+    env.sockets[1].open()
+    oldSocket.receive({ type: 'playback_progress', generation_id: 4, text: '再接続後に届いた旧応答' })
+    env.sockets[1].receive({ type: 'playback_progress', generation_id: 1, text: '新しい応答' })
+    assert.equal(bubbleOf(state).assistant, '新しい応答')
+  } finally {
+    session.disconnect()
+    env.restore()
+  }
 })
