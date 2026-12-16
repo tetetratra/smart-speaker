@@ -47,13 +47,13 @@ function conversationTitle(record: ConversationRecord): string | undefined {
   return record.title
 }
 
-export type EntryTone = 'tool' | 'background' | 'system' | 'failed' | 'user' | 'agent'
+export type EntryTone = 'tool' | 'background' | 'system' | 'failed' | 'user' | 'user_post' | 'agent'
 
 // entryTone は項目の色を決める。error があれば Role によらず失敗（赤）、
-// なければ Role ごとに色を分ける。user と agent の色は会話履歴で使う。
+// なければ Role ごとに色を分ける。
 export function entryTone(entry: HistoryEntry): EntryTone {
   if (entry.error) return 'failed'
-  if (entry.role === 'tool' || entry.role === 'background' || entry.role === 'user' || entry.role === 'agent') return entry.role
+  if (entry.role === 'tool' || entry.role === 'background' || entry.role === 'user' || entry.role === 'user_post' || entry.role === 'agent') return entry.role
   return 'system'
 }
 export type BoardEvent =

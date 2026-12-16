@@ -9,8 +9,10 @@ const (
 	// TextInputSource は、ユーザーが画面から送った文字入力の Source。
 	TextInputSource = "text_input"
 
-	// RoleUser はユーザーの発話・入力。
+	// RoleUser はユーザーの音声発話。
 	RoleUser = "user"
+	// RoleUserPost はテキスト・画像やHTTP経由で送られた入力。
+	RoleUserPost = "user_post"
 	// RoleAgent はモデルの発話。
 	RoleAgent = "agent"
 	// RoleTool は、実行し終えたツール1回分（呼び出しと結果）。

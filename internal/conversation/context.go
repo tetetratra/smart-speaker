@@ -23,7 +23,8 @@ func HistoryBytes(records []types.ConversationRecord) int {
 
 // historyLegend は、過去の会話の各行の読み方。ロールの意味はモデルに伝えないと区別しにくい。
 const historyLegend = `各行は「[日時] ロール(出どころ): 本文」の形です。日時は日本時間です。
-- user: ユーザーの発話・入力
+- user: ユーザーの音声発話
+- user_post: テキスト・画像やHTTP経由で送られた入力（senderがあればその相手からの入力）
 - agent: あなた自身の発話
 - tool: あなたが実行したツール1回分（ツール名: 引数 → 結果）
 - background: 頼んだ処理（Claude Code など）から、あとで届いた結果や知らせ

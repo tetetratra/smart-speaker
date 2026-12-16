@@ -259,7 +259,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 	}
 	parts := reply()
 	record := history.Snapshot()[0]
-	if len(record.Images) != len(urls) || record.Text != strings.TrimSpace(text) {
+	if record.Role != types.RoleUserPost || len(record.Images) != len(urls) || record.Text != strings.TrimSpace(text) {
 		t.Fatal(record)
 	}
 	check := func(parts []map[string]any, question string) {
@@ -278,6 +278,9 @@ func testImageResponse(t *testing.T, respond *bool) {
 		}
 		if !slices.Equal(images, urls) {
 			t.Fatal("画像の順序・内容が違います", len(images))
+		}
+		if !strings.Contains(text.String(), "user_post(text_input):") {
+			t.Fatal("投稿がユーザー入力として頭脳AIへ渡りません", text.String())
 		}
 		// 本文の直後に、ID付きの画像が順に並ぶ。後続の返信や発話の後ろにまとめて送らない。
 		first := imagePositions[0]

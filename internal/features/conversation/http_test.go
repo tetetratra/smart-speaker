@@ -42,7 +42,7 @@ func TestHTTPUserInputRequestsSpokenReplyWithoutRegisteringParticipant(t *testin
 			t.Fatal(w.Code, w.Body.String())
 		}
 		input := inputs[len(inputs)-1]
-		if input.Record.ID == "" || input.Record.Role != types.RoleUser || input.Record.Source != types.TextInputSource ||
+		if input.Record.ID == "" || input.Record.Role != types.RoleUserPost || input.Record.Source != types.TextInputSource ||
 			input.Record.Sender != "" || input.Record.Recipient != "" || input.Record.External ||
 			input.Record.Text != "明日の予定を\n教えて" || !input.Record.CreatedAt.Equal(receipt.AcceptedAt) ||
 			!input.ModelShouldRespond || input.ModelAlreadyKnows {
@@ -77,7 +77,7 @@ func TestHTTPValidationAndRegistrationBeforeDelivery(t *testing.T) {
 	deliveries := 0
 	service := &Service{Participants: store, History: history, Deliver: func(_ context.Context, input types.ConversationInput) error {
 		deliveries++
-		if len(store.Names()) != 1 || store.Names()[0] != input.Record.Sender || !input.ModelShouldRespond || input.Record.CreatedAt.IsZero() {
+		if input.Record.Role != types.RoleUserPost || input.Record.Source != "http" || len(store.Names()) != 1 || store.Names()[0] != input.Record.Sender || !input.ModelShouldRespond || input.Record.CreatedAt.IsZero() {
 			t.Fatal(input, store.Names())
 		}
 		return nil

@@ -30,14 +30,14 @@ func TestRecallSearchIncludesArchivedContextWithinJapaneseDate(t *testing.T) {
 		{ID: "yesterday", Role: types.RoleUser, Source: types.TextInputSource, Text: "前日の発言", CreatedAt: base.Add(-time.Second)},
 		{ID: "before", Role: types.RoleUser, Source: types.RealtimeSource, Text: "アルバムを見て", CreatedAt: base},
 		{ID: "private", Role: types.RoleBackground, Source: types.BrainSource, Sender: types.BrainSource, Recipient: "外部AI", Text: "個別宛", CreatedAt: base.Add(time.Minute)},
-		{ID: "match", Role: types.RoleUser, Source: types.TextInputSource, Text: "湖の風景を撮ったよ", CreatedAt: base.Add(2 * time.Minute), Images: []types.ConversationImage{{ID: "old-img"}}},
+		{ID: "match", Role: types.RoleUserPost, Source: types.TextInputSource, Text: "湖の風景を撮ったよ", CreatedAt: base.Add(2 * time.Minute), Images: []types.ConversationImage{{ID: "old-img"}}},
 		{ID: "after", Role: types.RoleBackground, Source: types.BrainSource, Sender: types.BrainSource, Text: "広い湖の写真です", CreatedAt: base.Add(9 * time.Minute)},
 		{ID: "outside", Role: types.RoleUser, Source: types.TextInputSource, Text: "翌日の発言", CreatedAt: base.Add(24 * time.Hour)},
 	}
 	active := []types.ConversationRecord{
 		// 退避より後に追加されても CreatedAt が検索範囲より古いことがある。
 		{ID: "out-of-order", Role: types.RoleUser, Source: types.RealtimeSource, Text: "範囲外", CreatedAt: base.Add(-time.Hour)},
-		{ID: "external", Role: types.RoleUser, Source: "http", Sender: "外部AI", External: true, Text: "外部入力", CreatedAt: base},
+		{ID: "external", Role: types.RoleUserPost, Source: "http", Sender: "外部AI", External: true, Text: "外部入力", CreatedAt: base},
 		{ID: "middle", Role: types.RoleUser, Source: types.TextInputSource, Text: "場所はまた今度教えるね", CreatedAt: base.Add(5 * time.Minute)},
 		{ID: "request", Role: types.RoleUser, Source: types.RealtimeSource, Text: "今回の依頼", CreatedAt: base},
 	}
@@ -172,6 +172,9 @@ func TestRecallExternalRequestsCannotExecuteTool(t *testing.T) {
 	const reply = `{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":null,\"text\":\"確認できません\"}"}]}]}`
 	for _, input := range []types.ConversationRecord{
 		{Role: types.RoleUser, Source: "http", Sender: "外部AI", External: true},
+		{Role: types.RoleUserPost, Source: "http", Sender: "外部AI", External: true},
+		{Role: types.RoleUserPost, Source: types.TextInputSource, External: true},
+		{Role: types.RoleUserPost, Source: types.TextInputSource, Recipient: "外部AI"},
 		{Role: types.RoleUser, Source: types.TextInputSource, External: true},
 		{Role: types.RoleUser, Source: types.TextInputSource, Recipient: "外部AI"},
 		{Role: types.RoleBackground, Source: "codex", Metadata: map[string]any{"context": `{"reply_to":"外部AI"}`}},
@@ -247,7 +250,7 @@ func TestRecallResultCannotBeForwardedByAnotherToolOrNamedReply(t *testing.T) {
 	if err := s.cfg.History.ArchivePrefix(s.cfg.History.Snapshot()); err != nil {
 		t.Fatal(err)
 	}
-	input := types.ConversationRecord{ID: "req", Role: types.RoleUser, Source: types.TextInputSource, Text: "どんな写真？"}
+	input := types.ConversationRecord{ID: "req", Role: types.RoleUserPost, Source: types.TextInputSource, Text: "どんな写真？"}
 	s.think(context.Background(), types.BrainRequest{Input: &input})
 	for _, raw := range api.payloads[1]["tools"].([]any) {
 		name, _ := raw.(map[string]any)["name"].(string)
@@ -288,7 +291,7 @@ func TestRecallModelSizeErrorDoesNotExposeProviderBody(t *testing.T) {
 			if err := s.cfg.History.Append(old); err != nil {
 				t.Fatal(err)
 			}
-			input := types.ConversationRecord{ID: "req", Role: types.RoleUser, Source: types.TextInputSource, Text: "どんな写真？"}
+			input := types.ConversationRecord{ID: "req", Role: types.RoleUserPost, Source: types.TextInputSource, Text: "どんな写真？"}
 			s.think(context.Background(), types.BrainRequest{Input: &input})
 			got := records(s)
 			if len(got) != 1 || !strings.Contains(got[0].Record.Error, "扱える量を超えました") ||

@@ -125,6 +125,7 @@ func TestOpenAIClientCreateOperationsSendsOnlyConversationTurns(t *testing.T) {
 	}
 	_, err = client.CreateOperations(context.Background(), []types.ConversationRecord{
 		{Role: types.RoleUser, Text: "予定を教えて"},
+		{Role: types.RoleUserPost, Text: "朝はコーヒーを飲む"},
 		{Role: types.RoleTool, Text: `{"name":"calendar_list"}`},
 		{Role: types.RoleBackground, Text: `{"calendar":"primary","timezone":"Asia/Tokyo"}`},
 		{Role: types.RoleSystem, Text: "(system: ユーザーに状況を尋ねてください)"},
@@ -144,7 +145,7 @@ func TestOpenAIClientCreateOperationsSendsOnlyConversationTurns(t *testing.T) {
 	if decoded.ExistingMemories == nil || len(decoded.ExistingMemories) != 0 {
 		t.Fatalf("existing_memories = %#v, want empty array", decoded.ExistingMemories)
 	}
-	want := []conversationTurn{{Role: types.RoleUser, Text: "予定を教えて"}, {Role: types.RoleAgent, Text: "今日は予定がありません"}}
+	want := []conversationTurn{{Role: types.RoleUser, Text: "予定を教えて"}, {Role: types.RoleUserPost, Text: "朝はコーヒーを飲む"}, {Role: types.RoleAgent, Text: "今日は予定がありません"}}
 	if len(decoded.Conversation) != len(want) || !reflect.DeepEqual(decoded.Conversation, want) {
 		t.Fatalf("conversation = %#v, want %#v", decoded.Conversation, want)
 	}
