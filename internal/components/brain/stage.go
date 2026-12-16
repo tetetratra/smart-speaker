@@ -56,9 +56,14 @@ type stage struct {
 	node  *graph.Stage
 	cfg   Config
 	tasks sync.WaitGroup
-	// previous は前回の依頼に渡した履歴と長期メモリ。キャッシュの境目を置く位置を決めるのに使う。依頼は並行して動くので mu で守る。
+	// previous は前回の履歴の境目を次の依頼に引き継ぐために使う。
 	mu       sync.Mutex
-	previous string
+	previous historyPrefix
+}
+
+type historyPrefix struct {
+	memory string
+	ids    []string
 }
 
 func NewStage(cfg Config) (*graph.Stage, error) {
@@ -259,11 +264,8 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, recipie
 		Sender: types.BrainSource, Recipient: recipient, GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, false)
 }
 
-// prompt は会話の履歴と長期メモリを1件の入力にする。先頭がそろうよう、変わりにくい長期メモリを先に、増えていく会話を後に置く。
-// キャッシュは明示の境目までしか書かれないので、前回の履歴の末尾と今回の履歴の末尾に境目を置く。
-// 既定の境目（指示とツールの後ろ）だけでは、毎回4万トークン以上ある履歴がキャッシュに当たらず、依頼ごとに読み直していた。
-// さらに長期メモリの末尾にも、12時間もつ境目を置く。30分空いたあとや、古い履歴のメモリ化・再起動で履歴の境目に当たらないときも、
-// 指示・ツール・長期メモリ（入力の大半）は読み出しで済み、書き込むのは会話の分だけになる。
+// prompt は、長期メモリ、記録ごとの本文と添付画像、今回の依頼を順に1件の入力へ入れる。
+// 会話が増えても前回の並びが変わらないよう、添付画像はその記録の直後に置く。
 func (s *stage) prompt(req types.BrainRequest) (json.RawMessage, error) {
 	records, imageURLs, err := s.cfg.History.SnapshotWithImages()
 	if err != nil {
@@ -277,17 +279,36 @@ func (s *stage) prompt(req types.BrainRequest) (json.RawMessage, error) {
 			}
 		}
 	}
-	// 現在の日時は毎回変わるので、指示ではなく入力の末尾に置く。指示に入れると、その後ろに続く会話の履歴がキャッシュに当たらなくなるため。
-	full := conversation.RestoreContext(records, memories)
 	content := []any{}
-	for _, part := range splitMemory(s.contextParts(full), conversation.RestoreContext(nil, memories)) {
-		breakpoint := map[string]any{"mode": "explicit"}
-		if part.longLived {
-			breakpoint["ttl"] = "12h"
-		}
-		content = append(content, map[string]any{"type": "input_text", "text": part.text, "prompt_cache_breakpoint": breakpoint})
+	memory := conversation.RestoreContext(nil, memories)
+	if memory != "" {
+		content = append(content, map[string]any{
+			"type": "input_text", "text": memory,
+			"prompt_cache_breakpoint": map[string]any{"mode": "explicit", "ttl": "12h"},
+		})
 	}
-	content = append(content, conversation.ImageContent(records, imageURLs)...)
+	priorEnd := s.previousHistoryEnd(memory, records)
+	if len(records) > 0 {
+		heading := conversation.ContextHistoryHeading
+		if memory != "" {
+			heading = "\n" + heading
+		}
+		content = append(content, map[string]any{"type": "input_text", "text": heading})
+		for i, record := range records {
+			part := map[string]any{"type": "input_text", "text": conversation.ContextRecord(record) + "\n"}
+			content = append(content, part)
+			for _, image := range record.Images {
+				content = append(content, map[string]any{"type": "input_text", "text": "添付画像: " + image.ID})
+				part = map[string]any{"type": "input_image", "image_url": imageURLs[image.ID]}
+				content = append(content, part)
+			}
+			// 最新と前回の履歴の末尾にだけ30分の境目を置く。画像がある記録は最後の画像までを含める。
+			if i+1 == priorEnd || i+1 == len(records) {
+				part["prompt_cache_breakpoint"] = map[string]any{"mode": "explicit"}
+			}
+		}
+	}
+	// 今回の応答対象と現在時刻は毎回変わるため、キャッシュの境目より後ろに置く。
 	target := ""
 	if req.Input != nil {
 		target = "\n\n## 今回応答する入力\n" + conversation.RestoreContext([]types.ConversationRecord{*req.Input}, nil)
@@ -301,40 +322,21 @@ func (s *stage) prompt(req types.BrainRequest) (json.RawMessage, error) {
 	return raw, nil
 }
 
-// contextParts は、前回の履歴で始まるなら [前回の履歴, 増えた分] を、そうでなければ [全体] を返す。
-// 古い履歴がメモリ化されたり長期メモリが変わったりして先頭が変わったときは、前回の分には当たらないので、末尾にだけ境目を置く。
-func (s *stage) contextParts(full string) []string {
+// previousHistoryEnd は、長期メモリが変わらず、前回の履歴が現在の先頭と一致する場合に、前回の件数を返す。
+// それ以外は前回の位置に境目を作らない。キャッシュの照合そのものはAPIが行う。
+func (s *stage) previousHistoryEnd(memory string, records []types.ConversationRecord) int {
+	ids := make([]string, len(records))
+	for i, record := range records {
+		ids[i] = record.ID
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	previous := s.previous
-	s.previous = full
-	if previous != "" && len(full) > len(previous) && strings.HasPrefix(full, previous) {
-		return []string{previous, full[len(previous):]}
+	s.previous = historyPrefix{memory: memory, ids: ids}
+	if previous.memory == memory && len(previous.ids) < len(ids) && slices.Equal(ids[:len(previous.ids)], previous.ids) {
+		return len(previous.ids)
 	}
-	return []string{full}
-}
-
-// cachePart は、末尾にキャッシュの境目を置く入力の区切り。longLived なら12時間もつ境目にする。
-type cachePart struct {
-	text      string
-	longLived bool
-}
-
-// splitMemory は、先頭の区切りから長期メモリの部分を切り出し、12時間もつ境目の区切りにする。
-// 12時間の書き込みは30分の倍の料金なので、毎回のびる会話は含めず、長期メモリが変わるまで同じ内容になる部分だけにする。
-func splitMemory(parts []string, memory string) []cachePart {
-	var out []cachePart
-	if memory != "" && len(parts) > 0 && strings.HasPrefix(parts[0], memory) {
-		out = append(out, cachePart{text: memory, longLived: true})
-		if rest := parts[0][len(memory):]; rest != "" {
-			out = append(out, cachePart{text: rest})
-		}
-		parts = parts[1:]
-	}
-	for _, part := range parts {
-		out = append(out, cachePart{text: part})
-	}
-	return out
+	return 0
 }
 
 const requestInstructions = `## 依頼

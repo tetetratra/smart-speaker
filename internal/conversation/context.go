@@ -13,7 +13,7 @@ import (
 func HistoryBytes(records []types.ConversationRecord) int {
 	total := 0
 	for _, record := range records {
-		total += len(contextRecord(record)) + 1
+		total += len(ContextRecord(record)) + 1
 		for _, image := range record.Images {
 			total += image.Size
 		}
@@ -30,6 +30,9 @@ const historyLegend = `各行は「[日時] ロール(出どころ): 本文」�
 - system: アプリからの知らせ（スケジュール、発話が遮られた記録、居場所の変化など）
 `
 
+// ContextHistoryHeading は、画面に出る会話記録の役割をモデルに伝える見出し。
+const ContextHistoryHeading = "## 過去の会話\n" + historyLegend + "\n"
+
 // RestoreContext は接続時に渡す文脈を作る。履歴はメモリ化で一定の大きさに保つので、ここでは切り詰めない。
 // 変わりにくい長期メモリを先に、末尾に増えていく会話を後に置き、接続をまたいでも先頭がそろうようにする。
 func RestoreContext(records []types.ConversationRecord, memories []string) string {
@@ -44,18 +47,18 @@ func RestoreContext(records []types.ConversationRecord, memories []string) strin
 		if text.Len() > 0 {
 			text.WriteByte('\n')
 		}
-		text.WriteString("## 過去の会話\n" + historyLegend + "\n")
+		text.WriteString(ContextHistoryHeading)
 		for _, record := range records {
-			text.WriteString(contextRecord(record))
+			text.WriteString(ContextRecord(record))
 			text.WriteByte('\n')
 		}
 	}
 	return text.String()
 }
 
-// contextRecord は記録を1行にする。ID や世代などの内部の項目と、音声の未送信部分などのメタデータは渡さない。
+// ContextRecord は記録を1行にする。ID や世代などの内部の項目と、音声の未送信部分などのメタデータは渡さない。
 // 本文の改行はそのまま残す。日時で始まる行が記録の区切りになる。
-func contextRecord(record types.ConversationRecord) string {
+func ContextRecord(record types.ConversationRecord) string {
 	label := record.Role
 	// ツールの本文はツール名で始まるので、出どころを重ねない。
 	if record.Source != "" && record.Source != "realtime" && record.Role != types.RoleTool {
