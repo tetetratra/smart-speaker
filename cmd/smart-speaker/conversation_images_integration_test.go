@@ -1,0 +1,163 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/components/brain"
+	"github.com/tetetratra/smart-speaker/internal/components/conversationflow"
+	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
+	"github.com/tetetratra/smart-speaker/internal/components/gateway"
+	conversationapi "github.com/tetetratra/smart-speaker/internal/features/conversation"
+	"github.com/tetetratra/smart-speaker/internal/features/generation"
+	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
+	"github.com/tetetratra/smart-speaker/internal/graph"
+	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
+	"github.com/tetetratra/smart-speaker/internal/tools/execution"
+	"github.com/tetetratra/smart-speaker/internal/types"
+)
+
+// HTTP受付から記録・頭脳AI・読み上げ依頼までを通し、画像が履歴と同じ寿命で渡ることを確認する。
+func TestConversationImagesReachBrainAndSpokenReply(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	received := make(chan []map[string]any, 3)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Input []struct{ Content []map[string]any }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		received <- payload.Input[0].Content
+		writeJSON(w, 200, map[string]any{"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": `{"recipient":null,"text":"写真についての回答です"}`}}}}})
+	}))
+	defer api.Close()
+	gw := gateway.New()
+	gen := generation.NewStore()
+	flow, err := conversationflow.NewStage(conversationflow.Config{Generation: gen, Pause: playbackpause.NewStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	brainStage, err := brain.NewStage(brain.Config{APIKey: "local", Model: "local", Endpoint: api.URL, History: history, Generation: gen, Executor: execution.New(nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spoken := make(chan types.ResponseRequest, 3)
+	response := &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event)}
+	response.Run = func(ctx context.Context) {
+		defer close(response.Downstream)
+		for {
+			event, ok := response.Receive(ctx)
+			if !ok {
+				return
+			}
+			if event, ok := event.(types.EventResponseRequest); ok {
+				spoken <- event.ResponseRequest
+			}
+		}
+	}
+	g := graph.New()
+	wireGraph(g, appStages{gateway: gw.Stage(), recorder: conversationrecorder.NewStage(conversationrecorder.Config{History: history}), flow: flow, brain: brainStage, response: response})
+	done := make(chan error, 1)
+	go func() { done <- g.Run(ctx) }()
+	defer func() { cancel(); <-done; g.Close() }()
+	mux := http.NewServeMux()
+	conversationapi.RegisterHTTP(mux, &conversationapi.Service{History: history, Deliver: gw.Deliver})
+	send := func(images []string) []map[string]any {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"text": "画像の違いを教えて", "images": images})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/conversation/user", bytes.NewReader(raw)))
+		if w.Code != 202 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		var parts []map[string]any
+		select {
+		case parts = <-received:
+		case <-time.After(3 * time.Second):
+			t.Fatal("画像が頭脳AIへ届きません")
+		}
+		select {
+		case reply := <-spoken:
+			if !strings.Contains(reply.Notice, "写真についての回答です") {
+				t.Fatal(reply)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("読み上げ依頼が届きません")
+		}
+		return parts
+	}
+	var urls []string
+	for _, shade := range []color.RGBA{{R: 255, A: 255}, {B: 255, A: 255}} {
+		pic := image.NewRGBA(image.Rect(0, 0, 2, 2))
+		pic.Set(0, 0, shade)
+		var data bytes.Buffer
+		if err := png.Encode(&data, pic); err != nil {
+			t.Fatal(err)
+		}
+		urls = append(urls, "data:image/png;base64,"+base64.StdEncoding.EncodeToString(data.Bytes()))
+	}
+	parts := send(urls)
+	record := history.Snapshot()[0]
+	if len(record.Images) != 2 || record.Text != "画像の違いを教えて" {
+		t.Fatal(record)
+	}
+	check := func(parts []map[string]any) {
+		t.Helper()
+		var text strings.Builder
+		var images []string
+		for _, part := range parts {
+			if part["type"] == "input_text" {
+				text.WriteString(part["text"].(string))
+			}
+			if part["type"] == "input_image" {
+				images = append(images, part["image_url"].(string))
+			}
+		}
+		if len(images) != 2 || images[0] != urls[0] || images[1] != urls[1] {
+			t.Fatal("画像の順序・内容が違います", len(images))
+		}
+		for _, image := range record.Images {
+			if strings.Count(text.String(), image.ID) < 2 {
+				t.Fatal("履歴と画像の対応がありません")
+			}
+		}
+	}
+	check(parts)
+	check(send(nil))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+record.Images[0].ID, nil))
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
+		t.Fatal(w.Code, w.Header())
+	}
+	if err := history.Remove([]string{record.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range send(nil) {
+		if part["type"] == "input_image" {
+			t.Fatal("削除された履歴の画像が再送されています")
+		}
+	}
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+record.Images[0].ID, nil))
+	if w.Code != 404 {
+		t.Fatal("削除後も画像を取得できます", w.Code)
+	}
+}

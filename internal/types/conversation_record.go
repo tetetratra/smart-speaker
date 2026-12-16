@@ -26,9 +26,10 @@ const (
 
 // ConversationRecord は LLM に渡す会話履歴の1件です。
 type ConversationRecord struct {
-	ID   string
-	Role string
-	Text string
+	ID     string
+	Role   string
+	Text   string
+	Images []ConversationImage `json:",omitempty"`
 	// SenderとRecipientは外部の会話相手の識別名。Recipientが空ならユーザー宛て。
 	Sender       string `json:",omitempty"`
 	Recipient    string `json:",omitempty"`
@@ -50,6 +51,13 @@ type ConversationRecord struct {
 	Output    string    `json:",omitempty"`
 	// Error は失敗の内容。空でなければ、Role によらず失敗として画面に出す。
 	Error string `json:",omitempty"`
+}
+
+// ConversationImage は会話に添付した画像の参照。画像本体は履歴JSONとは別のファイルに保存する。
+type ConversationImage struct {
+	ID        string `json:"id"`
+	MediaType string `json:"media_type"`
+	Size      int    `json:"size"`
 }
 
 // ToolResultRecord は tool 実行結果を履歴へ保存するための payload です。

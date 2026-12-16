@@ -232,11 +232,26 @@ func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
 // responses は頭脳AI（Responses API）の代わり。ホワイトボードの依頼なら set_whiteboard を呼び、結果が届いたら話す内容を返す。
 func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
 	var payload struct{ Input []map[string]any }
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload) != nil || len(payload.Input) == 0 {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 40<<20)).Decode(&payload) != nil || len(payload.Input) == 0 {
 		http.Error(w, "invalid", 400)
 		return
 	}
 	prompt, _ := payload.Input[0]["content"].(string)
+	images := 0
+	if parts, ok := payload.Input[0]["content"].([]any); ok {
+		var text strings.Builder
+		for _, raw := range parts {
+			if part, ok := raw.(map[string]any); ok {
+				if value, ok := part["text"].(string); ok {
+					text.WriteString(value)
+				}
+				if part["type"] == "input_image" {
+					images++
+				}
+			}
+		}
+		prompt = text.String()
+	}
 	content := ""
 	if i := strings.LastIndex(prompt, whiteboardPrefix); i >= 0 {
 		content, _, _ = strings.Cut(prompt[i+len(whiteboardPrefix):], "\n")
@@ -244,7 +259,10 @@ func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": brainAnswerPrefix + "ホワイトボードに書いたよ"})
 	output := []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(reply)}}}}
-	if payload.Input[len(payload.Input)-1]["type"] != "function_call_output" {
+	if images > 0 {
+		reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": fmt.Sprintf("画像%d枚を受け取りました。これはローカル確認用の応答です。", images)})
+		output = []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(reply)}}}}
+	} else if payload.Input[len(payload.Input)-1]["type"] != "function_call_output" {
 		arguments, _ := json.Marshal(map[string]string{"content": content})
 		output = []any{map[string]any{"type": "function_call", "call_id": fmt.Sprintf("call_%d", time.Now().UnixNano()), "name": "set_whiteboard", "arguments": string(arguments)}}
 	}

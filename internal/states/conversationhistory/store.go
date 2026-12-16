@@ -48,6 +48,10 @@ func NewStore(path string) (*Store, error) {
 func (s *Store) Snapshot() []types.ConversationRecord {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.snapshotLocked()
+}
+
+func (s *Store) snapshotLocked() []types.ConversationRecord {
 	out := make([]types.ConversationRecord, len(s.records))
 	for i, rec := range s.records {
 		out[i] = cloneRecord(rec)
@@ -56,6 +60,7 @@ func (s *Store) Snapshot() []types.ConversationRecord {
 }
 
 func cloneRecord(record types.ConversationRecord) types.ConversationRecord {
+	record.Images = append([]types.ConversationImage(nil), record.Images...)
 	if record.Metadata != nil {
 		metadata := make(map[string]any, len(record.Metadata))
 		for key, value := range record.Metadata {
@@ -82,14 +87,23 @@ func (s *Store) Remove(ids []string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	retained := s.records[:0]
+	var removed []types.ConversationImage
+	retained := make([]types.ConversationRecord, 0, len(s.records))
 	for _, record := range s.records {
 		if !remove[record.ID] {
 			retained = append(retained, record)
+		} else {
+			removed = append(removed, record.Images...)
 		}
 	}
+	previous := s.records
 	s.records = retained
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		s.records = previous
+		return err
+	}
+	// 履歴の保存に成功してから画像本体を削除する。
+	return s.deleteImages(removed)
 }
 
 // saveLocked はメモリのストアと同じく、一時ファイルを書いてから置き換える。

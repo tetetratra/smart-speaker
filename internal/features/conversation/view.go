@@ -9,6 +9,7 @@ func RecordMessage(record types.ConversationRecord) map[string]any {
 		"role":          record.Role,
 		"generation_id": uint64(record.GenerationID),
 		"text":          record.Text,
+		"images":        record.Images,
 		"source":        record.Source,
 		"sender":        record.Sender,
 		"recipient":     record.Recipient,

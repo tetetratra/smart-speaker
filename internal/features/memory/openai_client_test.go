@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -144,7 +145,7 @@ func TestOpenAIClientCreateOperationsSendsOnlyConversationTurns(t *testing.T) {
 		t.Fatalf("existing_memories = %#v, want empty array", decoded.ExistingMemories)
 	}
 	want := []conversationTurn{{Role: types.RoleUser, Text: "予定を教えて"}, {Role: types.RoleAgent, Text: "今日は予定がありません"}}
-	if len(decoded.Conversation) != len(want) || decoded.Conversation[0] != want[0] || decoded.Conversation[1] != want[1] {
+	if len(decoded.Conversation) != len(want) || !reflect.DeepEqual(decoded.Conversation, want) {
 		t.Fatalf("conversation = %#v, want %#v", decoded.Conversation, want)
 	}
 }
