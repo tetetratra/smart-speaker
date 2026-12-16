@@ -10,10 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/tetetratra/smart-speaker/internal/conversation"
+	"github.com/tetetratra/smart-speaker/internal/conversation/attachments"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -35,7 +35,11 @@ func TestImageHistorySurvivesRestartAndArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	url := imageURL(t)
-	images, err := store.SaveImages([]string{url, url})
+	prepared, err := attachments.Prepare([]string{url, url}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	images, err := store.SaveImages(prepared)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,32 +104,14 @@ func TestImageHistorySurvivesRestartAndArchive(t *testing.T) {
 	}
 }
 
-func TestImageValidationDoesNotLeavePartialUploads(t *testing.T) {
-	store, _ := NewStore(filepath.Join(t.TempDir(), "history.json"))
-	for _, urls := range [][]string{
-		{imageURL(t), "data:image/png;base64,invalid"},
-		{"https://example.com/image.png"},
-		{"data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte{137, 80, 78, 71, 13, 10, 26, 10})},
-		{"data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("not an image"))},
-		{"data:image/jpeg;base64," + strings.SplitN(imageURL(t), ",", 2)[1]},
-	} {
-		if _, err := store.SaveImages(urls); !errors.Is(err, ErrInvalidImage) {
-			t.Fatal(err)
-		}
-	}
-	entries, err := os.ReadDir(filepath.Join(filepath.Dir(store.path), "conversation-images"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Fatal("不正な入力で画像が保存されました")
-	}
-}
-
 func TestFailedArchivePreservesImage(t *testing.T) {
 	dir := t.TempDir()
 	store, _ := NewStore(filepath.Join(dir, "history.json"))
-	images, err := store.SaveImages([]string{imageURL(t)})
+	prepared, err := attachments.Prepare([]string{imageURL(t)}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	images, err := store.SaveImages(prepared)
 	if err != nil {
 		t.Fatal(err)
 	}

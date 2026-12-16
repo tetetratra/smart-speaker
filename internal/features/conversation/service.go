@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/conversation/attachments"
 	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -20,6 +21,8 @@ type Service struct {
 	Participants *participants.Store
 	History      *conversationhistory.Store
 	Deliver      func(context.Context, types.ConversationInput) error
+	// PrepareImages は添付の検証と前処理。nil なら検証だけ行う。
+	PrepareImages func([]string) ([]attachments.Image, error)
 }
 
 // Submit は名前の登録を終えてから入力を渡す。頭脳AIの完了は待たない。
@@ -53,8 +56,15 @@ func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespon
 	}
 	var images []types.ConversationImage
 	if len(imageURLs) > 0 {
-		var err error
-		images, err = s.History.SaveImages(imageURLs)
+		prepare := s.PrepareImages
+		if prepare == nil {
+			prepare = func(urls []string) ([]attachments.Image, error) { return attachments.Prepare(urls, 0) }
+		}
+		prepared, err := prepare(imageURLs)
+		if err != nil {
+			return time.Time{}, err
+		}
+		images, err = s.History.SaveImages(prepared)
 		if err != nil {
 			return time.Time{}, err
 		}
