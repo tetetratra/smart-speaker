@@ -1,9 +1,9 @@
 .text-message-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 8px;
 }
-.text-message-form input {
+.text-message-form input[type="text"] {
   width: 100%;
   min-width: 0;
   border: 1px solid var(--live-line-strong);
@@ -41,4 +41,35 @@
   background: var(--ui-accent-soft);
   color: var(--ui-accent-soft-text);
   cursor: not-allowed;
+}
+
+.text-message-form .text-message-attach {
+  background: var(--live-panel-soft);
+  color: var(--live-text);
+  border-color: var(--live-line-strong);
+}
+.text-message-images {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.text-message-image { position: relative; }
+.text-message-image img {
+  display: block;
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  border: 1px solid var(--live-line-strong);
+  border-radius: 8px;
+  background: var(--live-panel-soft);
+}
+.text-message-form .text-message-image button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
 }

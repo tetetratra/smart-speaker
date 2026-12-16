@@ -14,6 +14,7 @@ type ToolEntry = {
 }
 type InboundEntry = {
   kind: 'inbound'
+  images?: ConversationRecord['images']
   id: string
   role: string
   name: string
@@ -36,7 +37,7 @@ export function historyEntries(records: Iterable<ConversationRecord>): HistoryEn
     error: record.error || undefined, started_at: record.started_at ?? record.created_at,
   } : {
     kind: 'inbound', id: record.id, role: record.role, name: record.source,
-    title: conversationTitle(record), text: record.text, error: record.error || undefined, started_at: record.created_at,
+    title: conversationTitle(record), text: record.text, images: record.images, error: record.error || undefined, started_at: record.created_at,
   })
 }
 

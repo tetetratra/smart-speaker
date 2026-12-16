@@ -8,6 +8,7 @@ export type ConversationRecord = {
   user_already_knows?: boolean
   role: string
   text: string
+  images?: { id: string; media_type: string; size: number }[] | null
   source: string
   sender?: string
   recipient?: string
