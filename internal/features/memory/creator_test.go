@@ -628,18 +628,18 @@ func TestMemorizeOldKeepsOldRecordsWhenHistoryFits(t *testing.T) {
 	}
 }
 
-func TestSelectOldUsesDefaultMillionByteLimit(t *testing.T) {
+func TestSelectOldUsesDefaultByteLimit(t *testing.T) {
 	creator := &fakeOperationCreator{}
 	hook := newMemorizeHook(t, creator, 0)
 	record := at("old", 30*24*time.Hour)
 	overhead := conversation.HistoryBytes([]types.ConversationRecord{record})
-	record.Text += strings.Repeat("a", 1000000-overhead)
+	record.Text += strings.Repeat("a", 100_000-overhead)
 	if got := hook.selectOld([]types.ConversationRecord{record}); len(got) != 0 {
-		t.Fatal("100万バイトちょうどの履歴をメモリ化しました")
+		t.Fatal("10万バイトちょうどの履歴をメモリ化しました")
 	}
 	record.Text += "a"
 	if got := recordIDs(hook.selectOld([]types.ConversationRecord{record})); !slices.Equal(got, []string{"old"}) {
-		t.Fatalf("100万バイトを超えた履歴の対象 = %v", got)
+		t.Fatalf("10万バイトを超えた履歴の対象 = %v", got)
 	}
 }
 

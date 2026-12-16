@@ -22,7 +22,7 @@ var errPartiallyApplied = errors.New("memory operations partially applied")
 
 const (
 	// DefaultMaxHistoryBytes は、メモリ化を始める履歴の大きさの既定値。
-	DefaultMaxHistoryBytes = 1000000
+	DefaultMaxHistoryBytes = 100_000
 	// chunkGap は、会話の塊を区切る記録の間隔。メモリ化を始める無操作時間の既定値と同じにする。
 	chunkGap = 30 * time.Minute
 	// NoticeSource は、メモリ化したことを履歴に残す記録の Source。
