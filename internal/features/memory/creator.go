@@ -97,17 +97,15 @@ func (a IdleAction) Run(ctx context.Context) { a.Hook.MemorizeOld(ctx, a.History
 
 // MemorizeOld は、古い会話を塊の単位で長期メモリにする。
 // 履歴が maxHistoryBytes を超えたときだけ、古い塊から対象にする。
-// 抽出に成功した記録だけを履歴から消し、失敗したら次の発火で再試行できるよう残す。
+// 抽出に成功した記録だけを通常の履歴から退避し、失敗したら次の発火で再試行できるよう残す。
 func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhistory.Store) {
 	old := h.selectOld(history.Snapshot())
 	if len(old) == 0 {
 		return
 	}
-	ids := make([]string, len(old))
-	// メモリ化したことを知らせる記録は、それ自体をメモリにしない。容量超過の対象になったら履歴から消すだけにする。
+	// メモリ化したことを知らせる記録は、それ自体をメモリにしない。容量超過の対象になったら退避だけする。
 	var targets []types.ConversationRecord
-	for i, record := range old {
-		ids[i] = record.ID
+	for _, record := range old {
 		if record.Source != NoticeSource {
 			targets = append(targets, record)
 		}
@@ -117,7 +115,7 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 	go func() {
 		applied, err := h.ExecRecords(ctx, targets)
 		if errors.Is(err, errPartiallyApplied) {
-			// 抽出自体は済んでいるため、再試行で追加を重複させないよう履歴は消す。
+			// 抽出自体は済んでいるため、再試行で追加を重複させないよう履歴は退避する。
 			log.Printf("古い履歴のメモリ化: %v", err)
 		} else if err != nil {
 			log.Printf("古い履歴のメモリ化に失敗しました。履歴は残します: %v", err)
@@ -130,8 +128,8 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 			}
 			return
 		}
-		if err := history.Remove(ids); err != nil {
-			log.Printf("古い履歴のメモリ化: 履歴の削除: %v", err)
+		if err := history.ArchivePrefix(old); err != nil {
+			log.Printf("古い履歴のメモリ化: 履歴の退避に失敗しました。履歴は残します: %v", err)
 			return
 		}
 		if len(targets) > 0 {

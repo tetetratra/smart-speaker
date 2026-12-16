@@ -95,23 +95,15 @@ func (s *Store) deleteImages(images []types.ConversationImage) error {
 // DiscardImages は入力をキューへ届けられなかった場合に、まだ履歴に属していない画像を破棄する。
 func (s *Store) DiscardImages(images []types.ConversationImage) error { return s.deleteImages(images) }
 
-// SnapshotWithImages は履歴とその画像を一緒に読み出す。読み出し中はRemoveによる画像削除を待たせる。
+// SnapshotWithImages は通常の応答に使う履歴とその画像だけを読み出す。
 func (s *Store) SnapshotWithImages() ([]types.ConversationRecord, map[string]string, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	records := s.snapshotLocked()
-	urls, err := s.imageURLsLocked(records)
+	records := s.Snapshot()
+	urls, err := s.ImageURLs(records)
 	return records, urls, err
 }
 
-// ImageURLs はメモリ化する記録の画像を読み出す。画像を読めなければメモリ化を失敗させ、元の履歴を残す。
+// ImageURLs は指定の記録の添付画像を読み出す。原本の退避後も画像IDは変わらない。
 func (s *Store) ImageURLs(records []types.ConversationRecord) (map[string]string, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.imageURLsLocked(records)
-}
-
-func (s *Store) imageURLsLocked(records []types.ConversationRecord) (map[string]string, error) {
 	urls := make(map[string]string)
 	for _, record := range records {
 		for _, image := range record.Images {
@@ -129,7 +121,7 @@ func (s *Store) imageURLsLocked(records []types.ConversationRecord) (map[string]
 	return urls, nil
 }
 
-// Image は履歴から参照されている画像だけを画面へ返す。
+// Image は現在の履歴から参照されている画像だけを画面へ返す。
 func (s *Store) Image(id string) ([]byte, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

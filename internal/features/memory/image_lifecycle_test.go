@@ -29,7 +29,7 @@ func (c imageOperationReporter) CreateOperations(ctx context.Context, records []
 	return ops, err
 }
 
-func TestImageMemoryReadsOriginalBeforeRemovingIt(t *testing.T) {
+func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(map[bool]string{false: "成功", true: "API失敗"}[fail], func(t *testing.T) {
 			dir := t.TempDir()
@@ -101,16 +101,33 @@ func TestImageMemoryReadsOriginalBeforeRemovingIt(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("メモリ化が終了しません")
 			}
+			select {
+			case <-notices:
+			case <-time.After(time.Second):
+				t.Fatal("メモリ化の結果が届きません")
+			}
+			history, err = conversationhistory.NewStore(filepath.Join(dir, "history.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var originals []types.ConversationRecord
+			if err := history.WalkOriginals(func(r types.ConversationRecord) bool {
+				originals = append(originals, r)
+				return true
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if len(originals) != 1 || originals[0].Text != "育てている植物です" || len(originals[0].Images) != 1 || originals[0].Images[0] != images[0] {
+				t.Fatal("再起動後の会話と画像の対応が違います", originals)
+			}
+			if urls, err := history.ImageURLs(originals); err != nil || urls[images[0].ID] != url {
+				t.Fatal("再起動後に元の画像が読めません", err)
+			}
 			if fail {
 				if _, _, err := history.Image(images[0].ID); err != nil || len(history.Snapshot()) != 1 {
 					t.Fatal("API失敗で元画像を失いました", err)
 				}
 			} else {
-				select {
-				case <-notices:
-				case <-time.After(time.Second):
-					t.Fatal("削除完了の通知が届きません")
-				}
 				if _, _, err := history.Image(images[0].ID); err == nil || len(history.Snapshot()) != 0 || len(memories.Snapshot()) != 1 {
 					t.Fatal("画像か記憶の寿命が違います", err)
 				}

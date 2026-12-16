@@ -216,9 +216,9 @@ flowchart LR
     gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化・人の検知<br/>publish_event のイベント"| recorder
     memoryCreator -->|"Deliver<br/>メモリ化したことの通知"| gateway
     recorder -.->|"記録の保存"| historyStore
-    memoryCreator <-.->|"大きくなりすぎた履歴から<br/>古い会話の読み出し<br/>メモリ化した記録の削除"| historyStore
+    memoryCreator <-.->|"大きくなりすぎた履歴から<br/>古い会話の読み出し<br/>メモリ化した記録の退避"| historyStore
     historyStore -.->|"判定に渡す今のセッションの会話"| decision
-    historyStore -.->|"推論に渡す全履歴"| brain
+    historyStore -.->|"推論に渡す未退避の履歴"| brain
     memoryStore -.->|"推論に渡す長期メモリ"| brain
     memoryCreator <-.->|"保存済みメモリの参照<br/>抽出結果の追加、更新、削除"| memoryStore
     recorder -->|"EventConversationRecordAdded<br/>画面に出す記録の追加"| chat
@@ -426,7 +426,7 @@ sequenceDiagram
         speak->>user: 音声（WebRTC）<br/>一次応答を聞かせる
     and 同時に進む②：頭脳AI（答えを用意する）
         flow->>brain: EventBrainRequest<br/>答えを用意させる
-        brain->>rapi: 全履歴・長期メモリ・ツール定義<br/>何をすべきか考えさせる
+        brain->>rapi: 未退避の履歴・長期メモリ・ツール定義<br/>何をすべきか考えさせる
         rapi-->>brain: function_call calendar__list_events<br/>予定を見る必要があると判断した
         brain->>cal: ツールの実行<br/>明日の予定を取得する
         cal-->>brain: 実行の結果<br/>予定の一覧

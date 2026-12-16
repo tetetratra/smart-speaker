@@ -459,7 +459,7 @@ func waitHistory(t *testing.T, history *conversationhistory.Store, want ...strin
 	}
 }
 
-// waitNotice は、メモリ化が終わって知らせの記録が届くまで待つ。知らせは履歴から消したあとに届く。
+// waitNotice は、メモリ化が終わって知らせの記録が届くまで待つ。知らせは通常の履歴から退避したあとに届く。
 func (h memorizeHook) waitNotice(t *testing.T) types.ConversationInput {
 	t.Helper()
 	select {
@@ -495,7 +495,7 @@ func TestMemorizeOldNotifiesAfterExtractingOldChunks(t *testing.T) {
 	if got := recordIDs(creator.records); !slices.Equal(got, []string{"a1", "a2"}) {
 		t.Fatalf("extracted = %v, want [a1 a2]", got)
 	}
-	// 履歴から消したあと、メモリ化したことを会話へ届ける。モデルには伝えず、画面にだけ出す。
+	// 通常の履歴から退避したあと、メモリ化したことを会話へ届ける。モデルには伝えず、画面にだけ出す。
 	input := hook.waitNotice(t)
 	if ids := historyIDs(history); !slices.Equal(ids, []string{"b1", "b2", "c1"}) {
 		t.Fatalf("history = %v", ids)
@@ -546,7 +546,7 @@ func TestMemorizeOldExtractsLastChunkWhenItAloneIsTooLarge(t *testing.T) {
 	hook.waitNotice(t)
 }
 
-// 抽出の最中に届いた記録は、完了後の削除で消さない。
+// 抽出の最中に届いた記録は、完了後も通常の履歴に残す。
 func TestMemorizeOldKeepsRecordsAddedDuringExtraction(t *testing.T) {
 	history := newTestHistory(t, at("old", 48*time.Hour), at("recent", time.Hour))
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -568,8 +568,8 @@ func TestMemorizeOldKeepsRecordsAddedDuringExtraction(t *testing.T) {
 	}
 }
 
-// メモリ化したことを知らせる記録は、それ自体をメモリにしない。容量を超えたら消すだけで、新しい知らせも足さない。
-func TestMemorizeOldRemovesOldNoticesWithoutExtractingThem(t *testing.T) {
+// メモリ化したことを知らせる記録は、それ自体をメモリにしない。容量を超えたら退避するだけで、新しい知らせも足さない。
+func TestMemorizeOldArchivesOldNoticesWithoutExtractingThem(t *testing.T) {
 	notice := at("memorize/1", 30*time.Hour)
 	notice.Role, notice.Source = types.RoleSystem, NoticeSource
 	history := newTestHistory(t, notice, at("recent", time.Hour))
@@ -582,7 +582,7 @@ func TestMemorizeOldRemovesOldNoticesWithoutExtractingThem(t *testing.T) {
 		t.Fatal("知らせの記録を抽出に渡しました")
 	}
 	if len(hook.notices) > 0 {
-		t.Fatal("知らせだけを消したのに、新しい知らせを届けました")
+		t.Fatal("知らせだけを退避したのに、新しい知らせを届けました")
 	}
 }
 
@@ -600,8 +600,8 @@ func TestMemorizeOldKeepsRecordsWhenExtractionFails(t *testing.T) {
 	waitHistory(t, history, "old", "recent")
 }
 
-// 一部の操作を反映できなくても抽出は済んでいるため、再試行で追加を重複させないよう履歴を消す。
-func TestMemorizeOldRemovesRecordsWhenOperationsArePartiallyApplied(t *testing.T) {
+// 一部の操作を反映できなくても抽出は済んでいるため、再試行で追加を重複させないよう履歴を退避する。
+func TestMemorizeOldArchivesRecordsWhenOperationsArePartiallyApplied(t *testing.T) {
 	history := newTestHistory(t, at("old", 48*time.Hour), at("recent", time.Hour))
 	creator := &fakeOperationCreator{operations: []Operation{{Action: OperationDelete, TargetID: "9"}, {Action: OperationAdd, Content: "ユーザーは寿司が好き"}}}
 	hook := newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[1:]))

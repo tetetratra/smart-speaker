@@ -28,7 +28,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-// HTTP受付から記録・頭脳AI・読み上げ依頼までを通し、画像が履歴と同じ寿命で渡ることを確認する。
+// HTTP受付から記録・頭脳AI・読み上げ依頼までを通し、退避した画像は通常の応答に渡らないことを確認する。
 func TestConversationImagesReachBrainAndSpokenReply(t *testing.T) {
 	yes, no := true, false
 	for _, tc := range []struct {
@@ -212,17 +212,17 @@ func testImageResponse(t *testing.T, respond *bool) {
 	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
 		t.Fatal(w.Code, w.Header())
 	}
-	if err := history.Remove([]string{record.ID}); err != nil {
+	if err := history.ArchivePrefix([]types.ConversationRecord{record}); err != nil {
 		t.Fatal(err)
 	}
 	for _, part := range send() {
-		if part["type"] == "input_image" {
-			t.Fatal("削除された履歴の画像が再送されています")
+		if part["type"] == "input_image" || (part["type"] == "input_text" && strings.Contains(part["text"].(string), record.Images[0].ID)) {
+			t.Fatal("退避した会話の画像か参照が再送されています")
 		}
 	}
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+record.Images[0].ID, nil))
 	if w.Code != 404 {
-		t.Fatal("削除後も画像を取得できます", w.Code)
+		t.Fatal("退避後も画面用のAPIから画像を取得できます", w.Code)
 	}
 }

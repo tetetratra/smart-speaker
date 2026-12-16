@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -27,7 +28,7 @@ func imageURL(t *testing.T) string {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(b.Bytes())
 }
 
-func TestImageHistorySurvivesRestartAndRemovesFilesWithRecords(t *testing.T) {
+func TestImageHistorySurvivesRestartAndArchive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.json")
 	store, err := NewStore(path)
 	if err != nil {
@@ -70,13 +71,27 @@ func TestImageHistorySurvivesRestartAndRemovesFilesWithRecords(t *testing.T) {
 	if conversation.HistoryBytes(records) <= conversation.HistoryBytes([]types.ConversationRecord{withoutImages}) {
 		t.Fatal("画像がメモリ化の開始条件に数えられていません")
 	}
-	if err := restored.Remove([]string{"photo"}); err != nil {
+	if err := restored.ArchivePrefix(records); err != nil {
 		t.Fatal(err)
 	}
-	for _, image := range records[0].Images {
-		path, _ := restored.imagePath(image.ID)
-		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-			t.Fatal("画像が削除されていません", err)
+	restored, err = NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originals := allOriginals(t, restored)
+	if len(originals) != 1 || !reflect.DeepEqual(originals[0].Images, records[0].Images) {
+		t.Fatal("退避した記録と添付画像の対応が違います", originals)
+	}
+	urls, err = restored.ImageURLs(originals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, image := range originals[0].Images {
+		if urls[image.ID] != url {
+			t.Fatal("退避後に画像が一致しません")
+		}
+		if _, _, err := restored.Image(image.ID); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("画面向けに退避済みの画像を返しています", err)
 		}
 	}
 	records, urls, err = restored.SnapshotWithImages()
@@ -107,7 +122,7 @@ func TestImageValidationDoesNotLeavePartialUploads(t *testing.T) {
 	}
 }
 
-func TestFailedHistoryRemovalPreservesImage(t *testing.T) {
+func TestFailedArchivePreservesImage(t *testing.T) {
 	dir := t.TempDir()
 	store, _ := NewStore(filepath.Join(dir, "history.json"))
 	images, err := store.SaveImages([]string{imageURL(t)})
@@ -117,11 +132,19 @@ func TestFailedHistoryRemovalPreservesImage(t *testing.T) {
 	if err := store.Append(types.ConversationRecord{ID: "photo", Text: "写真", Images: images}); err != nil {
 		t.Fatal(err)
 	}
-	// 履歴の置き換え先をディレクトリにして、永続化の失敗を再現する。
-	os.Remove(store.path)
-	os.Mkdir(store.path, 0o700)
-	if err := store.Remove([]string{"photo"}); err == nil {
-		t.Fatal("履歴削除が成功しました")
+	// 退避用ディレクトリを作れない状態にする。
+	if err := os.WriteFile(store.path+".archive", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ArchivePrefix(store.Snapshot()); err == nil {
+		t.Fatal("退避が成功しました")
+	}
+	if _, _, err := store.SnapshotWithImages(); err != nil || len(store.Snapshot()) != 1 {
+		t.Fatal("退避失敗で元の記録が変わりました", err)
+	}
+	store, err = NewStore(store.path)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if _, _, err := store.SnapshotWithImages(); err != nil || len(store.Snapshot()) != 1 {
 		t.Fatal("保存失敗で画像か履歴を失いました", err)
