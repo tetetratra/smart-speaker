@@ -20,7 +20,6 @@ type Backend struct {
 	mu         sync.Mutex
 	conn       *websocket.Conn
 	count      int
-	apiError   string
 	text, user string
 	// notice は、直前に Realtime の会話へ足された system の知らせ（頭脳AIの話す内容など）。
 	notice string
@@ -63,23 +62,6 @@ func New(ctx context.Context) (*Backend, http.Handler) {
 		}
 		w.WriteHeader(204)
 	})
-	mux.HandleFunc("POST /debug/api-error", func(w http.ResponseWriter, r *http.Request) {
-		var input struct{ Message string }
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input) != nil {
-			http.Error(w, "messageが必要", 400)
-			return
-		}
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		b.apiError = input.Message
-		if b.apiError != "" && b.conn != nil {
-			if err := b.send(map[string]any{"type": "error", "error": map[string]string{"message": b.apiError}}); err != nil {
-				http.Error(w, err.Error(), 409)
-				return
-			}
-		}
-		w.WriteHeader(204)
-	})
 	return b, mux
 }
 func (b *Backend) Say(text string) error {
@@ -109,9 +91,6 @@ func (b *Backend) send(v any) error {
 	return b.conn.Write(ctx, websocket.MessageText, raw)
 }
 func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
-	if b.rejectAPIError(w) {
-		return
-	}
 	c, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -252,9 +231,6 @@ func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
 
 // responses は頭脳AI（Responses API）の代わり。ホワイトボードの依頼なら set_whiteboard を呼び、結果が届いたら話す内容を返す。
 func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
-	if b.rejectAPIError(w) {
-		return
-	}
 	var payload struct{ Input []map[string]any }
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 40<<20)).Decode(&payload) != nil || len(payload.Input) == 0 {
 		http.Error(w, "invalid", 400)
@@ -312,18 +288,4 @@ func toneWAV() []byte {
 	binary.Write(&out, binary.LittleEndian, uint32(len(pcm)))
 	out.Write(pcm)
 	return out.Bytes()
-}
-
-// rejectAPIError は画面の通常の送信経路でエラー表示と復帰を確認するための偽API。
-func (b *Backend) rejectAPIError(w http.ResponseWriter) bool {
-	b.mu.Lock()
-	message := b.apiError
-	b.mu.Unlock()
-	if message == "" {
-		return false
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusInternalServerError)
-	json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message}})
-	return true
 }
