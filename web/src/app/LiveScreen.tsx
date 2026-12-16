@@ -40,7 +40,7 @@ export function LiveScreen(props: {
       <div className="live-main">
         <div className="live-left">
           <Whiteboard tools={tools} speech={session.speech?.generationId === session.generation ? session.speech : undefined} />
-          <SpeechBubble bubble={bubble} speaking={session.speaking} />
+          <SpeechBubble bubble={bubble} speaking={session.speaking && session.mic !== 'detecting'} />
         </div>
         <div className="live-right">
           <div className="live-controls-panel">

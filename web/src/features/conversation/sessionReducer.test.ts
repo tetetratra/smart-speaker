@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bubbleOf, initialSessionState, sessionReducer, splitRecords, type SessionEvent, type SessionState } from './sessionReducer.ts'
+import { bubbleOf, bubbleTimeoutMs, initialSessionState, sessionReducer, splitRecords, type SessionEvent, type SessionState } from './sessionReducer.ts'
 import { historyEntries } from '../whiteboard/history.ts'
 
 test('HTTPの入力と頭脳AIの返答は両方ともホワイトボードに残し、音声の吹き出しを変えない', () => {
@@ -19,6 +19,9 @@ test('HTTPの入力と頭脳AIの返答は両方ともホワイトボードに�
 })
 import type { ConversationRecord } from './protocol.ts'
 
+const expiry = (state: SessionState): SessionEvent => ({
+  type: 'bubble_timeout', bubble: { utterance: state.utterance, speech: state.speech, waitingForResponse: state.waitingForResponse },
+})
 const message = (value: any): SessionEvent => ({ type: 'message', message: value })
 const run = (...events: SessionEvent[]) => events.reduce(sessionReducer, initialSessionState())
 const record = (id: string, role: string, text: string, generation = 0): ConversationRecord =>
@@ -98,7 +101,7 @@ test('ユーザーの発話以外の記録はホワイトボードに足し、�
   const state = run(board, board)
   assert.deepEqual([...state.records.keys()], ['t1', 'u1'])
   assert.deepEqual(splitRecords([...state.records.values()]).others.map(record => record.id), ['t1'])
-  assert.equal(state.utterances.length, 2)
+  assert.equal(state.utterance?.text, '書いて')
 })
 
 test('接続の出来事ごとに、消すものと残すものを分ける', () => {
@@ -113,11 +116,11 @@ test('接続の出来事ごとに、消すものと残すものを分ける', ()
   })
   assert.deepEqual(kept(talking()), { connection: 'online', mic: 'idle', recognition: 'done', generation: 3, bubble: true, speaking: true, board: 1 })
   // 接続を試み始めた: 世代・発話・再生中の区間を消し、ホワイトボードの記録は残す。
-  assert.deepEqual(kept(sessionReducer(talking(), { type: 'connecting' })), { connection: 'connecting', mic: 'idle', recognition: 'done', generation: 0, bubble: false, speaking: false, board: 1 })
-  // マイクを取れなかった: 読み上げ中の印だけを消す。
-  assert.deepEqual(kept(sessionReducer(talking(), { type: 'mic_failed' })), { connection: 'online', mic: 'idle', recognition: 'stopped', generation: 3, bubble: true, speaking: false, board: 1 })
-  // ソケットが閉じた: 読み上げ中の印を消し、吹き出しは残す。
-  assert.deepEqual(kept(sessionReducer(talking(), { type: 'closed' })), { connection: 'offline', mic: 'idle', recognition: 'stopped', generation: 3, bubble: true, speaking: false, board: 1 })
+  assert.deepEqual(kept(sessionReducer(talking(), { type: 'connecting' })), { connection: 'connecting', mic: 'idle', recognition: 'connecting', generation: 0, bubble: false, speaking: false, board: 1 })
+  // マイクを取れなくても、他端末の音声会話の表示は続ける。
+  assert.deepEqual(kept(sessionReducer(talking(), { type: 'mic_failed' })), { connection: 'online', mic: 'idle', recognition: 'stopped', generation: 3, bubble: true, speaking: true, board: 1 })
+  // 再接続を待つ間にも、吹き出しは残さない。
+  assert.deepEqual(kept(sessionReducer(talking(), { type: 'closed' })), { connection: 'offline', mic: 'idle', recognition: 'stopped', generation: 3, bubble: false, speaking: false, board: 1 })
   // 手動で切断した: 吹き出しと読み上げ中の印を消す。
   assert.deepEqual(kept(sessionReducer(talking(), { type: 'disconnected' })), { connection: 'offline', mic: 'idle', recognition: 'stopped', generation: 3, bubble: false, speaking: false, board: 1 })
 })
@@ -135,6 +138,7 @@ test('割り込みで世代が進んでも、次の文章が届くまで吹き�
   state = sessionReducer(state, message({ type: 'playback_stop', generation_id: 2 }))
   assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant, bubbleOf(state).visible], ['前の質問', '前の応答', true])
   state = sessionReducer(state, userRecords(['割り込んだ質問', 2]))
+  assert.equal(bubbleTimeoutMs(state), 30_000)
   assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant], ['割り込んだ質問', '前の応答'])
   state = sessionReducer(state, progress(2, '新しい応答'))
   assert.deepEqual([bubbleOf(state).user, bubbleOf(state).assistant], ['割り込んだ質問', '新しい応答'])
@@ -187,30 +191,33 @@ test('接続中の端末の一覧は届くたびに置き換え、接続が切�
   assert.deepEqual(sessionReducer(state, { type: 'disconnected' }).displays, [])
 })
 
-test('吹き出しの期限が来たら表示だけ消し、履歴と読み上げの情報は残す', () => {
+test('吹き出しの期限が来たら表示データを消し、履歴は残す', () => {
   let state = run(userRecords(['質問', 1]), progress(1, '返答'), progress(1, undefined, true))
-  const speech = state.speech
-  state = sessionReducer(state, { type: 'bubble_timeout' })
+  state = sessionReducer(state, expiry(state))
   assert.equal(bubbleOf(state).visible, false)
-  assert.equal(state.speech, speech)
-  assert.equal(bubbleOf(state).user, '質問')
+  assert.equal(state.speech, undefined)
+  assert.equal(bubbleOf(state).user, '')
+  assert.equal(state.records.size, 1)
   state = sessionReducer(state, progress(1, '続き'))
   assert.equal(bubbleOf(state).visible, true)
 })
 
 test('読み上げ中や新しい発話の返答待ちでは、古い期限通知で吹き出しを消さない', () => {
   let state = run(progress(1, '返答'))
-  assert.equal(bubbleOf(sessionReducer(state, { type: 'bubble_timeout' })).visible, true)
+  assert.equal(bubbleOf(sessionReducer(state, expiry(state))).visible, true)
   state = sessionReducer(state, progress(1, undefined, true))
   state = sessionReducer(state, message({ type: 'speech_start' }))
-  assert.equal(bubbleOf(sessionReducer(state, { type: 'bubble_timeout' })).visible, true)
+  assert.equal(bubbleOf(sessionReducer(state, expiry(state))).visible, true)
+  state = sessionReducer(state, message({ type: 'speech_end' }))
+  const oldExpiry = expiry(state)
   state = sessionReducer(state, userRecords(['次の質問', 2]))
   assert.equal(state.waitingForResponse, true)
-  assert.equal(bubbleOf(sessionReducer(state, { type: 'bubble_timeout' })).visible, true)
+  assert.equal(bubbleOf(sessionReducer(state, oldExpiry)).visible, true)
 })
 
 test('消した吹き出しは新しい発話で再表示し、遅れた古い発話では再表示しない', () => {
-  let state = run(userRecords(['質問', 2]), progress(2, '返答'), progress(2, undefined, true), { type: 'bubble_timeout' })
+  let state = run(userRecords(['質問', 2]), progress(2, '返答'), progress(2, undefined, true))
+  state = sessionReducer(state, expiry(state))
   state = sessionReducer(state, userRecords(['古い質問', 1]))
   assert.equal(bubbleOf(state).visible, false)
   state = sessionReducer(state, userRecords(['次の質問', 3]))
@@ -218,7 +225,8 @@ test('消した吹き出しは新しい発話で再表示し、遅れた古い�
 })
 
 test('消した吹き出しは音声の検出・終了だけでは再表示しない', () => {
-  let state = run(userRecords(['質問', 1]), progress(1, '前の返答'), progress(1, undefined, true), { type: 'bubble_timeout' })
+  let state = run(userRecords(['質問', 1]), progress(1, '前の返答'), progress(1, undefined, true))
+  state = sessionReducer(state, expiry(state))
   for (const type of ['speech_start', 'speech_end']) {
     state = sessionReducer(state, message({ type }))
     assert.equal(bubbleOf(state).visible, false)
@@ -231,15 +239,16 @@ test('消した吹き出しは音声の検出・終了だけでは再表示し�
 
 test('文字起こしのない音声の検出後も、前の吹き出しを期限で消せる', () => {
   let state = run(progress(1, '前の返答'), progress(1, undefined, true), message({ type: 'speech_start' }))
-  state = sessionReducer(state, { type: 'bubble_timeout' })
+  state = sessionReducer(state, expiry(state))
   assert.equal(bubbleOf(state).visible, true)
   state = sessionReducer(state, message({ type: 'speech_end' }))
-  state = sessionReducer(state, { type: 'bubble_timeout' })
+  state = sessionReducer(state, expiry(state))
   assert.equal(bubbleOf(state).visible, false)
 })
 
 test('温度・湿度の記録だけでは消した吹き出しを再表示せず、新しい読み上げなら再表示する', () => {
-  let state = run(progress(1, '前の返答'), progress(1, undefined, true), { type: 'bubble_timeout' })
+  let state = run(progress(1, '前の返答'), progress(1, undefined, true))
+  state = sessionReducer(state, expiry(state))
   for (const source of ['switchbot_temperature', 'switchbot_humidity']) {
     state = sessionReducer(state, message({ type: 'conversation_records', records: [{
       id: source, role: 'system', source, text: '値が変化しました', created_at: '2026-12-01T00:00:00Z',
@@ -254,7 +263,7 @@ test('温度・湿度の記録だけでは消した吹き出しを再表示せ�
 })
 
 test('返答待ち中に音声の検出・終了が重なっても、確定した質問への返答待ちは維持する', () => {
-  const state = run(userRecords(['質問', 1]), message({ type: 'speech_start' }), message({ type: 'speech_end' }), { type: 'bubble_timeout' })
+  const state = run(userRecords(['質問', 1]), message({ type: 'speech_start' }), message({ type: 'speech_end' }))
   assert.equal(state.waitingForResponse, true)
   assert.equal(bubbleOf(state).visible, true)
 })
@@ -305,4 +314,52 @@ test('テキスト・画像の投稿は入力元によらずホワイトボー�
   // 吹き出しの判定は source の例外を持たず、role だけを見る。
   const speech = { ...record('speech', 'user', '音声の発言'), source: 'http' }
   assert.equal(splitRecords([speech]).utterances[0].text, '音声の発言')
+})
+
+test('応答が来ない発話だけの吹き出しにも期限があり、次の発話を空から表示する', () => {
+  let state = run(userRecords(['無回答の発話', 0]))
+  assert.equal(bubbleTimeoutMs(state), 30_000)
+  state = sessionReducer(state, expiry(state))
+  assert.equal(bubbleOf(state).visible, false)
+  assert.equal(state.waitingForResponse, false)
+  state = sessionReducer(state, userRecords(['新しい発話', 0]))
+  assert.deepEqual(bubbleOf(state), { user: '新しい発話', assistant: '', speech: undefined, visible: true })
+})
+
+test('吹き出しが消えたあとに既出または一世代前の書き起こしが遅れても再表示しない', () => {
+  const before = userRecords(['前の質問', 0])
+  let state = run(before, progress(1, '前の回答'), progress(1, undefined, true))
+  state = sessionReducer(state, expiry(state))
+  for (const event of [before, userRecords(['遅い前の質問', 0]), userRecords(['   ', 1])]) {
+    state = sessionReducer(state, event)
+    assert.equal(bubbleOf(state).visible, false)
+  }
+  state = sessionReducer(state, userRecords(['次の質問', 1]))
+  assert.deepEqual(bubbleOf(state), { user: '次の質問', assistant: '', speech: undefined, visible: true })
+})
+
+test('相槌で同じ読み上げ区間が一時停止したときは、終了通知まで期限を開始しない', () => {
+  let state = run(progress(2, '長い読み上げ'), message({ type: 'speech_start' }), message({ type: 'speech_end' }), userRecords(['うん', 2]))
+  assert.equal(bubbleTimeoutMs(state), undefined)
+  state = sessionReducer(state, progress(2, undefined, true))
+  assert.equal(bubbleTimeoutMs(state), 3_000)
+})
+
+test('認識の再接続や音声担当の切断で終了通知が来なくても表示が残り続けない', () => {
+  const playback = run(progress(1, '読み上げ中'), message({ type: 'speech_start' }))
+  for (const status of ['connecting', 'error']) {
+    const interrupted = sessionReducer(playback, message({ type: 'realtime_status', status }))
+    assert.equal(bubbleTimeoutMs(interrupted), 3_000)
+    assert.equal(bubbleOf(sessionReducer(interrupted, expiry(interrupted))).visible, false)
+  }
+  const state = run(progress(1, '読み上げ中'), message({ type: 'displays', displays: [{ name: 'iPhone', active: true, self: false }] }))
+  const disconnected = sessionReducer(state, message({ type: 'displays', displays: [] }))
+  assert.equal(bubbleOf(disconnected).visible, false)
+})
+
+test('本文のない再生通知だけでは再生中にならず、AIの本文はユーザー欄に入らない', () => {
+  const state = run(progress(1, undefined), progress(1, 'AIの発話'), message({ type: 'conversation_records', records: [record('assistant', 'agent', 'AIの発話', 1)] }))
+  assert.equal(bubbleOf(state).user, '')
+  assert.equal(bubbleOf(state).assistant, 'AIの発話')
+  assert.equal(run(progress(1, undefined)).speaking, false)
 })

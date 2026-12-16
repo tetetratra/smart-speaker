@@ -37,7 +37,7 @@ export function createSocket(url: string, handlers: SocketHandlers): Socket {
       handlers.onOpen?.()
     }
     current.onmessage = (event) => {
-      if (closed) return
+      if (closed || socket !== current) return
       if (typeof event.data !== 'string') {
         console.warn('ws binary message ignored')
         return
