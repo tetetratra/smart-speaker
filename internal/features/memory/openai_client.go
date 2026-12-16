@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	conversationcontext "github.com/tetetratra/smart-speaker/internal/conversation"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -21,13 +22,15 @@ type OpenAIClientConfig struct {
 	Model      string
 	Endpoint   string
 	HTTPClient *http.Client
+	ImageURLs  func([]types.ConversationRecord) (map[string]string, error)
 }
 
 type OpenAIClient struct {
-	apiKey   string
-	model    string
-	endpoint string
-	client   *http.Client
+	apiKey    string
+	model     string
+	endpoint  string
+	client    *http.Client
+	imageURLs func([]types.ConversationRecord) (map[string]string, error)
 	// now は今の日時。古くなった記憶を判断する基準として渡す。テストで差し替える。
 	now func() time.Time
 }
@@ -77,11 +80,12 @@ func NewOpenAIClient(cfg OpenAIClientConfig) (*OpenAIClient, error) {
 		httpClient = &http.Client{}
 	}
 	return &OpenAIClient{
-		apiKey:   apiKey,
-		model:    model,
-		endpoint: endpoint,
-		client:   httpClient,
-		now:      time.Now,
+		apiKey:    apiKey,
+		model:     model,
+		endpoint:  endpoint,
+		client:    httpClient,
+		imageURLs: cfg.ImageURLs,
+		now:       time.Now,
 	}, nil
 }
 
@@ -94,11 +98,29 @@ func (c *OpenAIClient) CreateOperations(ctx context.Context, records []types.Con
 	if err != nil {
 		return nil, err
 	}
+	var content any = inputJSON
+	var imageRecords []types.ConversationRecord
+	for _, record := range records {
+		if (record.Role == types.RoleUser || record.Role == types.RoleAgent) && len(record.Images) > 0 {
+			imageRecords = append(imageRecords, record)
+		}
+	}
+	if len(imageRecords) > 0 {
+		if c.imageURLs == nil {
+			return nil, fmt.Errorf("memory openai: 添付画像の読み込み処理が必要です")
+		}
+		urls, err := c.imageURLs(imageRecords)
+		if err != nil {
+			return nil, err
+		}
+		parts := []any{map[string]any{"type": "input_text", "text": inputJSON}}
+		content = append(parts, conversationcontext.ImageContent(imageRecords, urls)...)
+	}
 	payload := map[string]any{
 		"model": c.model,
 		"input": []map[string]any{
 			{"role": "system", "content": memoryOperationInstructions},
-			{"role": "user", "content": inputJSON},
+			{"role": "user", "content": content},
 		},
 		"text": memoryOperationTextFormat(),
 	}
@@ -229,9 +251,10 @@ existing_memories には、ユーザーに頼まれて保存した、その場�
 var japanLocation = time.FixedZone("Asia/Tokyo", 9*60*60)
 
 type conversationTurn struct {
-	Role      string `json:"role"`
-	Text      string `json:"text"`
-	CreatedAt string `json:"created_at,omitempty"`
+	Role      string   `json:"role"`
+	Text      string   `json:"text"`
+	CreatedAt string   `json:"created_at,omitempty"`
+	Images    []string `json:"images,omitempty"`
 }
 
 type operationInput struct {
@@ -254,6 +277,9 @@ func conversationTurns(records []types.ConversationRecord) []conversationTurn {
 			continue
 		}
 		turn := conversationTurn{Role: role, Text: text}
+		for _, image := range record.Images {
+			turn.Images = append(turn.Images, image.ID)
+		}
 		if !record.CreatedAt.IsZero() {
 			turn.CreatedAt = record.CreatedAt.In(japanLocation).Format(time.RFC3339)
 		}

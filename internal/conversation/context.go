@@ -2,17 +2,21 @@ package conversation
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-// HistoryBytes は、記録をモデルに渡す形にしたときの UTF-8 のバイト数を返す。
+// HistoryBytes は、記録の文章のUTF-8バイト数と添付画像の保存サイズの合計を返す。
 // 古い履歴をメモリ化するかどうかの判定に使う。
 func HistoryBytes(records []types.ConversationRecord) int {
 	total := 0
 	for _, record := range records {
 		total += len(contextRecord(record)) + 1
+		for _, image := range record.Images {
+			total += image.Size
+		}
 	}
 	return total
 }
@@ -61,5 +65,9 @@ func contextRecord(record types.ConversationRecord) string {
 		parties, _ := json.Marshal(map[string]string{"sender": record.Sender, "recipient": record.Recipient})
 		label += " " + string(parties)
 	}
-	return "[" + record.CreatedAt.In(japanLocation).Format("01/02 15:04") + "] " + label + ": " + record.Text
+	text := record.Text
+	for _, image := range record.Images {
+		text += fmt.Sprintf("\n[添付画像: %s]", image.ID)
+	}
+	return "[" + record.CreatedAt.In(japanLocation).Format("01/02 15:04") + "] " + label + ": " + text
 }

@@ -139,7 +139,13 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 	if s.cfg.Recipients != nil {
 		recipients = s.cfg.Recipients()
 	}
-	input := []json.RawMessage{s.prompt(req)}
+	prompt, err := s.prompt(req)
+	if err != nil {
+		log.Printf("brain: 添付画像の読み込みに失敗しました: %v", err)
+		s.say(ctx, req, failedText, inputSender(req))
+		return
+	}
+	input := []json.RawMessage{prompt}
 	// 後から届く通知にも依頼元を渡し、受付後の続報を同じ相手へ返せるようにする。
 	if sender := inputSender(req); sender != "" {
 		raw, _ := json.Marshal(map[string]string{"reply_to": sender})
@@ -239,7 +245,11 @@ func (s *stage) say(ctx context.Context, req types.BrainRequest, text, recipient
 // 既定の境目（指示とツールの後ろ）だけでは、毎回4万トークン以上ある履歴がキャッシュに当たらず、依頼ごとに読み直していた。
 // さらに長期メモリの末尾にも、12時間もつ境目を置く。30分空いたあとや、古い履歴のメモリ化・再起動で履歴の境目に当たらないときも、
 // 指示・ツール・長期メモリ（入力の大半）は読み出しで済み、書き込むのは会話の分だけになる。
-func (s *stage) prompt(req types.BrainRequest) json.RawMessage {
+func (s *stage) prompt(req types.BrainRequest) (json.RawMessage, error) {
+	records, imageURLs, err := s.cfg.History.SnapshotWithImages()
+	if err != nil {
+		return nil, err
+	}
 	var memories []string
 	if s.cfg.Memory != nil {
 		for _, record := range s.cfg.Memory.Snapshot() {
@@ -249,7 +259,7 @@ func (s *stage) prompt(req types.BrainRequest) json.RawMessage {
 		}
 	}
 	// 現在の日時は毎回変わるので、指示ではなく入力の末尾に置く。指示に入れると、その後ろに続く会話の履歴がキャッシュに当たらなくなるため。
-	full := conversation.RestoreContext(s.cfg.History.Snapshot(), memories)
+	full := conversation.RestoreContext(records, memories)
 	content := []any{}
 	for _, part := range splitMemory(s.contextParts(full), conversation.RestoreContext(nil, memories)) {
 		breakpoint := map[string]any{"mode": "explicit"}
@@ -258,6 +268,7 @@ func (s *stage) prompt(req types.BrainRequest) json.RawMessage {
 		}
 		content = append(content, map[string]any{"type": "input_text", "text": part.text, "prompt_cache_breakpoint": breakpoint})
 	}
+	content = append(content, conversation.ImageContent(records, imageURLs)...)
 	target := ""
 	if req.Input != nil {
 		target = "\n\n## 今回応答する入力\n" + conversation.RestoreContext([]types.ConversationRecord{*req.Input}, nil)
@@ -268,7 +279,7 @@ func (s *stage) prompt(req types.BrainRequest) json.RawMessage {
 	tail := "\n" + requestInstructions + target + "\n\n" + strings.TrimSpace(conversation.WithCurrentTime("", time.Now()))
 	content = append(content, map[string]any{"type": "input_text", "text": tail})
 	raw, _ := json.Marshal(map[string]any{"role": "user", "content": content})
-	return raw
+	return raw, nil
 }
 
 // contextParts は、前回の履歴で始まるなら [前回の履歴, 増えた分] を、そうでなければ [全体] を返す。

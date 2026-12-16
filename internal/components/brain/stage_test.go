@@ -206,7 +206,9 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 func promptText(payload map[string]any) string {
 	var text strings.Builder
 	for _, part := range payload["input"].([]any)[0].(map[string]any)["content"].([]any) {
-		text.WriteString(part.(map[string]any)["text"].(string))
+		if value, ok := part.(map[string]any)["text"].(string); ok {
+			text.WriteString(value)
+		}
 	}
 	return text.String()
 }
@@ -216,7 +218,11 @@ func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 	s := testStage(t, &fakeAPI{}, &lightTool{})
 	parts := func() []map[string]any {
 		var m map[string]any
-		_ = json.Unmarshal(s.prompt(types.BrainRequest{}), &m)
+		raw, err := s.prompt(types.BrainRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = json.Unmarshal(raw, &m)
 		var out []map[string]any
 		for _, part := range m["content"].([]any) {
 			out = append(out, part.(map[string]any))

@@ -7,6 +7,8 @@ import (
 	"log"
 	"net/http"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 )
 
 func RegisterHTTP(mux *http.ServeMux, service *Service) {
@@ -17,19 +19,25 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 			return
 		}
 		var input struct {
-			Text string `json:"text"`
+			Text   string   `json:"text"`
+			Images []string `json:"images"`
 		}
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024))
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 30<<20))
 		if err := decoder.Decode(&input); err != nil {
-			http.Error(w, "textを持つJSONを指定してください", http.StatusBadRequest)
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "画像は合計20MB以内で送ってください", http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "textと任意のimagesを持つJSONを指定してください", http.StatusBadRequest)
 			return
 		}
 		if decoder.Decode(new(any)) != io.EOF {
 			http.Error(w, "JSONは1件だけ指定してください", http.StatusBadRequest)
 			return
 		}
-		accepted, err := service.SubmitUser(r.Context(), input.Text)
-		if errors.Is(err, ErrEmptyText) {
+		accepted, err := service.SubmitUser(r.Context(), input.Text, input.Images...)
+		if errors.Is(err, ErrEmptyText) || errors.Is(err, conversationhistory.ErrInvalidImage) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -39,6 +47,17 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 			return
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"accepted_at": accepted})
+	})
+	mux.HandleFunc("GET /api/conversation/images/{id}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		data, mediaType, err := service.History.Image(r.PathValue("id"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", mediaType)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Write(data)
 	})
 	mux.HandleFunc("/api/conversation/guide", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

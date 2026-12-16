@@ -43,7 +43,7 @@ func (s *Service) Submit(ctx context.Context, sender, text string) (time.Time, e
 }
 
 // SubmitUser は本人の文字入力を渡す。外部の会話相手として登録せず、返答先をユーザーの音声にする。
-func (s *Service) SubmitUser(ctx context.Context, text string) (time.Time, error) {
+func (s *Service) SubmitUser(ctx context.Context, text string, imageURLs ...string) (time.Time, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return time.Time{}, ErrEmptyText
@@ -51,12 +51,23 @@ func (s *Service) SubmitUser(ctx context.Context, text string) (time.Time, error
 	if err := ctx.Err(); err != nil {
 		return time.Time{}, err
 	}
+	var images []types.ConversationImage
+	if len(imageURLs) > 0 {
+		var err error
+		images, err = s.History.SaveImages(imageURLs)
+		if err != nil {
+			return time.Time{}, err
+		}
+	}
 	accepted := time.Now().UTC()
 	err := s.Deliver(ctx, types.ConversationInput{
 		Record: types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUser,
-			Source: types.TextInputSource, Text: text, CreatedAt: accepted},
+			Source: types.TextInputSource, Text: text, Images: images, CreatedAt: accepted},
 		ModelShouldRespond: true,
 	})
+	if err != nil && len(images) > 0 {
+		err = errors.Join(err, s.History.DiscardImages(images))
+	}
 	return accepted, err
 }
 

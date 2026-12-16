@@ -186,8 +186,9 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 		return appStages{}, fmt.Errorf("memory store is required")
 	}
 	memoryOperationCreator, err := memory.NewOpenAIClient(memory.OpenAIClientConfig{
-		APIKey: cfg.APIKey,
-		Model:  cfg.Memory.Model,
+		APIKey:    cfg.APIKey,
+		Model:     cfg.Memory.Model,
+		ImageURLs: historyStore.ImageURLs,
 	})
 	if err != nil {
 		return appStages{}, fmt.Errorf("failed to init memory operation creator: %w", err)
