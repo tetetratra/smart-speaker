@@ -11,40 +11,65 @@ import (
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
-const currentVersion = 1
+const (
+	initialVersion  = 1
+	archivedVersion = 2
+)
 
 // Store は会話履歴の正本です。記録係（conversationrecorder）が記録し、再接続時の文脈の復元と古い履歴のメモリ化に使います。
-// 複数日の会話を再起動後も引き継ぐため、変更のたびにファイルへ保存します。
+// 原本は一つのファイルに残し、通常の応答・画面・メモリ化には未アーカイブの記録だけを渡します。
 type Store struct {
-	mu      sync.RWMutex
-	path    string
-	records []types.ConversationRecord
+	mu          sync.RWMutex
+	path        string
+	version     int
+	records     []storedRecord
+	firstActive int // 先頭のアーカイブ済み記録を通常の読み出しで走査しないための位置。
 }
 
 type filePayload struct {
-	Version int                        `json:"version"`
-	Records []types.ConversationRecord `json:"records"`
+	Version int            `json:"version"`
+	Records []storedRecord `json:"records"`
+}
+
+type storedRecord struct {
+	types.ConversationRecord
+	Archived bool `json:"archived,omitempty"`
 }
 
 // NewStore は path の履歴を読み込む。ファイルがなければ空の履歴から始める。
 func NewStore(path string) (*Store, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return &Store{path: path}, nil
+		return &Store{path: path, version: initialVersion}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var payload filePayload
-	if err := json.Unmarshal(raw, &payload); err != nil {
+	var disk struct {
+		filePayload
+		SegmentPointer string `json:"archive"` // 分割保存していた旧ドラフトの参照。読み飛ばすと原本を失う。
+	}
+	if err := json.Unmarshal(raw, &disk); err != nil {
 		return nil, fmt.Errorf("会話履歴の読み込み %s: %w", path, err)
 	}
-	if payload.Version != currentVersion {
-		return nil, fmt.Errorf("会話履歴の形式に未対応です: version %d", payload.Version)
+	if disk.SegmentPointer != "" {
+		return nil, fmt.Errorf("会話履歴の分割保存形式には対応していません: %s", path)
 	}
-	return &Store{path: path, records: payload.Records}, nil
+	if disk.Version != initialVersion && disk.Version != archivedVersion {
+		return nil, fmt.Errorf("会話履歴の形式に未対応です: version %d", disk.Version)
+	}
+	store := &Store{path: path, version: disk.Version, records: disk.Records}
+	store.advanceFirstActive()
+	return store, nil
 }
 
+func (s *Store) advanceFirstActive() {
+	for s.firstActive < len(s.records) && s.records[s.firstActive].Archived {
+		s.firstActive++
+	}
+}
+
+// Snapshot は通常の応答・画面・メモリ化に使う、退避前の履歴だけを返す。
 func (s *Store) Snapshot() []types.ConversationRecord {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -52,9 +77,11 @@ func (s *Store) Snapshot() []types.ConversationRecord {
 }
 
 func (s *Store) snapshotLocked() []types.ConversationRecord {
-	out := make([]types.ConversationRecord, len(s.records))
-	for i, rec := range s.records {
-		out[i] = cloneRecord(rec)
+	out := make([]types.ConversationRecord, 0, len(s.records)-s.firstActive)
+	for _, rec := range s.records[s.firstActive:] {
+		if !rec.Archived {
+			out = append(out, cloneRecord(rec.ConversationRecord))
+		}
 	}
 	return out
 }
@@ -75,44 +102,17 @@ func cloneRecord(record types.ConversationRecord) types.ConversationRecord {
 func (s *Store) Append(record types.ConversationRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.records = append(s.records, cloneRecord(record))
-	return s.saveLocked()
+	s.records = append(s.records, storedRecord{ConversationRecord: cloneRecord(record)})
+	return s.saveLocked(s.records, s.version)
 }
 
-// Remove はメモリ化を終えた記録だけを消す。その間に追加された別の記録は残す。
-func (s *Store) Remove(ids []string) error {
-	remove := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		remove[id] = true
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var removed []types.ConversationImage
-	retained := make([]types.ConversationRecord, 0, len(s.records))
-	for _, record := range s.records {
-		if !remove[record.ID] {
-			retained = append(retained, record)
-		} else {
-			removed = append(removed, record.Images...)
-		}
-	}
-	previous := s.records
-	s.records = retained
-	if err := s.saveLocked(); err != nil {
-		s.records = previous
-		return err
-	}
-	// 履歴の保存に成功してから画像本体を削除する。
-	return s.deleteImages(removed)
-}
-
-// saveLocked はメモリのストアと同じく、一時ファイルを書いてから置き換える。
-func (s *Store) saveLocked() error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	raw, err := json.Marshal(filePayload{Version: currentVersion, Records: s.records})
+// saveLocked は画像の実体を除く全記録を、アーカイブ状態と一緒に置き換える。
+func (s *Store) saveLocked(records []storedRecord, version int) error {
+	raw, err := json.Marshal(filePayload{Version: version, Records: records})
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
 	tmpPath := s.path + ".tmp"

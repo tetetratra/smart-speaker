@@ -29,7 +29,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-// HTTP受付から記録・頭脳AI・読み上げ依頼までを通し、画像が履歴と同じ寿命で渡ることを確認する。
+// HTTP受付から記録・頭脳AI・読み上げ依頼までを通し、退避した画像は通常の応答に渡らないことを確認する。
 func TestConversationImagesReachBrainAndSpokenReply(t *testing.T) {
 	yes, no := true, false
 	for _, tc := range []struct {
@@ -45,7 +45,8 @@ func TestConversationImagesReachBrainAndSpokenReply(t *testing.T) {
 func testImageResponse(t *testing.T, respond *bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))
+	historyPath := filepath.Join(t.TempDir(), "history.json")
+	history, err := conversationhistory.NewStore(historyPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,18 +250,50 @@ func testImageResponse(t *testing.T, respond *bool) {
 	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
 		t.Fatal(w.Code, w.Header())
 	}
-	if err := history.Remove([]string{record.ID}); err != nil {
+	if err := history.ArchivePrefix([]types.ConversationRecord{record}); err != nil {
 		t.Fatal(err)
 	}
 	for _, part := range send("最後の確認です") {
-		if part["type"] == "input_image" {
-			t.Fatal("削除された履歴の画像が再送されています")
+		if part["type"] == "input_image" || (part["type"] == "input_text" && strings.Contains(part["text"].(string), record.Images[0].ID)) {
+			t.Fatal("退避した会話の画像か参照が再送されています")
 		}
 	}
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+record.Images[0].ID, nil))
 	if w.Code != 404 {
-		t.Fatal("削除後も画像を取得できます", w.Code)
+		t.Fatal("退避後も画面用のAPIから画像を取得できます", w.Code)
+	}
+
+	// 再起動後も共有APIには出さず、明示的に原本を参照する経路だけから読み出せる。
+	reopened, err := conversationhistory.NewStore(historyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restartedMux := http.NewServeMux()
+	conversationapi.RegisterHTTP(restartedMux, &conversationapi.Service{History: reopened})
+	w = httptest.NewRecorder()
+	restartedMux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation?since=2000-01-01T00:00:00Z", nil))
+	if w.Code != 200 || strings.Contains(w.Body.String(), record.ID) {
+		t.Fatal("再起動後の共有履歴に退避した記録が出ています", w.Code)
+	}
+	var original types.ConversationRecord
+	if err := reopened.WalkOriginals(func(r types.ConversationRecord) bool {
+		if r.ID == record.ID {
+			original = r
+			return false
+		}
+		return true
+	}); err != nil || original.ID == "" || original.Text != record.Text || len(original.Images) != len(urls) {
+		t.Fatal("再起動後に元の記録が読めません", err)
+	}
+	gotImages, err := reopened.ImageURLs([]types.ConversationRecord{original})
+	if err != nil {
+		t.Fatal("再起動後に元の画像が読めません", err)
+	}
+	for i, img := range original.Images {
+		if gotImages[img.ID] != urls[i] {
+			t.Fatal("再起動後の画像の内容か順序が違います")
+		}
 	}
 }
 
