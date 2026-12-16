@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react'
 import type { PlaybackSpeech } from '../conversation/sessionReducer'
 import { createWhiteboardAutoScroll, whiteboardScrollSpeed, WHITEBOARD_FIXED_SPEED, type SpeechTiming, type WhiteboardAutoScroll } from './autoScroll'
 import { conversationEvents, entryTone, whiteboardEvents, type HistoryEntry } from './history'
+import { apiURL } from '../../shared/backend'
 import './Whiteboard.css'
 export type { HistoryEntry } from './history'
 
@@ -98,6 +99,8 @@ export function Whiteboard({ tools, speech, history = false }: { tools: HistoryE
                   <p>{new Date(event.timestamp).toLocaleString('ja-JP')}<br />出どころ: {entry.name}{entry.error && <><br />失敗: {entry.error}</>}</p>
                   <h3>モデルに渡した本文</h3>
                   <pre>{entry.text}</pre>
+                  {entry.images?.map(image => <img key={image.id} className="live-history-image"
+                    src={apiURL(`/api/conversation/images/${image.id}`)} alt="会話に添付した画像" loading="lazy" />)}
                 </> : <>
                   <p>{new Date(event.timestamp).toLocaleString('ja-JP')}{entry.error && '（失敗）'}<br />呼び出しID: {entry.call_id || '（なし）'}</p>
                   <h3>引数</h3>
