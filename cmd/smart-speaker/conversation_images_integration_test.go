@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,8 +85,8 @@ func testImageResponse(t *testing.T, respond *bool) {
 				return
 			}
 			for _, record := range found.Records {
-				if len(record.ImageIDs) == 2 {
-					sendCall("image", "read-conversation-image", map[string]any{"image_id": record.ImageIDs[1]})
+				if len(record.ImageIDs) == 5 {
+					sendCall("image", "read-conversation-image", map[string]any{"image_ids": []string{record.ImageIDs[1], record.ImageIDs[2], record.ImageIDs[3], record.ImageIDs[1]}})
 					return
 				}
 			}
@@ -171,7 +172,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 		return parts
 	}
 	var urls []string
-	for _, shade := range []color.RGBA{{R: 255, A: 255}, {B: 255, A: 255}} {
+	for _, shade := range []color.RGBA{{R: 255, A: 255}, {B: 255, A: 255}, {G: 255, A: 255}, {R: 120, A: 255}, {G: 120, A: 255}} {
 		pic := image.NewRGBA(image.Rect(0, 0, 2, 2))
 		pic.Set(0, 0, shade)
 		var data bytes.Buffer
@@ -228,7 +229,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 	}
 	parts := reply()
 	record := history.Snapshot()[0]
-	if len(record.Images) != 2 || record.Text != strings.TrimSpace(text) {
+	if len(record.Images) != len(urls) || record.Text != strings.TrimSpace(text) {
 		t.Fatal(record)
 	}
 	check := func(parts []map[string]any) {
@@ -243,7 +244,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 				images = append(images, part["image_url"].(string))
 			}
 		}
-		if len(images) != 2 || images[0] != urls[0] || images[1] != urls[1] {
+		if !slices.Equal(images, urls) {
 			t.Fatal("画像の順序・内容が違います", len(images))
 		}
 		for _, image := range record.Images {
@@ -279,10 +280,14 @@ func testImageResponse(t *testing.T, respond *bool) {
 			t.Fatal("検索段階で画像が送られました")
 		}
 		var content []map[string]any
-		if len(image) != 1 || json.Unmarshal(image[0].Output, &content) != nil ||
-			len(content) != 2 || content[0]["text"] != "添付画像: "+record.Images[1].ID ||
-			content[1]["type"] != "input_image" || content[1]["image_url"] != urls[1] {
-			t.Fatal("指定した添付画像と元発言を対応付けられません")
+		if len(image) != 1 || json.Unmarshal(image[0].Output, &content) != nil || len(content) != 6 {
+			t.Fatal("指定した3枚の添付画像だけを取得できません")
+		}
+		for i := range 3 {
+			if content[2*i]["text"] != "添付画像: "+record.Images[i+1].ID ||
+				content[2*i+1]["type"] != "input_image" || content[2*i+1]["image_url"] != urls[i+1] {
+				t.Fatal("指定した添付画像と元発言を対応付けられません")
+			}
 		}
 		for _, row := range history.Snapshot() {
 			if strings.Contains(row.Text, "写真アルバムの番号A7") || strings.Contains(row.Output, "data:image") || len(row.Images) != 0 {
