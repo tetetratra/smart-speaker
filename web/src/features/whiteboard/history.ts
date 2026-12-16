@@ -66,7 +66,7 @@ export function conversationEvents(entries: HistoryEntry[]): Extract<BoardEvent,
   }))
 }
 
-// 履歴全体から表示を組み立て、ツールの結果は対応する呼び出しの直後に置く。
+// 履歴全体から表示を組み立て、成功した表示指示の本文を呼び出し引数から取り出して直後に置く。
 export function whiteboardEvents(tools: HistoryEntry[]): BoardEvent[] {
   return conversationEvents(tools).flatMap(event => {
     const entry = event.entry
@@ -75,11 +75,11 @@ export function whiteboardEvents(tools: HistoryEntry[]): BoardEvent[] {
     switch (entry.name) {
       case 'set_whiteboard': {
         try {
-          const output = JSON.parse(entry.output)
-          const content = typeof output?.content === 'string' ? output.content.trim() : ''
+          const args = JSON.parse(entry.arguments)
+          const content = typeof args?.content === 'string' ? args.content.replaceAll('\\n', '\n').trim() : ''
           if (content) events.push({ id: `board-${entry.id}`, kind: 'board', content })
         } catch {
-          // 結果を解釈できなくても呼び出し履歴は表示する。
+          // 引数を解釈できなくても呼び出し履歴は表示する。
         }
         break
       }

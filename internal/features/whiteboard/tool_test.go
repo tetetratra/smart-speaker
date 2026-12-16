@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestToolRunReturnsContent(t *testing.T) {
+func TestToolRunReturnsEmptyObject(t *testing.T) {
 	tool := New()
 
 	out, err := tool.Run(context.Background(), map[string]any{
@@ -14,11 +14,8 @@ func TestToolRunReturnsContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
-	if len(out) != 1 {
+	if out == nil || len(out) != 0 {
 		t.Fatalf("out = %#v", out)
-	}
-	if out["content"] != "- 10:00 会議\n- 13:00 歯医者" {
-		t.Fatalf("content = %#v", out["content"])
 	}
 }
 

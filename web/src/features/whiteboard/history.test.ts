@@ -4,8 +4,8 @@ import { conversationEvents, entryTone, historyEntries, whiteboardEvents, type H
 import type { ConversationRecord } from '../conversation/protocol.ts'
 
 const tool = (id: string, overrides: Record<string, unknown> = {}): HistoryEntry => ({
-  kind: 'tool', id, role: 'tool', call_id: id, name: 'set_whiteboard', arguments: '{}',
-  output: JSON.stringify({ content: `本文${id}`, updated: true }),
+  kind: 'tool', id, role: 'tool', call_id: id, name: 'set_whiteboard', arguments: JSON.stringify({ content: `本文${id}` }),
+  output: '{}',
   started_at: '2026-11-11T00:00:00.000Z', ...overrides,
 } as HistoryEntry)
 
@@ -23,11 +23,12 @@ test('再描画で本文が重複しない', () => {
   assert.equal(entries.length, 1)
 })
 
-test('失敗・他ツール・不正な結果・空本文からは本文を表示しない', () => {
+test('失敗・他ツール・不正な引数・空本文からは本文を表示しない', () => {
   const entries = [
     tool('failed', { error: '失敗' }), tool('other', { name: 'web_search' }),
-    tool('invalid', { output: '{' }), tool('null', { output: 'null' }),
-    tool('empty', { output: '{"content":"  "}' }),
+    tool('invalid', { arguments: '{' }), tool('null', { arguments: 'null' }),
+    tool('empty', { arguments: '{"content":"  "}' }),
+    tool('missing', { arguments: '{}' }), tool('number', { arguments: '{"content":1}' }),
     { kind: 'inbound', id: 'inbound', role: 'system', source: '外部', name: '外部', text: '通知', started_at: '2026-11-11T00:00:00Z' } as HistoryEntry,
   ]
   assert.equal(whiteboardEvents(entries).length, entries.length)
@@ -105,10 +106,20 @@ test('会話履歴は全種類を色分けし、ホワイトボードの本文�
   const entries = historyEntries([
     record('user', { role: 'user', text: '質問' }),
     record('agent', { role: 'agent', text: '返答' }),
-    record('board', { source: 'set_whiteboard', output: '{"content":"買い物メモ"}' }),
+    record('board', { source: 'set_whiteboard', arguments: '{"content":"買い物メモ"}', output: '{}' }),
     record('system', { role: 'system', text: '通知' }),
   ])
   assert.deepEqual(entries.map(entryTone), ['user', 'agent', 'tool', 'system'])
   assert.deepEqual(conversationEvents(entries).map(event => event.id), ['tool-user', 'tool-agent', 'tool-board', 'tool-system'])
   assert.equal(whiteboardEvents(entries).filter(event => event.kind === 'board').length, 1)
+})
+
+test('戻り値の本文によらず引数を表示し、前後の空白と改行を整える', () => {
+  const content = '  \n  - 10:00 会議' + String.raw`\n` + '- 13:00 歯医者  '
+  const events = whiteboardEvents([tool('a', {
+    arguments: JSON.stringify({ content }), output: '{"content":"古い戻り値"}',
+  })])
+  assert.deepEqual(events.find(event => event.kind === 'board'), {
+    id: 'board-a', kind: 'board', content: '- 10:00 会議\n- 13:00 歯医者',
+  })
 })

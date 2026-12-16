@@ -69,7 +69,7 @@ func TestNestedPrivateActionUsesNormalToolHistory(t *testing.T) {
 		}
 	}
 	result := call(t, reg, "public_note", map[string]any{"text": "メモ"})
-	if result["content"] != "メモ" {
+	if result == nil || len(result) != 0 {
 		t.Fatal(result)
 	}
 	if len(*records) != 2 || (*records)[0].Record.Source != "set_whiteboard" || (*records)[1].Record.Source != "private_note" {
