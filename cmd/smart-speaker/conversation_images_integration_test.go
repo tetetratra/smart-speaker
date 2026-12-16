@@ -98,7 +98,9 @@ func testImageResponse(t *testing.T, respond *bool) {
 			received <- parts
 			for _, part := range parts {
 				if text, ok := part["text"].(string); ok && strings.Contains(text, "## 今回応答する入力") && strings.Contains(text, "退避した画像を探して") {
-					sendCall("search", "search-conversation-history", map[string]any{"keyword": "写真アルバムの番号A7"})
+					// 画像が記録された日を指定する。内容による絞り込みはしない。
+					day := time.Now().In(time.FixedZone("Asia/Tokyo", 9*60*60)).Format(time.DateOnly)
+					sendCall("search", "search-conversation-history", map[string]any{"start_date": day, "end_date": day})
 					return
 				}
 			}
