@@ -265,6 +265,10 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 		text += "\n## 参考\n" + reference
 		reference = ""
 	}
+	if text == "" {
+		// URL や引用記号だけが消えた場合に、空の本文で会話AIの生成を起動しない。
+		text, reference = failedText, ""
+	}
 	log.Printf("brain: 依頼 %s 応答 %q", req.RequestID, text)
 	s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano()), Role: types.RoleBackground, Text: text, Reference: reference, Error: responseError,
 		Sender: types.BrainSource, Recipient: recipient, GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, false)

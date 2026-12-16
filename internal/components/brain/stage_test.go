@@ -85,6 +85,16 @@ func TestReplySeparatesSpeechAndReference(t *testing.T) {
 	}
 }
 
+func TestSpeechSanitizedToEmptyDoesNotRequestRegeneration(t *testing.T) {
+	api := &fakeAPI{replies: []string{`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":null,\"text\":\"https://example.com\",\"reference\":\"付随情報です。\",\"no_reply\":false}"}]}]}`}}
+	s := testStage(t, api, &lightTool{})
+	s.think(context.Background(), types.BrainRequest{RequestID: "empty-after-sanitizing"})
+	got := records(s)
+	if len(got) != 1 || got[0].Record.Text != failedText || got[0].Record.Reference != "" {
+		t.Fatal(got)
+	}
+}
+
 func TestFailedReplyStaysWithExternalSender(t *testing.T) {
 	for _, reply := range []string{`broken`, `{"output":[]}`, `{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":\"未登録\",\"text\":\"結果\"}"}]}]}`} {
 		s := testStage(t, &fakeAPI{replies: []string{reply}}, &lightTool{})
