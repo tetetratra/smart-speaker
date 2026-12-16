@@ -44,14 +44,16 @@ export function TextMessageForm() {
     }
   }
 
+  const canSubmit = !reading && !sending && (text.trim() !== '' || images.length > 0)
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (sending || reading || !text.trim()) return
+    if (!canSubmit) return
     setSending(true)
     setSent(false)
     setError('')
     try {
-      await requestJSON('/api/conversation/user', '送信できませんでした', { method: 'POST', body: { text, images: images.map(image => image.url) } })
+      await requestJSON('/api/conversation/user', '送信できませんでした', { method: 'POST', body: { text, images: images.map(image => image.url), model_should_respond: text.trim() !== '' } })
       setText('')
       setImages([])
       setSent(true)
@@ -91,7 +93,7 @@ export function TextMessageForm() {
         }}
         onChange={event => { setText(event.target.value); setSent(false); setError('') }}
       />
-      <button type="submit" aria-label="送信" aria-busy={sending} disabled={sending || reading || !text.trim()}>
+      <button type="submit" aria-label="送信" aria-busy={sending} disabled={!canSubmit}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 19V5M5 12l7-7 7 7" />
         </svg>

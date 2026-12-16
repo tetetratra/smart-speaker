@@ -140,7 +140,26 @@ func testImageResponse(t *testing.T, respond *bool) {
 	}
 	text := "画像の違いを教えて"
 	if respond != nil && !*respond {
-		text = "参考画像です"
+		text = " \t "
+	}
+	if respond != nil && !*respond {
+		for _, invalid := range []map[string]any{
+			{"text": " "},
+			{"text": " ", "model_should_respond": false},
+			{"text": " ", "images": []string{"invalid"}, "model_should_respond": false},
+			{"text": " ", "images": urls},
+			{"text": " ", "images": urls, "model_should_respond": true},
+		} {
+			raw, err := json.Marshal(invalid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/conversation/user", bytes.NewReader(raw)))
+			if w.Code != http.StatusBadRequest {
+				t.Fatal(w.Code, w.Body.String())
+			}
+		}
 	}
 	post(text, urls, respond)
 	if respond != nil && !*respond {
@@ -162,7 +181,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 	}
 	parts := reply()
 	record := history.Snapshot()[0]
-	if len(record.Images) != 2 || record.Text != text {
+	if len(record.Images) != 2 || record.Text != strings.TrimSpace(text) {
 		t.Fatal(record)
 	}
 	check := func(parts []map[string]any) {

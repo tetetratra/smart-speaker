@@ -45,7 +45,7 @@ func (s *Service) Submit(ctx context.Context, sender, text string) (time.Time, e
 // SubmitUser は本人の文字入力を渡す。応答を求めたときだけ、頭脳AIに音声での返答を依頼する。
 func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespond bool, imageURLs ...string) (time.Time, error) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" && (modelShouldRespond || len(imageURLs) == 0) {
 		return time.Time{}, ErrEmptyText
 	}
 	if err := ctx.Err(); err != nil {
