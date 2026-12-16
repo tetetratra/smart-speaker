@@ -15,9 +15,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/tetetratra/smart-speaker/internal/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
+	"github.com/tetetratra/smart-speaker/internal/openaiapi"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -151,6 +153,10 @@ func (s *stage) decide(ctx context.Context, quiet string, paused bool) types.Dec
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("decision: 判定に失敗したため頭脳AIに任せます: %v", err)
+			s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{ModelAlreadyKnows: true, Record: types.ConversationRecord{
+				ID: "decision/error/" + uuid.NewString(), Role: types.RoleSystem, Source: "decision",
+				Text: "判定AIのAPI呼び出しに失敗したため、頭脳AIに任せます。", Error: err.Error(), CreatedAt: time.Now(),
+			}}})
 		}
 		return types.DecisionDelegate
 	}
@@ -286,7 +292,7 @@ func (s *stage) call(ctx context.Context, parts []string, notes []string) (answe
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(resp.Body)
-		return answer{}, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(msg)))
+		return answer{}, openaiapi.ResponseError(resp.Status, msg)
 	}
 	var decoded struct {
 		Answers []struct {

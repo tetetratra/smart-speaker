@@ -272,3 +272,13 @@ test('既知の発話や通知も全履歴に保持し、ホワイトボード�
   assert.equal(next.waitingForResponse, before.waitingForResponse)
   assert.deepEqual(splitRecords(records), { utterances: [], others: [] })
 })
+
+test('APIエラーでは応答待ちを終え、再接続成功で認識状態を戻す', () => {
+  let state = { ...initialSessionState(), speaking: true, waitingForResponse: true }
+  state = sessionReducer(state, message({ type: 'realtime_status', status: 'error' }))
+  assert.equal(state.recognition, 'error')
+  assert.equal(state.speaking, false)
+  assert.equal(state.waitingForResponse, false)
+  state = sessionReducer(state, message({ type: 'realtime_status', status: 'connected' }))
+  assert.equal(state.recognition, 'idle')
+})

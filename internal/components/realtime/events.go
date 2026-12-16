@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
+	"github.com/tetetratra/smart-speaker/internal/openaiapi"
 	"github.com/tetetratra/smart-speaker/internal/types"
 	"strconv"
 	"strings"
@@ -27,9 +28,12 @@ type serverEvent struct {
 		Phase string `json:"phase"`
 	} `json:"item"`
 	Response struct {
-		ID, Status string
-		Metadata   map[string]string
-		Output     []struct {
+		ID, Status    string
+		StatusDetails struct {
+			Error *openaiapi.Error `json:"error"`
+		} `json:"status_details"`
+		Metadata map[string]string
+		Output   []struct {
 			ID, Type, Text string
 			// Phase は、応答の item が前置き（commentary）か最終回答（final_answer）か。
 			Phase   string `json:"phase"`
@@ -37,7 +41,7 @@ type serverEvent struct {
 		}
 		Usage *usage
 	} `json:"response"`
-	Error struct{ Code, Message string } `json:"error"`
+	Error openaiapi.Error `json:"error"`
 }
 
 func (s *stage) serverEvent(ctx context.Context, data []byte) {
@@ -184,6 +188,13 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		}
 		s.outputDone(ctx, r, e.ResponseID, e.ItemID, e.Text)
 	case "response.done":
+		if e.Response.Status == "failed" {
+			if e.Response.StatusDetails.Error != nil {
+				s.recordAPIError(ctx, e.Response.StatusDetails.Error)
+			} else {
+				s.recordAPIError(ctx, fmt.Errorf("Realtime API: response status=failed"))
+			}
+		}
 		logUsage(e.Response.Usage)
 		if itemID := e.Response.Metadata[transcriptMetadataKey]; itemID != "" {
 			s.transcribed(ctx, itemID, e.Response.Status, e)
@@ -209,7 +220,7 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		}
 		s.maybeRespond(ctx)
 	case "error":
-		s.disconnect(ctx, fmt.Errorf("Realtime API: %s (%s)", e.Error.Message, e.Error.Code))
+		s.apiError(ctx, &e.Error)
 	}
 }
 

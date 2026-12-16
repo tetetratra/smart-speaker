@@ -27,7 +27,7 @@ func testStage(t *testing.T, handler http.HandlerFunc) *stage {
 	if err := history.Append(types.ConversationRecord{ID: "1", Role: types.RoleUser, Text: "明日の天気は？", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	return &stage{cfg: Config{APIKey: "local-test", Model: "gpt-6-luna", Endpoint: server.URL, History: history, QuietAfter: 5 * time.Minute, Client: server.Client()}}
+	return &stage{node: &graph.Stage{Downstream: make(chan types.Event, 10)}, cfg: Config{APIKey: "local-test", Model: "gpt-6-luna", Endpoint: server.URL, History: history, QuietAfter: 5 * time.Minute, Client: server.Client()}}
 }
 
 // 会話の履歴と今回の発話を Decisions API に渡し、選ばれた選択肢を返す。
@@ -71,6 +71,10 @@ func TestDecideFallsBackToStrongModel(t *testing.T) {
 	})
 	if got := s.decide(context.Background(), "", false); got != types.DecisionDelegate {
 		t.Fatal(got)
+	}
+	input := (<-s.node.Downstream).(types.EventConversationInput)
+	if !strings.Contains(input.Record.Error, "overloaded") || input.UserAlreadyKnows || !input.ModelAlreadyKnows {
+		t.Fatal(input)
 	}
 }
 

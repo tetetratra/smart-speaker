@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"github.com/tetetratra/smart-speaker/internal/openaiapi"
+	"io"
 	"net/http"
 	"net/url"
 	"nhooyr.io/websocket"
@@ -40,8 +42,12 @@ func dial(ctx context.Context, cfg Config, epoch uint64) (*transport, error) {
 	u.RawQuery = q.Encode()
 	dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(dialCtx, u.String(), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + cfg.APIKey}}})
+	conn, resp, err := websocket.Dial(dialCtx, u.String(), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + cfg.APIKey}}})
 	if err != nil {
+		if resp != nil && resp.StatusCode >= 300 {
+			body, _ := io.ReadAll(resp.Body)
+			return nil, openaiapi.ResponseError(resp.Status, body)
+		}
 		return nil, fmt.Errorf("Realtime接続: %w", err)
 	}
 	conn.SetReadLimit(16 << 20)
