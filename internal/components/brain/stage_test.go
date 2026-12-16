@@ -244,16 +244,26 @@ func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 		return strings.Join(out, ",")
 	}
 	first := parts()
-	if ttls(first) != "12h,,-" || !strings.Contains(first[0]["text"].(string), "消灯") || strings.Contains(first[0]["text"].(string), "電気消して") ||
-		!strings.Contains(first[2]["text"].(string), "## 現在の日時") {
+	if ttls(first) != "12h,-,,-" || !strings.Contains(first[0]["text"].(string), "消灯") || strings.Contains(first[0]["text"].(string), "電気消して") ||
+		!strings.Contains(first[3]["text"].(string), "## 現在の日時") {
 		t.Fatal(first)
 	}
 	if err := s.cfg.History.Append(types.ConversationRecord{ID: "2", Role: types.RoleUser, Text: "ありがとう", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	second := parts()
-	if ttls(second) != "12h,,,-" || second[0]["text"] != first[0]["text"] || second[1]["text"] != first[1]["text"] || !strings.Contains(second[2]["text"].(string), "ありがとう") {
+	if ttls(second) != "12h,-,,,-" || second[0]["text"] != first[0]["text"] || second[1]["text"] != first[1]["text"] || second[2]["text"] != first[2]["text"] || !strings.Contains(second[3]["text"].(string), "ありがとう") {
 		t.Fatal(second)
+	}
+	// 長期メモリが変わったので、同じ会話の並びでも以前の境目では照合できない。
+	if _, _, err := s.cfg.Memory.Upsert(memory.UpsertInput{Content: "朝はコーヒーを飲む"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.cfg.History.Append(types.ConversationRecord{ID: "3", Role: types.RoleUser, Text: "続けて", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if third := parts(); ttls(third) != "12h,-,-,-,,-" {
+		t.Fatal(third)
 	}
 }
 
