@@ -49,15 +49,60 @@ func testImageResponse(t *testing.T, respond *bool) {
 		t.Fatal(err)
 	}
 	received := make(chan []map[string]any, 3)
+	type item struct {
+		Content []map[string]any
+		Output  json.RawMessage
+	}
+	recallOutputs := make(chan []item, 2)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload struct {
-			Input []struct{ Content []map[string]any }
+			Input    []item
+			Previous string `json:"previous_response_id"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		received <- payload.Input[0].Content
+		sendCall := func(id, name string, args map[string]any) {
+			raw, _ := json.Marshal(args)
+			writeJSON(w, 200, map[string]any{"id": id, "output": []any{
+				map[string]any{"type": "function_call", "call_id": id, "name": name, "arguments": string(raw)},
+			}})
+		}
+		switch payload.Previous {
+		case "search":
+			recallOutputs <- payload.Input
+			var raw string
+			var found struct {
+				Records []struct {
+					ImageIDs []string `json:"image_ids"`
+				}
+			}
+			if len(payload.Input) != 1 || json.Unmarshal(payload.Input[0].Output, &raw) != nil ||
+				json.Unmarshal([]byte(raw), &found) != nil {
+				http.Error(w, "cannot find archived image references", 400)
+				return
+			}
+			for _, record := range found.Records {
+				if len(record.ImageIDs) == 2 {
+					sendCall("image", "read-conversation-image", map[string]any{"image_id": record.ImageIDs[1]})
+					return
+				}
+			}
+			http.Error(w, "archived image references missing", 400)
+			return
+		case "image":
+			recallOutputs <- payload.Input
+		default:
+			parts := payload.Input[0].Content
+			received <- parts
+			for _, part := range parts {
+				if text, ok := part["text"].(string); ok && strings.Contains(text, "## 今回応答する入力") && strings.Contains(text, "退避した画像を探して") {
+					sendCall("search", "search-conversation-history", map[string]any{"keyword": "写真アルバムの番号A7"})
+					return
+				}
+			}
+		}
 		writeJSON(w, 200, map[string]any{"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": `{"recipient":null,"text":"写真についての回答です"}`}}}}})
 	}))
 	defer api.Close()
@@ -138,7 +183,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 		post("画像の違いを教えて", nil, nil)
 		return reply()
 	}
-	text := "画像の違いを教えて"
+	text := "画像の違いを教えて（写真アルバムの番号A7）"
 	if respond != nil && !*respond {
 		text = " \t "
 	}
@@ -220,6 +265,35 @@ func testImageResponse(t *testing.T, respond *bool) {
 			t.Fatal("退避した会話の画像か参照が再送されています")
 		}
 	}
+	if respond == nil {
+		post("退避した画像を探して", nil, nil)
+		for _, part := range reply() {
+			if part["type"] == "input_image" || (part["type"] == "input_text" && strings.Contains(part["text"].(string), "写真アルバムの番号A7")) {
+				t.Fatal("検索前の通常の入力に退避した記録が含まれます")
+			}
+		}
+		search, image := <-recallOutputs, <-recallOutputs
+		if len(search) != 1 || bytes.Contains(search[0].Output, []byte("data:image")) {
+			t.Fatal("検索段階で画像が送られました")
+		}
+		var content []map[string]any
+		if len(image) != 1 || json.Unmarshal(image[0].Output, &content) != nil ||
+			len(content) != 2 || content[0]["text"] != "添付画像: "+record.Images[1].ID ||
+			content[1]["type"] != "input_image" || content[1]["image_url"] != urls[1] {
+			t.Fatal("指定した添付画像と元発言を対応付けられません")
+		}
+		for _, row := range history.Snapshot() {
+			if strings.Contains(row.Text, "写真アルバムの番号A7") || strings.Contains(row.Output, "data:image") || len(row.Images) != 0 {
+				t.Fatal("取得した本文や画像が会話履歴に複製されました")
+			}
+		}
+		for _, part := range send() {
+			if part["type"] == "input_image" || (part["type"] == "input_text" && strings.Contains(part["text"].(string), "写真アルバムの番号A7")) {
+				t.Fatal("次の依頼に取得した原本が再送されました")
+			}
+		}
+	}
+
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+record.Images[0].ID, nil))
 	if w.Code != 404 {

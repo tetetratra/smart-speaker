@@ -152,6 +152,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		raw, _ := json.Marshal(map[string]string{"reply_to": sender})
 		ctx = execution.WithDeliveryContext(ctx, raw)
 	}
+	var historyRecall *recall
+	if ownerConversation(req) {
+		historyRecall = &recall{history: s.cfg.History, inputID: req.Input.ID}
+	}
 	previous := ""
 	for step := 0; step < maxSteps; step++ {
 		if s.stale(req) {
@@ -162,10 +166,25 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			s.say(ctx, req, abortedText, inputSender(req))
 			return
 		}
-		out, err := s.call(ctx, input, previous, recipients)
+		replyTo, toolDefinitions := recipients, s.tools()
+		usedRecall := historyRecall != nil && historyRecall.used
+		if usedRecall {
+			// 検索で読んだ原本は、本人への返答以外に渡さない。
+			replyTo, toolDefinitions = nil, nil
+		} else {
+			toolDefinitions = append(toolDefinitions, map[string]any{"type": "web_search"})
+		}
+		if historyRecall != nil {
+			toolDefinitions = append(toolDefinitions, recallDefinitions()...)
+		}
+		out, err := s.call(ctx, input, previous, replyTo, toolDefinitions)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
+			}
+			if usedRecall {
+				// APIのエラー本文に、送信した履歴や画像の一部が含まれる場合がある。
+				err = fmt.Errorf("履歴の確認後にモデルの呼び出しに失敗しました")
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
 			s.reply(ctx, req, failedText, inputSender(req), err.Error())
@@ -198,7 +217,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				return
 			}
 			recipient := ""
-			if reply.Recipient != nil {
+			if reply.Recipient != nil && !usedRecall {
 				recipient = *reply.Recipient
 				if !slices.Contains(recipients, recipient) {
 					s.say(ctx, req, failedText, inputSender(req))
@@ -208,7 +227,9 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			text := strings.TrimSpace(reply.Text)
 			if text == "" {
 				// 無応答を選ばず本文が空になった理由を後から追えるよう、最後の出力の中身を残す（推論の暗号文は除く）。
-				log.Printf("brain: 依頼 %s 最後の出力 %s", req.RequestID, outputSummary(out.items))
+				if !usedRecall {
+					log.Printf("brain: 依頼 %s 最後の出力 %s", req.RequestID, outputSummary(out.items))
+				}
 				text = nothingToSayText
 				recipient = inputSender(req)
 			}
@@ -216,6 +237,15 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			return
 		}
 		for _, c := range out.calls {
+			if isRecallTool(c.Name) {
+				output := historyRecall.execute(ctx, c)
+				input = append(input, functionOutput(c.CallID, output))
+				continue
+			}
+			if usedRecall {
+				input = append(input, functionOutput(c.CallID, toolError("過去の記録を参照した依頼では、別のツールを実行できません")))
+				continue
+			}
 			result := s.cfg.Executor.Execute(ctx, types.ToolRequest{ToolCallID: c.CallID, Name: c.Name, Arguments: json.RawMessage(c.Arguments), GenerationID: req.GenerationID})
 			output := string(result.Output)
 			log.Printf("brain: 依頼 %s ツール %s 引数=%s 結果=%s", req.RequestID, c.Name, c.Arguments, head(output))
@@ -223,8 +253,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool, Text: c.Name + ": " + c.Arguments + " → " + output,
 				GenerationID: req.GenerationID, Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)),
 				CallID: c.CallID, StartedAt: result.StartedAt, Arguments: c.Arguments, Output: output, Error: types.OutputError(output)}, false)
-			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": output})
-			input = append(input, item)
+			input = append(input, functionOutput(c.CallID, output))
 		}
 	}
 	log.Printf("brain: 依頼 %s はツール呼び出しが上限の %d 回に達しました", req.RequestID, maxSteps)
@@ -379,12 +408,17 @@ type output struct {
 	text  string
 }
 
-func (s *stage) call(ctx context.Context, input []json.RawMessage, previous string, recipients []string) (output, error) {
+func functionOutput(callID string, output any) json.RawMessage {
+	item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": callID, "output": output})
+	return item
+}
+
+func (s *stage) call(ctx context.Context, input []json.RawMessage, previous string, recipients []string, toolDefinitions []any) (output, error) {
 	payload := map[string]any{
 		"model":        s.cfg.Model,
 		"instructions": s.cfg.Instructions,
 		"input":        input,
-		"tools":        append(s.tools(), map[string]any{"type": "web_search"}),
+		"tools":        toolDefinitions,
 		// 依頼をまたぐ会話の状態は持たせず、依頼ごとに履歴をすべて渡す。依頼の中の続きは previous_response_id でつなぐので、応答は保存する。
 		"store":                true,
 		"text":                 map[string]any{"format": replyFormat(recipients)},
