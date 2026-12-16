@@ -22,8 +22,12 @@ func TestOutOfTurnTextWaitsAndSeparatesReference(t *testing.T) {
 		t.Fatal("新しい世代を採番していません")
 	}
 	ref := popCommand(t, s, "conversation.item.create")["item"].(map[string]any)
-	if ref["role"] != "user" || !strings.Contains(ref["content"].([]any)[0].(map[string]any)["text"].(string), "画像の下部") {
+	if ref["role"] != "assistant" || !strings.Contains(ref["content"].([]any)[0].(map[string]any)["text"].(string), "画像の下部") {
 		t.Fatal(ref)
+	}
+	// 直接話す応答が続いても、補足を次のセッションへ再送しない。
+	if len(s.externalRecords) != 0 || len(s.externalPending) != 0 || len(s.externalOrder) != 0 {
+		t.Fatal("補足が外部記録の再送キューに入りました")
 	}
 	item := popCommand(t, s, "conversation.item.create")["item"].(map[string]any)
 	if item["role"] != "assistant" || item["content"].([]any)[0].(map[string]any)["text"] != "画像は読めるよ。" {

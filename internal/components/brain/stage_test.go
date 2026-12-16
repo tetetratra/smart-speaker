@@ -42,7 +42,7 @@ func TestNamedReplyKeepsSenderAndTargetAcrossToolCall(t *testing.T) {
 	input := types.ConversationRecord{ID: "external", Role: types.RoleUserPost, Sender: "検証AI", Text: "作業を依頼する"}
 	s.think(context.Background(), types.BrainRequest{RequestID: "named", Input: &input})
 	got := records(s)
-	if len(got) != 2 || got[1].Record.Sender != "brain" || got[1].Record.Recipient != "検証AI" || got[1].Record.Text != "受け付けた。" || got[1].Record.Reference != "あとで結果が届く。" {
+	if len(got) != 2 || got[1].Record.Sender != "brain" || got[1].Record.Recipient != "検証AI" || got[1].Record.Text != "受け付けた。\n## 参考\nあとで結果が届く。" || got[1].Record.Reference != "" {
 		t.Fatal(got)
 	}
 	if tool.raw != `{"reply_to":"検証AI"}` {

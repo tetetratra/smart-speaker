@@ -339,13 +339,19 @@ func (s *stage) failCandidates(ctx context.Context) {
 // speak は、渡された文章（先に作っておいた候補）を assistant の item として会話に足し、その item の ID で読み上げへ流す。
 // 読み上げ済みの記録や、遮られたときの修復は、ふつうの応答と同じくこの ID で扱える。
 func (s *stage) speak(ctx context.Context, gen types.GenerationID, text string) {
-	id := "item_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:24]
-	s.transport.send(map[string]any{"type": "conversation.item.create", "item": map[string]any{"id": id, "type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": text}}}})
+	id := s.addAssistantText(text)
 	s.items[id] = &assistantItem{generation: gen, generated: text}
 	s.itemOrder = append(s.itemOrder, id)
 	s.pendingOutput[id] = true
 	s.emit(ctx, types.EventResponseText{ResponseText: types.ResponseText{GenerationID: gen, ResponseID: id, ItemID: id, Text: text}})
 	s.emit(ctx, types.EventResponseText{ResponseText: types.ResponseText{GenerationID: gen, ResponseID: id, ItemID: id, Done: true}})
+}
+
+// addAssistantText は、今のセッションにアシスタントの文章を足す。
+func (s *stage) addAssistantText(text string) string {
+	id := "item_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:24]
+	s.transport.send(map[string]any{"type": "conversation.item.create", "item": map[string]any{"id": id, "type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": text}}}})
+	return id
 }
 
 // outputText は応答の文章の差分を読み上げへ流し、読み上げ前に止めたときの補正に使えるよう覚えておく。
@@ -443,9 +449,8 @@ func (s *stage) maybeRespond(ctx context.Context) {
 	// 完成した文章は作り手によらず同じ入口で、会話への追加と読み上げを行う。
 	if req.Text != "" {
 		if req.Reference != "" {
-			s.addContext(types.ConversationInput{Record: types.ConversationRecord{
-				ID: "reference/" + uuid.NewString(), Text: "補足（読み上げない）: " + req.Reference,
-			}})
+			// 補足はユーザーの新しい入力ではなく、今の会話だけで使う。
+			s.addAssistantText("補足（読み上げない）: " + req.Reference)
 		}
 		s.speak(ctx, gen, req.Text)
 		s.maybeRespond(ctx)

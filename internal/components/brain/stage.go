@@ -260,6 +260,11 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 		metadata[types.WakeMetadataKey] = true
 	}
 	text = speakable(text)
+	if recipient != "" && reference != "" {
+		// 外部AIの返答取得は既存の text を読むため、補足を失わないようそこにまとめる。
+		text += "\n## 参考\n" + reference
+		reference = ""
+	}
 	log.Printf("brain: 依頼 %s 応答 %q", req.RequestID, text)
 	s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano()), Role: types.RoleBackground, Text: text, Reference: reference, Error: responseError,
 		Sender: types.BrainSource, Recipient: recipient, GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, false)
