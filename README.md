@@ -3,8 +3,8 @@
 スマートフォンのブラウザを音声入力・音声再生の端末として使う、Web ベースのスマートスピーカーです。
 
 ブラウザのマイク音声を WebRTC で Go サーバーへ送り、サーバーが OpenAI の Realtime API と会話します。
-発話ごとに Decisions API で振り分け、ツールや判断が要る依頼は頭脳AI（Responses API）に任せて、その内容を Realtime が話し言葉にして伝えます。
-返答のテキストは、別のコンテナで動く音声合成のアダプタ（VOICEVOX・ElevenLabs）で音声にして、WebRTC でブラウザへ返して再生します。
+発話ごとに Decisions API で、求められていることに応じて振り分けます。短いやりとりや文章の再開・繰り返しは会話AI（Realtime API）が、情報への質問・説明・判断・操作は頭脳AI（Responses API）が読み上げる文章を作ります。
+どちらの返答も同じ処理で短く区切り、別のコンテナで動く音声合成のアダプタ（VOICEVOX・ElevenLabs）で音声にして、WebRTC でブラウザへ返して再生します。
 
 ## 主な機能
 
@@ -202,7 +202,7 @@ flowchart LR
     flow -->|"EventResponseCandidates<br/>判定を待たずに、そのまま返す応答と一次応答の候補を作らせる"| rtOut
     rtOut -->|"EventResponseCandidate<br/>できあがった候補の文章"| flow
     flow -->|"EventGenerationChanged<br/>割り込みと判定して世代を進めた（遮られた記録を足させる）"| rtOut
-    flow -->|"EventResponseRequest<br/>応答依頼（使う候補の文章・頭脳AIの話す内容）<br/>※候補を作れなかったら、判定のあとに応答を作らせる<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
+    flow -->|"EventResponseRequest<br/>応答依頼（候補の文章・頭脳AIの本文と補足）<br/>※候補を作れなかったら、判定のあとに応答を作らせる<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
     recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（trigger.source が一致するスケジュールを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"アクションの呼び出しと結果・スクリプトの失敗"| scheduler
@@ -386,8 +386,8 @@ flowchart LR
 1. ユーザーが「明日の予定を教えて」と話しかけます。
 2. システムはカレンダーの確認が必要だと判断し、調べものや外部サービスの操作を担う「頭脳AI」に依頼します。
 3. 頭脳AIが予定を調べている間に、ユーザーとの受け答えを担う「Realtime」が「ちょっと見てみるね」と話します。
-4. 頭脳AIが調べた予定をまとめます。
-5. Realtime がその内容を会話に合う話し言葉に整えて、ユーザーに伝えます。
+4. 頭脳AIが、予定を伝える話し言葉の本文と、読み上げない補足を分けて作ります。
+5. 本文は Realtime で言い換えずに、一次応答と同じ分割・音声合成・再生の処理でユーザーに伝えます。補足は後の短いやりとりのために会話AIへ渡します。
 
 ```mermaid
 sequenceDiagram
@@ -422,7 +422,7 @@ sequenceDiagram
         rtapi-->>rtin: response.done<br/>書き起こした文「明日の予定を教えて」
         rtin->>recorder: EventConversationInput<br/>ユーザーの発話を履歴に保存させる
         recorder->>flow: EventConversationInput<br/>保存した発話を渡し、応答のターンを始めさせる
-        flow->>decision: EventDecisionRequest<br/>Realtime だけで答えられるかを判定させる
+        flow->>decision: EventDecisionRequest<br/>求められた行為で、短いやりとりか情報回答・説明・操作かを判定させる
         decision->>dapi: 今のセッションの会話<br/>返す・任せる・待つ・応答しないから選ばせる
         dapi-->>decision: delegate<br/>調べものが要るので頭脳AIに任せる
         decision->>clock: EventConversationActive<br/>相手にする発話なので、会話の時計を進める
@@ -444,16 +444,15 @@ sequenceDiagram
         cal-->>brain: 実行の結果<br/>予定の一覧
         brain->>recorder: EventConversationInput<br/>ツールを使ったことを保存させ、画面のホワイトボードにも出す
         brain->>rapi: function_call_output（previous_response_id で続ける）<br/>予定の一覧をもとに答えを考えさせる
-        rapi-->>brain: 出力の文章<br/>話す内容の要点と、聞き返されたときの参考
+        rapi-->>brain: 構造化レスポンス<br/>text: 読み上げる完成した文章、reference: 読み上げない補足
     end
 
     brain->>recorder: EventConversationInput<br/>用意した答えを履歴に保存させる
     recorder->>flow: EventConversationInput<br/>保存した答えを渡し、今のターンへの答えとして使わせる
-    flow->>rtout: EventResponseRequest<br/>用意した答えを話させる
+    flow->>rtout: EventResponseRequest（Text・Reference）<br/>本文を直接読み上げ、補足を会話に入れる
     Note over flow: ターンを終える
-    rtout->>rtapi: system の item ＋ response.create<br/>答えを話す応答を始めさせる
-    rtapi-->>rtout: 応答の文章<br/>要点を、会話の流れに合わせて話し言葉に言い直した文
-    rtout->>speak: EventResponseText<br/>応答の文章を読み上げさせる
+    rtout->>rtapi: conversation.item.create<br/>本文と補足を会話に加える
+    rtout->>speak: EventResponseText<br/>本文を言い換えず、一次応答と同じ処理で読み上げさせる
     speak->>user: 音声（WebRTC）<br/>答えを聞かせる
     rtout->>recorder: EventConversationInput<br/>読み上げ終えた区切りごとに、話した内容を保存させる
 ```

@@ -193,7 +193,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 		}
 		select {
 		case reply := <-spoken:
-			if !strings.Contains(reply.Notice, "写真についての回答です") {
+			if !strings.Contains(reply.Text, "写真についての回答です") {
 				t.Fatal(reply)
 			}
 		case <-time.After(3 * time.Second):

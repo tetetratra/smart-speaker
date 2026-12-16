@@ -268,7 +268,7 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 			s.endTurn(ctx)
 			return
 		}
-		answer := types.ResponseRequest{GenerationID: t.generation, Notice: brainNotice(record.Text)}
+		answer := types.ResponseRequest{GenerationID: t.generation, Text: record.Text, Reference: record.Reference}
 		// 一次応答の候補がまだできあがっていなければ、一次応答を話させるまで答えを持っておく。
 		if !t.firstSpoken {
 			t.answer = &answer
@@ -284,7 +284,7 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 	}
 	// ターンの外の発話（後から届いた結果への対応など）は、ユーザーが話しても捨てない。ターンの途中や判定待ちの間なら、終わるまでためておく。
 	wake, _ := record.Metadata[types.WakeMetadataKey].(bool)
-	req := types.ResponseRequest{Notice: brainNotice(record.Text), NewGeneration: true, Wake: wake}
+	req := types.ResponseRequest{Text: record.Text, Reference: record.Reference, NewGeneration: true, Wake: wake}
 	if s.turn != nil || s.judging != nil {
 		s.held = append(s.held, req)
 		return
@@ -311,10 +311,4 @@ func (s *stage) release(ctx context.Context) {
 	for _, req := range held {
 		s.emit(ctx, types.EventResponseRequest{ResponseRequest: req})
 	}
-}
-
-// brainNotice は、頭脳AIの答えを伝えさせるときに Realtime の会話に足す知らせ。
-// 伝え方の指示は Realtime のシステムプロンプト（「頭脳AIとの分担」）に1回だけ書き、ここには毎回変わる中身だけを入れる。
-func brainNotice(text string) string {
-	return "## 用意した内容\n" + text
 }

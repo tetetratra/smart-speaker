@@ -254,7 +254,7 @@ func TestHTTPConversationPollsFollowup(t *testing.T) {
 	select {
 	case e := <-spoken:
 		response, ok := e.(types.EventResponseRequest)
-		if !ok || !response.Wake || !response.NewGeneration || !strings.Contains(response.Notice, marker) {
+		if !ok || !response.Wake || !response.NewGeneration || !strings.Contains(response.Text, marker) {
 			t.Fatal("本人への音声応答依頼が届きません", e)
 		}
 	case <-ctx.Done():
