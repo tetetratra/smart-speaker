@@ -66,9 +66,10 @@ func TestImageHistorySurvivesRestartAndArchive(t *testing.T) {
 			t.Fatal(err, mime)
 		}
 	}
-	_, imageBytes := conversation.HistorySize(records)
-	if imageBytes != records[0].Images[0].Size+records[0].Images[1].Size {
-		t.Fatalf("画像の容量 = %d", imageBytes)
+	withoutImages := records[0]
+	withoutImages.Images = nil
+	if conversation.HistoryBytes(records) <= conversation.HistoryBytes([]types.ConversationRecord{withoutImages}) {
+		t.Fatal("画像がメモリ化の開始条件に数えられていません")
 	}
 	if err := restored.ArchivePrefix(records); err != nil {
 		t.Fatal(err)

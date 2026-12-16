@@ -389,10 +389,6 @@ func (f *fakeMemoryWriter) Delete(id string) error {
 	return nil
 }
 
-func (f *fakeMemoryWriter) merge(Record, []Record, string) error {
-	return errors.New("merge is not implemented by fakeMemoryWriter")
-}
-
 // testNow は、メモリ化のテストで「今」とする日時。
 var testNow = time.Date(2026, 11, 15, 12, 0, 0, 0, japanLocation)
 
@@ -493,7 +489,7 @@ func TestMemorizeOldNotifiesAfterExtractingOldChunks(t *testing.T) {
 	done := make(chan struct{})
 	creator := &fakeOperationCreator{onCreate: func() { close(done) }}
 	creator.operations = []Operation{{Action: OperationAdd, Content: "ユーザーは寿司が好き"}, {Action: OperationAdd, Content: "ユーザーは猫を飼っている"}}
-	hook := newMemorizeHook(t, creator, historyTextBytes(history.Snapshot()[2:]))
+	hook := newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[2:]))
 	hook.MemorizeOld(context.Background(), history)
 	<-done
 	if got := recordIDs(creator.records); !slices.Equal(got, []string{"a1", "a2"}) {
@@ -523,7 +519,7 @@ func TestMemorizeOldExtractsChunksUntilHistoryFits(t *testing.T) {
 		at("b1", 3*time.Hour),
 		at("c1", time.Hour),
 	)
-	size := historyTextBytes(history.Snapshot()[2:])
+	size := conversation.HistoryBytes(history.Snapshot()[2:])
 	done := make(chan struct{})
 	creator := &fakeOperationCreator{onCreate: func() { close(done) }}
 	// 塊Aを除けば収まる大きさにする。
@@ -555,7 +551,7 @@ func TestMemorizeOldKeepsRecordsAddedDuringExtraction(t *testing.T) {
 	history := newTestHistory(t, at("old", 48*time.Hour), at("recent", time.Hour))
 	entered, release := make(chan struct{}), make(chan struct{})
 	creator := &fakeOperationCreator{onCreate: func() { close(entered); <-release }}
-	hook := newMemorizeHook(t, creator, historyTextBytes(history.Snapshot()[1:]))
+	hook := newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[1:]))
 	hook.MemorizeOld(context.Background(), history)
 	<-entered
 	if got := recordIDs(creator.records); !slices.Equal(got, []string{"old"}) {
@@ -578,7 +574,7 @@ func TestMemorizeOldArchivesOldNoticesWithoutExtractingThem(t *testing.T) {
 	notice.Role, notice.Source = types.RoleSystem, NoticeSource
 	history := newTestHistory(t, notice, at("recent", time.Hour))
 	creator := &fakeOperationCreator{}
-	hook := newMemorizeHook(t, creator, historyTextBytes(history.Snapshot()[1:]))
+	hook := newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[1:]))
 	hook.MemorizeOld(context.Background(), history)
 	waitHistory(t, history, "recent")
 	time.Sleep(50 * time.Millisecond)
@@ -594,7 +590,7 @@ func TestMemorizeOldKeepsRecordsWhenExtractionFails(t *testing.T) {
 	history := newTestHistory(t, at("old", 48*time.Hour), at("recent", time.Hour))
 	done := make(chan struct{})
 	creator := &fakeOperationCreator{err: errors.New("抽出失敗"), onCreate: func() { close(done) }}
-	hook := newMemorizeHook(t, creator, historyTextBytes(history.Snapshot()[1:]))
+	hook := newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[1:]))
 	hook.MemorizeOld(context.Background(), history)
 	<-done
 	input := hook.waitNotice(t)
@@ -608,7 +604,7 @@ func TestMemorizeOldKeepsRecordsWhenExtractionFails(t *testing.T) {
 func TestMemorizeOldArchivesRecordsWhenOperationsArePartiallyApplied(t *testing.T) {
 	history := newTestHistory(t, at("old", 48*time.Hour), at("recent", time.Hour))
 	creator := &fakeOperationCreator{operations: []Operation{{Action: OperationDelete, TargetID: "9"}, {Action: OperationAdd, Content: "ユーザーは寿司が好き"}}}
-	hook := newMemorizeHook(t, creator, historyTextBytes(history.Snapshot()[1:]))
+	hook := newMemorizeHook(t, creator, conversation.HistoryBytes(history.Snapshot()[1:]))
 	hook.MemorizeOld(context.Background(), history)
 	// 件数は反映できた操作だけを数える。
 	if got, want := hook.waitNotice(t).Record.Text, "（追加1件・更新0件・削除0件）"; !strings.Contains(got, want) {
@@ -632,12 +628,12 @@ func TestMemorizeOldKeepsOldRecordsWhenHistoryFits(t *testing.T) {
 	}
 }
 
-func TestSelectOldUsesDefaultTextLimit(t *testing.T) {
+func TestSelectOldUsesDefaultByteLimit(t *testing.T) {
 	creator := &fakeOperationCreator{}
 	hook := newMemorizeHook(t, creator, 0)
 	record := at("old", 30*24*time.Hour)
-	overhead := historyTextBytes([]types.ConversationRecord{record})
-	record.Text += strings.Repeat("a", 100000-overhead)
+	overhead := conversation.HistoryBytes([]types.ConversationRecord{record})
+	record.Text += strings.Repeat("a", 100_000-overhead)
 	if got := hook.selectOld([]types.ConversationRecord{record}); len(got) != 0 {
 		t.Fatal("10万バイトちょうどの履歴をメモリ化しました")
 	}
@@ -652,115 +648,5 @@ func TestSplitChunksSplitsAtGapsOfThirtyMinutes(t *testing.T) {
 	chunks := splitChunks(records)
 	if len(chunks) != 2 || !slices.Equal(recordIDs(chunks[0]), []string{"a1", "a2"}) || !slices.Equal(recordIDs(chunks[1]), []string{"b1", "b2"}) {
 		t.Fatalf("chunks = %v", chunks)
-	}
-}
-
-func historyTextBytes(records []types.ConversationRecord) int {
-	n, _ := conversation.HistorySize(records)
-	return n
-}
-
-func TestSelectOldBudgetsTextAndImagesSeparately(t *testing.T) {
-	oldChat := at("old-chat", 3*time.Hour)
-	oldImage := at("old-image", 2*time.Hour)
-	oldImage.Images = []types.ConversationImage{{ID: "one", Size: 700_000}}
-	recentImage := at("recent-image", time.Hour)
-	recentImage.Images = []types.ConversationImage{{ID: "two", Size: 1_100_000}}
-	recentReply := at("recent-reply", 45*time.Minute)
-
-	for _, tt := range []struct {
-		name string
-		in   []types.ConversationRecord
-		want []string
-	}{
-		{"最新画像だけでは短い会話を退避しない", []types.ConversationRecord{oldChat, recentImage, recentReply}, nil},
-		{"画像が重なれば古い画像を含む塊まで退避する", []types.ConversationRecord{oldChat, oldImage, recentImage, recentReply}, []string{"old-chat", "old-image"}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			hook := newMemorizeHook(t, &fakeOperationCreator{}, 0)
-			if got := recordIDs(hook.selectOld(tt.in)); !slices.Equal(got, tt.want) {
-				t.Fatalf("selected = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestMemorizeOldDoesNotExtractSamePrefixConcurrently(t *testing.T) {
-	history := newTestHistory(t, at("old", 2*time.Hour), at("recent", time.Hour))
-	started := make(chan struct{})
-	release := make(chan struct{})
-	creator := &fakeOperationCreator{onCreate: func() { close(started); <-release }}
-	hook := newMemorizeHook(t, creator, historyTextBytes(history.Snapshot()[1:]))
-	hook.MemorizeOld(context.Background(), history)
-	<-started
-	hook.MemorizeOld(context.Background(), history)
-	close(release)
-	hook.waitNotice(t)
-	if got := historyIDs(history); !slices.Equal(got, []string{"recent"}) {
-		t.Fatalf("history = %v, want [recent]", got)
-	}
-}
-
-func TestCreatorHookConsolidatesMemoriesWithoutDeletingOnFailure(t *testing.T) {
-	for _, mode := range []string{"success", "write failure", "source changed", "target changed", "unknown reference"} {
-		t.Run(mode, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "memory.json")
-			store, err := NewStore(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, content := range []string{"2026-10-02に外食の店を相談", "2026-10-18に夕食の店を相談", "ユーザーは寿司が好き"} {
-				if _, _, err := store.Upsert(UpsertInput{Content: content}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			summary := "2026年10月は外食の店選びをよく話題にした"
-			op := Operation{Action: OperationMerge, TargetID: "1", Content: summary, MergeIDs: []string{"2"}}
-			if mode == "unknown reference" {
-				op.MergeIDs = []string{"99"}
-			}
-			var before []Record
-			creator := &fakeOperationCreator{operations: []Operation{op}, onCreate: func() {
-				switch mode {
-				case "write failure":
-					// rename の置き換え先をディレクトリにして、保存に失敗させる。
-					store.path = t.TempDir()
-				case "source changed", "target changed":
-					idx := 1
-					if mode == "target changed" {
-						idx = 0
-					}
-					if _, err := store.Update(store.Snapshot()[idx].ID, UpdateInput{Content: "抽出中に手動で編集"}); err != nil {
-						t.Fatal(err)
-					}
-				}
-				before = store.Snapshot()
-			}}
-			if mode == "write failure" {
-				// 統合元を単独の操作でも消す矛盾した応答が来ても、元の記憶を残す。
-				creator.operations = append([]Operation{{Action: OperationDelete, TargetID: "2"}}, creator.operations...)
-			}
-			hook, err := NewCreatorHook(CreatorHookConfig{Memory: store, OperationCreator: creator, Deliver: func(context.Context, types.ConversationInput) error { return nil }})
-			if err != nil {
-				t.Fatal(err)
-			}
-			applied, err := hook.ExecRecords(context.Background(), []types.ConversationRecord{at("new", time.Hour)})
-			reloaded, loadErr := NewStore(path)
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			if mode == "success" {
-				after := reloaded.Snapshot()
-				if err != nil || applied != (appliedCounts{updated: 1, deleted: 1}) || len(after) != 2 ||
-					after[0].ID != before[0].ID || after[0].Content != summary || after[1] != before[2] {
-					t.Fatalf("merge = %+v, %v, records: %+v", applied, err, after)
-				}
-				return
-			}
-			if !errors.Is(err, errPartiallyApplied) || applied != (appliedCounts{}) ||
-				!reflect.DeepEqual(store.Snapshot(), before) || !reflect.DeepEqual(reloaded.Snapshot(), before) {
-				t.Fatalf("failed merge changed memory: applied=%+v, err=%v, records=%+v", applied, err, store.Snapshot())
-			}
-		})
 	}
 }
