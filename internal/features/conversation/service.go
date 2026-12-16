@@ -42,8 +42,8 @@ func (s *Service) Submit(ctx context.Context, sender, text string) (time.Time, e
 	return accepted, err
 }
 
-// SubmitUser は本人の文字入力を渡す。外部の会話相手として登録せず、返答先をユーザーの音声にする。
-func (s *Service) SubmitUser(ctx context.Context, text string, imageURLs ...string) (time.Time, error) {
+// SubmitUser は本人の文字入力を渡す。応答を求めたときだけ、頭脳AIに音声での返答を依頼する。
+func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespond bool, imageURLs ...string) (time.Time, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return time.Time{}, ErrEmptyText
@@ -63,7 +63,7 @@ func (s *Service) SubmitUser(ctx context.Context, text string, imageURLs ...stri
 	err := s.Deliver(ctx, types.ConversationInput{
 		Record: types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUser,
 			Source: types.TextInputSource, Text: text, Images: images, CreatedAt: accepted},
-		ModelShouldRespond: true,
+		ModelShouldRespond: modelShouldRespond,
 	})
 	if err != nil && len(images) > 0 {
 		err = errors.Join(err, s.History.DiscardImages(images))
