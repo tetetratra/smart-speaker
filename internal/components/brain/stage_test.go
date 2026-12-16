@@ -34,7 +34,7 @@ func (t *contextTool) Run(ctx context.Context, _ map[string]any) (map[string]any
 func TestNamedReplyKeepsSenderAndTargetAcrossToolCall(t *testing.T) {
 	api := &fakeAPI{replies: []string{
 		`{"id":"r1","output":[{"type":"function_call","call_id":"c1","name":"switchbot_execute_scene","arguments":"{}"}]}`,
-		`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":\"検証AI\",\"text\":\"受け付けた。\\n## 参考\\nあとで結果が届く。\"}"}]}]}`,
+		`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":\"検証AI\",\"text\":\"受け付けた。\",\"reference\":\"あとで結果が届く。\"}"}]}]}`,
 	}}
 	tool := &contextTool{}
 	s := testStage(t, api, tool)
@@ -42,7 +42,7 @@ func TestNamedReplyKeepsSenderAndTargetAcrossToolCall(t *testing.T) {
 	input := types.ConversationRecord{ID: "external", Role: types.RoleUserPost, Sender: "検証AI", Text: "作業を依頼する"}
 	s.think(context.Background(), types.BrainRequest{RequestID: "named", Input: &input})
 	got := records(s)
-	if len(got) != 2 || got[1].Record.Sender != "brain" || got[1].Record.Recipient != "検証AI" || !strings.Contains(got[1].Record.Text, "## 参考") {
+	if len(got) != 2 || got[1].Record.Sender != "brain" || got[1].Record.Recipient != "検証AI" || got[1].Record.Text != "受け付けた。" || got[1].Record.Reference != "あとで結果が届く。" {
 		t.Fatal(got)
 	}
 	if tool.raw != `{"reply_to":"検証AI"}` {
@@ -55,6 +55,33 @@ func TestNamedReplyKeepsSenderAndTargetAcrossToolCall(t *testing.T) {
 	format := api.payloads[0]["text"].(map[string]any)["format"].(map[string]any)
 	if format["type"] != "json_schema" {
 		t.Fatal(format)
+	}
+}
+
+// 補足は読み上げ本文へ混ぜず、構造化レスポンスのまま記録する。
+func TestReplySeparatesSpeechAndReference(t *testing.T) {
+	api := &fakeAPI{replies: []string{`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":null,\"text\":\"画像は読めるよ。\",\"reference\":\"追加の説明：https://example.com\",\"no_reply\":false}"}]}]}`}}
+	s := testStage(t, api, &lightTool{})
+	s.think(context.Background(), types.BrainRequest{RequestID: "reference"})
+	got := records(s)
+	if len(got) != 1 || got[0].Record.Text != "画像は読めるよ。" || got[0].Record.Reference != "追加の説明：https://example.com" {
+		t.Fatal(got)
+	}
+	format := api.payloads[0]["text"].(map[string]any)["format"].(map[string]any)
+	schema := format["schema"].(map[string]any)
+	properties := schema["properties"].(map[string]any)
+	if properties["reference"] == nil {
+		t.Fatal(schema)
+	}
+	required := schema["required"].([]any)
+	found := false
+	for _, name := range required {
+		if name == "reference" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal(required)
 	}
 }
 

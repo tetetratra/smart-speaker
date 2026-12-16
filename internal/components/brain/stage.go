@@ -194,13 +194,13 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				var apiError *openaiapi.Error
 				if strings.HasPrefix(err.Error(), "413 ") || (errors.As(err, &apiError) && apiError.Code == "context_length_exceeded") {
 					err = errors.New("取得した会話や画像がモデルで一度に扱える量を超えました")
-					notice = "取得した会話や画像が一度に扱える量を超えたため、日時の範囲や画像を絞るよう短く伝えてください。"
+					notice = "取得した会話や画像が一度に扱える量を超えました。日時の範囲や画像を絞ってもらえますか。"
 				} else {
 					err = errors.New("履歴の確認後にモデルの呼び出しに失敗しました")
 				}
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
-			s.reply(ctx, req, notice, inputSender(req), err.Error())
+			s.reply(ctx, req, notice, "", inputSender(req), err.Error())
 			return
 		}
 		previous, input = out.id, nil
@@ -209,6 +209,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			var reply struct {
 				Recipient *string `json:"recipient"`
 				Text      string  `json:"text"`
+				Reference string  `json:"reference"`
 				NoReply   bool    `json:"no_reply"`
 			}
 			if err := json.Unmarshal([]byte(out.text), &reply); err != nil && strings.TrimSpace(out.text) != "" {
@@ -246,7 +247,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				text = nothingToSayText
 				recipient = inputSender(req)
 			}
-			s.say(ctx, req, text, recipient)
+			s.reply(ctx, req, text, strings.TrimSpace(reply.Reference), recipient, "")
 			return
 		}
 		for _, c := range out.calls {
@@ -274,30 +275,30 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 }
 
 // failedText は、頭脳AIが答えを用意できなかったときの話す内容。
-const failedText = "エラーのため答えを用意できませんでした。そのことを短く伝えてください。"
+const failedText = "エラーのため答えを用意できませんでした。"
 
 // nothingToSayText は、頭脳AIが何も書かなかったときの話す内容。
 // ユーザーの発話から任されたときは、頭脳AIが考えている間に一次応答（「確認するね」など）をもう話している。
 // そこで黙ると会話が一次応答で途切れて不自然なので、黙らせずに短く締めさせる。
-const nothingToSayText = "伝える内容はない。直前の発話に続けて、話が済んだと分かる短い相槌で締める。"
+const nothingToSayText = "うん。"
 
 // abortedText は、ユーザーが話し足して世代が進み、考えるのを打ち切ったときの記録の本文。
 const abortedText = "[ユーザーが話し足したため、頭脳AIは考えるのをやめました]"
 
 // say は話す内容を記録として返す。
-// 頭脳AIが用意した内容を画面でも確認できるよう、realtime-response に渡す本文を記録係から画面へ送る。
+// 頭脳AIが用意した本文と補足を、記録係から会話の流れと画面へ送る。
 func (s *stage) say(ctx context.Context, req types.BrainRequest, text, recipient string) {
-	s.reply(ctx, req, text, recipient, "")
+	s.reply(ctx, req, text, "", recipient, "")
 }
 
-func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, recipient, responseError string) {
+func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, reference, recipient, responseError string) {
 	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
 	if req.Wake {
 		metadata[types.WakeMetadataKey] = true
 	}
 	text = speakable(text)
 	log.Printf("brain: 依頼 %s 応答 %q", req.RequestID, text)
-	s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano()), Role: types.RoleBackground, Text: text, Error: responseError,
+	s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano()), Role: types.RoleBackground, Text: text, Reference: reference, Error: responseError,
 		Sender: types.BrainSource, Recipient: recipient, GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, false)
 }
 
@@ -378,7 +379,7 @@ func (s *stage) previousHistoryEnd(memory string, records []types.ConversationRe
 
 const requestInstructions = `## 依頼
 「今回応答する入力」があればその記録に対応し、なければ会話の最後の記録に対応してください。
-何を書くかは「何を話すかの決め方」に従って決めてください。返答しないことを明示的に選ぶ場合だけ no_reply を true にして、text は空文字、recipient は null にしてください。空文字だけでは無応答にはなりません。
+何を書くかは「何を話すかの決め方」に従って決めてください。返答しないことを明示的に選ぶ場合だけ no_reply を true にして、text と reference は空文字、recipient は null にしてください。空文字だけでは無応答にはなりません。
 最後の発話が相槌（「うん」など）で、その前のユーザーの依頼にまだ答えを伝えていない（あなたの答えの途中で遮られた場合を含む）ときは、その依頼に答えてください。
 過去の会話の記録にある操作は、新しい依頼として再実行しないでください。`
 
@@ -537,7 +538,7 @@ func outputSummary(items []json.RawMessage) string {
 	return "[" + strings.Join(parts, ", ") + "]"
 }
 
-// replyFormatは返答先だけを構造化し、本文の要点・参考の書き方は従来どおりに保つ。
+// replyFormat は、読み上げる本文と会話AIが参照する補足を分ける。
 func replyFormat(recipients []string) map[string]any {
 	choices := []any{nil}
 	for _, name := range recipients {
@@ -546,9 +547,10 @@ func replyFormat(recipients []string) map[string]any {
 	return map[string]any{"type": "json_schema", "name": "conversation_reply", "strict": true,
 		"schema": map[string]any{"type": "object", "properties": map[string]any{
 			"recipient": map[string]any{"type": []string{"string", "null"}, "enum": choices, "description": "返答する相手の名前。ユーザーへ声で伝える場合はnull。"},
-			"text":      map[string]any{"type": "string", "description": "伝える要点の本文と、必要なら## 参考。冒頭の見出しは付けない。no_reply が true なら空文字。"},
+			"text":      map[string]any{"type": "string", "description": "そのまま読み上げる完成した話し言葉の本文。補足や伝え方の指示は含めない。no_reply が true なら空文字。"},
+			"reference": map[string]any{"type": "string", "description": "読み上げずに会話AIへ渡す補足。補足が不要な場合や no_reply が true なら空文字。"},
 			"no_reply":  map[string]any{"type": "boolean", "description": "今回の入力に返答しないと明示的に判断した場合だけ true。単に情報が足りない場合は false。"},
-		}, "required": []string{"recipient", "text", "no_reply"}, "additionalProperties": false}}
+		}, "required": []string{"recipient", "text", "reference", "no_reply"}, "additionalProperties": false}}
 }
 
 // inputSenderは直接の送信者か、後から届く通知に引き継がれた依頼元を返す。

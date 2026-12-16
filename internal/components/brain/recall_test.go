@@ -295,7 +295,7 @@ func TestRecallModelSizeErrorDoesNotExposeProviderBody(t *testing.T) {
 			s.think(context.Background(), types.BrainRequest{Input: &input})
 			got := records(s)
 			if len(got) != 1 || !strings.Contains(got[0].Record.Error, "扱える量を超えました") ||
-				!strings.Contains(got[0].Record.Text, "日時の範囲や画像を絞る") ||
+				!strings.Contains(got[0].Record.Text, "日時の範囲や画像を絞って") ||
 				strings.Contains(got[0].Record.Error, "private archive data") {
 				t.Fatal(got)
 			}

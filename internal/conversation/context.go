@@ -70,6 +70,9 @@ func ContextRecord(record types.ConversationRecord) string {
 		label += " " + string(parties)
 	}
 	text := record.Text
+	if record.Reference != "" {
+		text += "\n補足（読み上げない）: " + record.Reference
+	}
 	for _, image := range record.Images {
 		text += fmt.Sprintf("\n[添付画像: %s]", image.ID)
 	}
