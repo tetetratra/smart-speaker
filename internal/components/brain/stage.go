@@ -176,10 +176,24 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			var reply struct {
 				Recipient *string `json:"recipient"`
 				Text      string  `json:"text"`
+				NoReply   bool    `json:"no_reply"`
 			}
 			if err := json.Unmarshal([]byte(out.text), &reply); err != nil && strings.TrimSpace(out.text) != "" {
 				log.Printf("brain: 返答の読み取りに失敗しました: %v", err)
 				s.say(ctx, req, failedText, inputSender(req))
+				return
+			}
+			if reply.NoReply {
+				// 文字入力などには待機中のターンがないため、空の返答を履歴に残さない。
+				if req.GenerationID == 0 {
+					return
+				}
+				// 音声から委譲された場合だけ、待機を解除するための背景記録を流す。
+				s.emit(ctx, types.ConversationRecord{
+					ID: "brain/" + req.RequestID + "/no-reply", Role: types.RoleBackground,
+					Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(), GenerationID: req.GenerationID,
+					Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.BrainNoReplyMetadataKey: true},
+				}, true)
 				return
 			}
 			recipient := ""
@@ -192,7 +206,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			}
 			text := strings.TrimSpace(reply.Text)
 			if text == "" {
-				// プロンプトでは必ず書くよう頼んでいるが、書かなかった理由を後から追えるよう、最後の出力の中身を残す（推論の暗号文は除く）。
+				// 無応答を選ばず本文が空になった理由を後から追えるよう、最後の出力の中身を残す（推論の暗号文は除く）。
 				log.Printf("brain: 依頼 %s 最後の出力 %s", req.RequestID, outputSummary(out.items))
 				text = nothingToSayText
 				recipient = inputSender(req)
@@ -320,7 +334,7 @@ func splitMemory(parts []string, memory string) []cachePart {
 
 const requestInstructions = `## 依頼
 「今回応答する入力」があればその記録に対応し、なければ会話の最後の記録に対応してください。
-何を書くかは「何を話すかの決め方」に従って決め、何も書かずに終えないでください。
+何を書くかは「何を話すかの決め方」に従って決めてください。返答しないことを明示的に選ぶ場合だけ no_reply を true にして、text は空文字、recipient は null にしてください。空文字だけでは無応答にはなりません。
 最後の発話が相槌（「うん」など）で、その前のユーザーの依頼にまだ答えを伝えていない（あなたの答えの途中で遮られた場合を含む）ときは、その依頼に答えてください。
 過去の会話の記録にある操作は、新しい依頼として再実行しないでください。`
 
@@ -479,8 +493,9 @@ func replyFormat(recipients []string) map[string]any {
 	return map[string]any{"type": "json_schema", "name": "conversation_reply", "strict": true,
 		"schema": map[string]any{"type": "object", "properties": map[string]any{
 			"recipient": map[string]any{"type": []string{"string", "null"}, "enum": choices, "description": "返答する相手の名前。ユーザーへ声で伝える場合はnull。"},
-			"text":      map[string]any{"type": "string", "description": "伝える要点の本文と、必要なら## 参考。冒頭の見出しは付けない。"},
-		}, "required": []string{"recipient", "text"}, "additionalProperties": false}}
+			"text":      map[string]any{"type": "string", "description": "伝える要点の本文と、必要なら## 参考。冒頭の見出しは付けない。no_reply が true なら空文字。"},
+			"no_reply":  map[string]any{"type": "boolean", "description": "今回の入力に返答しないと明示的に判断した場合だけ true。単に情報が足りない場合は false。"},
+		}, "required": []string{"recipient", "text", "no_reply"}, "additionalProperties": false}}
 }
 
 // inputSenderは直接の送信者か、後から届く通知に引き継がれた依頼元を返す。

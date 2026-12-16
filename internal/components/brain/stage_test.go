@@ -313,3 +313,19 @@ func TestSpeakableRemovesCitationsLinksAndEmphasis(t *testing.T) {
 		}
 	}
 }
+
+func TestThinkExplicitNoReply(t *testing.T) {
+	const silentOutput = `{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":null,\"text\":\"\",\"no_reply\":true}"}]}]}`
+	api := &fakeAPI{replies: []string{silentOutput}}
+	s := testStage(t, api, &lightTool{})
+	s.think(context.Background(), types.BrainRequest{RequestID: "silent", Wake: true})
+	if got := records(s); len(got) != 0 {
+		t.Fatal(got)
+	}
+	api.replies = []string{silentOutput}
+	s.think(context.Background(), types.BrainRequest{RequestID: "silent", GenerationID: s.cfg.Generation.Current()})
+	got := records(s)[0]
+	if !got.UserAlreadyKnows || got.Record.Text != "" || got.Record.Metadata[types.BrainNoReplyMetadataKey] != true || got.Record.Metadata[types.BrainRequestMetadataKey] != "silent" {
+		t.Fatal(got)
+	}
+}

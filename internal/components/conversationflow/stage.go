@@ -252,8 +252,9 @@ func (s *stage) proceed(ctx context.Context, t *turn) {
 func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) {
 	requestID, _ := record.Metadata[types.BrainRequestMetadataKey].(string)
 	t := s.turn
-	// 名前を指定した返答は履歴だけに残す。自分のターンへの返答なら、無発話でも待機を終える。
-	if record.Recipient != "" {
+	// 無応答の判断と名前付きの返答は読み上げない。自分のターンなら待機を終える。
+	noReply, _ := record.Metadata[types.BrainNoReplyMetadataKey].(bool)
+	if noReply || record.Recipient != "" {
 		if t != nil && t.brainRequest == requestID {
 			s.endTurn(ctx)
 		}
