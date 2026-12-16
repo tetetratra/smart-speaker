@@ -131,8 +131,8 @@ func TestFailedArchivePreservesImage(t *testing.T) {
 	if err := store.Append(types.ConversationRecord{ID: "photo", Text: "写真", Images: images}); err != nil {
 		t.Fatal(err)
 	}
-	// 退避用ディレクトリを作れない状態にする。
-	if err := os.WriteFile(store.path+".archive", nil, 0o600); err != nil {
+	// 一時ファイルと同名のディレクトリを作り、記録の入れ替え前に失敗させる。
+	if err := os.Mkdir(store.path+".tmp", 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.ArchivePrefix(store.Snapshot()); err == nil {

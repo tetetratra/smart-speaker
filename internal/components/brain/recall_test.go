@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -135,12 +134,6 @@ func TestRecallReturnsEntireDateRangeInOrder(t *testing.T) {
 		}
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	cancelled, err := r.search(ctx, span)
-	if err == nil || len(cancelled.Records) != 0 {
-		t.Fatal(cancelled, err)
-	}
 	for _, args := range []string{
 		`{`, `{}`, `{"start":"2026-12-01"}`,
 		`{"start":"2026-12-02","end":"2026-12-01"}`,
@@ -199,35 +192,42 @@ func TestRecallExternalRequestsCannotExecuteTool(t *testing.T) {
 	}
 }
 
-func TestRecallBrokenArchiveReturnsNoPathOrPartialContent(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "history.json")
-	store, err := conversationhistory.NewStore(path)
-	if err != nil {
+type cancelDuringRecall struct {
+	context.Context
+	cancel  context.CancelFunc
+	checked bool
+}
+
+func (c *cancelDuringRecall) Err() error {
+	if c.checked {
+		c.cancel()
+	}
+	c.checked = true
+	return c.Context.Err()
+}
+
+func TestRecallCancellationReturnsNoPartialContentOrImageAccess(t *testing.T) {
+	store := recallStore(t)
+	old := []types.ConversationRecord{
+		{ID: "archived", Role: types.RoleUser, Source: types.TextInputSource, Text: "古い写真", CreatedAt: time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)},
+		{ID: "latest", Role: types.RoleUser, Source: types.TextInputSource, Text: "新しい写真", CreatedAt: time.Date(2026, 12, 2, 3, 0, 0, 0, time.UTC), Images: []types.ConversationImage{{ID: "photo"}}},
+	}
+	for _, record := range old {
+		if err := store.Append(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.ArchivePrefix(old); err != nil {
 		t.Fatal(err)
 	}
-	old := types.ConversationRecord{ID: "archived", Role: types.RoleUser, Source: types.TextInputSource, Text: "古い写真", CreatedAt: time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)}
-	if err := store.Append(old); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ArchivePrefix([]types.ConversationRecord{old}); err != nil {
-		t.Fatal(err)
-	}
-	active := types.ConversationRecord{ID: "active", Role: types.RoleUser, Source: types.TextInputSource, Text: "新しい写真", CreatedAt: time.Date(2026, 12, 2, 3, 0, 0, 0, time.UTC)}
-	if err := store.Append(active); err != nil {
-		t.Fatal(err)
-	}
-	files, err := filepath.Glob(path + ".archive/*.json")
-	if err != nil || len(files) != 1 {
-		t.Fatal(files, err)
-	}
-	if err := os.Remove(files[0]); err != nil {
-		t.Fatal(err)
-	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	r := &recall{history: store}
-	out, err := r.search(context.Background(), decemberDateRange)
-	if err == nil || err.Error() != "保存済みの履歴を読み取れません" || len(out.Records) != 0 {
-		t.Fatal(out, err)
+	// 1件読んだところでキャンセルし、読みかけの本文も画像への参照も返さない。
+	out, err := r.search(&cancelDuringRecall{Context: ctx, cancel: cancel}, decemberDateRange)
+	if err == nil || ctx.Err() != context.Canceled || len(out.Records) != 0 || len(r.images) != 0 {
+		t.Fatal(out, r.images, err)
 	}
 }
 

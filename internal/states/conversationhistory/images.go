@@ -125,7 +125,10 @@ func (s *Store) ImageURLs(records []types.ConversationRecord) (map[string]string
 func (s *Store) Image(id string) ([]byte, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, record := range s.records {
+	for _, record := range s.records[s.firstActive:] {
+		if record.Archived {
+			continue
+		}
 		for _, image := range record.Images {
 			if image.ID == id {
 				path, err := s.imagePath(id)
