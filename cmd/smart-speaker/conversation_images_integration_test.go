@@ -55,6 +55,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 		Output  json.RawMessage
 	}
 	recallOutputs := make(chan []item, 2)
+	archivedAt := make(chan time.Time, 1)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload struct {
 			Input    []item
@@ -84,13 +85,12 @@ func testImageResponse(t *testing.T, respond *bool) {
 				http.Error(w, "cannot find archived image references", 400)
 				return
 			}
-			for _, record := range found.Records {
-				if len(record.ImageIDs) == 5 {
-					sendCall("image", "read-conversation-image", map[string]any{"image_ids": []string{record.ImageIDs[1], record.ImageIDs[2], record.ImageIDs[3], record.ImageIDs[1]}})
-					return
-				}
+			if len(found.Records) != 1 || len(found.Records[0].ImageIDs) != 5 {
+				http.Error(w, "archived image references missing or time range too wide", 400)
+				return
 			}
-			http.Error(w, "archived image references missing", 400)
+			ids := found.Records[0].ImageIDs
+			sendCall("image", "read-conversation-image", map[string]any{"image_ids": []string{ids[1], ids[2], ids[3], ids[1]}})
 			return
 		case "image":
 			recallOutputs <- payload.Input
@@ -99,9 +99,15 @@ func testImageResponse(t *testing.T, respond *bool) {
 			received <- parts
 			for _, part := range parts {
 				if text, ok := part["text"].(string); ok && strings.Contains(text, "## 今回応答する入力") && strings.Contains(text, "退避した画像を探して") {
-					// 画像が記録された日を指定する。内容による絞り込みはしない。
-					day := time.Now().In(time.FixedZone("Asia/Tokyo", 9*60*60)).Format(time.DateOnly)
-					sendCall("search", "search-conversation-history", map[string]any{"start_date": day, "end_date": day})
+					select {
+					case at := <-archivedAt:
+						// 画像を記録した時刻だけを指定。同じ日の別の依頼は読み返さない。
+						sendCall("search", "search-conversation-history", map[string]any{
+							"start": at.Format(time.RFC3339Nano), "end": at.Add(time.Nanosecond).Format(time.RFC3339Nano),
+						})
+					default:
+						http.Error(w, "archived timestamp missing", 400)
+					}
 					return
 				}
 			}
@@ -269,6 +275,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 		}
 	}
 	if respond == nil {
+		archivedAt <- record.CreatedAt
 		post("退避した画像を探して", nil, nil)
 		for _, part := range reply() {
 			if part["type"] == "input_image" || (part["type"] == "input_text" && strings.Contains(part["text"].(string), "写真アルバムの番号A7")) {

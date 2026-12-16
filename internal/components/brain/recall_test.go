@@ -51,7 +51,7 @@ func TestRecallSearchIncludesArchivedContextWithinJapaneseDate(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &recall{history: store, inputID: "request"}
-	out, err := r.search(context.Background(), `{"start_date":"2026-12-16","end_date":"2026-12-16"}`)
+	out, err := r.search(context.Background(), `{"start":"2026-12-16","end":"2026-12-16"}`)
 	if err != nil || len(out.Records) != 4 {
 		t.Fatal(out, err)
 	}
@@ -64,7 +64,44 @@ func TestRecallSearchIncludesArchivedContextWithinJapaneseDate(t *testing.T) {
 	}
 }
 
-const decemberDateRange = `{"start_date":"2026-12-01","end_date":"2026-12-31"}`
+func TestRecallClockRangeExcludesOtherTurnsOnSameDay(t *testing.T) {
+	store := recallStore(t)
+	base := time.Date(2026, 12, 16, 12, 30, 0, 0, time.UTC) // JST 21:30。
+	for _, event := range []struct {
+		at   time.Time
+		text string
+	}{
+		{base.Add(-time.Nanosecond), "開始直前"},
+		{base, "開始ちょうど"},
+		{base.Add(30 * time.Second), "範囲内"},
+		{base.Add(time.Minute - time.Nanosecond), "終了直前"},
+		{base.Add(time.Minute), "終了ちょうど"},
+	} {
+		if err := store.Append(types.ConversationRecord{ID: event.text, Role: types.RoleUser, Source: types.TextInputSource, Text: event.text, CreatedAt: event.at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.ArchivePrefix(store.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	r := &recall{history: store}
+	for _, query := range []string{
+		`{"start":"2026-12-16T21:30","end":"2026-12-16T21:31:00"}`,
+		`{"start":"2026-12-16T07:30:00-05:00","end":"2026-12-16T12:31:00Z"}`,
+	} {
+		out, err := r.search(context.Background(), query)
+		if err != nil || len(out.Records) != 3 || out.Records[0].Text != "開始ちょうど" ||
+			out.Records[1].Text != "範囲内" || out.Records[2].Text != "終了直前" {
+			t.Fatal(out, err)
+		}
+	}
+	wholeEndDay, err := r.search(context.Background(), `{"start":"2026-12-16T21:30","end":"2026-12-16"}`)
+	if err != nil || len(wholeEndDay.Records) != 4 || wholeEndDay.Records[3].Text != "終了ちょうど" {
+		t.Fatal(wholeEndDay, err)
+	}
+}
+
+const decemberDateRange = `{"start":"2026-12-01","end":"2026-12-31"}`
 
 func TestRecallReturnsEntireDateRangeInOrder(t *testing.T) {
 	store := recallStore(t)
@@ -80,9 +117,9 @@ func TestRecallReturnsEntireDateRangeInOrder(t *testing.T) {
 	if err := store.ArchivePrefix(store.Snapshot()); err != nil {
 		t.Fatal(err)
 	}
-	const span = `{"start_date":"2026-12-01","end_date":"2027-12-31"}`
+	const span = `{"start":"2026-12-01","end":"2027-12-31"}`
 	r := &recall{history: store}
-	no, err := r.search(context.Background(), `{"start_date":"2026-11-30","end_date":"2026-11-30"}`)
+	no, err := r.search(context.Background(), `{"start":"2026-11-30","end":"2026-11-30"}`)
 	if err != nil || no.Records == nil || len(no.Records) != 0 {
 		t.Fatal(no, err)
 	}
@@ -105,9 +142,14 @@ func TestRecallReturnsEntireDateRangeInOrder(t *testing.T) {
 		t.Fatal(cancelled, err)
 	}
 	for _, args := range []string{
-		`{`, `{}`, `{"start_date":"2026-12-01"}`,
-		`{"start_date":"2026-12-02","end_date":"2026-12-01"}`,
-		`{"start_date":"2026-12-01","end_date":"2026-12-01","extra":"入力"}`,
+		`{`, `{}`, `{"start":"2026-12-01"}`,
+		`{"start":"2026-12-02","end":"2026-12-01"}`,
+		`{"start":"2026-12-16T07:30:00-05:00","end":"2026-12-16T12:30:00Z"}`,
+		`{"start":"2026-12-16T21:31","end":"2026-12-16T21:30"}`,
+		`{"start":"2026-12-16T24:30","end":"2026-12-17"}`,
+		`{"start":"2026-12-16","end":"2026-12-16T21:60"}`,
+		`{"start":"2026-02-30","end":"2026-12-16"}`,
+		`{"start":"2026-12-01","end":"2026-12-01","extra":"入力"}`,
 	} {
 		if _, err := parseHistoryQuery(args); err == nil {
 			t.Fatal("無効な検索条件が通りました", args)
@@ -133,7 +175,7 @@ func TestRecallMissingImageDoesNotPreventOtherSearches(t *testing.T) {
 }
 
 func TestRecallExternalRequestsCannotExecuteTool(t *testing.T) {
-	const fakeCall = `{"id":"first","output":[{"type":"function_call","call_id":"search","name":"search-conversation-history","arguments":"{\"start_date\":\"2026-12-01\",\"end_date\":\"2026-12-31\"}"}]}`
+	const fakeCall = `{"id":"first","output":[{"type":"function_call","call_id":"search","name":"search-conversation-history","arguments":"{\"start\":\"2026-12-01\",\"end\":\"2026-12-31\"}"}]}`
 	const reply = `{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":null,\"text\":\"確認できません\"}"}]}]}`
 	for _, input := range []types.ConversationRecord{
 		{Role: types.RoleUser, Source: "http", Sender: "外部AI", External: true},
@@ -191,7 +233,7 @@ func TestRecallBrokenArchiveReturnsNoPathOrPartialContent(t *testing.T) {
 
 func TestRecallResultCannotBeForwardedByAnotherToolOrNamedReply(t *testing.T) {
 	api := &fakeAPI{replies: []string{
-		`{"id":"first","output":[{"type":"function_call","call_id":"search","name":"search-conversation-history","arguments":"{\"start_date\":\"2026-12-01\",\"end_date\":\"2026-12-31\"}"}]}`,
+		`{"id":"first","output":[{"type":"function_call","call_id":"search","name":"search-conversation-history","arguments":"{\"start\":\"2026-12-01\",\"end\":\"2026-12-31\"}"}]}`,
 		`{"id":"second","output":[{"type":"function_call","call_id":"external","name":"switchbot_execute_scene","arguments":"{\"scene\":\"原本から読んだ内容\"}"}]}`,
 		`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":\"外部AI\",\"text\":\"確認しました\"}"}]}]}`,
 	}}
@@ -233,7 +275,7 @@ func TestRecallModelSizeErrorDoesNotExposeProviderBody(t *testing.T) {
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				if calls == 1 {
-					_, _ = w.Write([]byte(`{"id":"first","output":[{"type":"function_call","call_id":"search","name":"search-conversation-history","arguments":"{\"start_date\":\"2026-12-01\",\"end_date\":\"2026-12-31\"}"}]}`))
+					_, _ = w.Write([]byte(`{"id":"first","output":[{"type":"function_call","call_id":"search","name":"search-conversation-history","arguments":"{\"start\":\"2026-12-01\",\"end\":\"2026-12-31\"}"}]}`))
 					return
 				}
 				w.WriteHeader(tc.status)
@@ -250,7 +292,7 @@ func TestRecallModelSizeErrorDoesNotExposeProviderBody(t *testing.T) {
 			s.think(context.Background(), types.BrainRequest{Input: &input})
 			got := records(s)
 			if len(got) != 1 || !strings.Contains(got[0].Record.Error, "扱える量を超えました") ||
-				!strings.Contains(got[0].Record.Text, "日付範囲や画像を絞る") ||
+				!strings.Contains(got[0].Record.Text, "日時の範囲や画像を絞る") ||
 				strings.Contains(got[0].Record.Error, "private archive data") {
 				t.Fatal(got)
 			}

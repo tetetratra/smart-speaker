@@ -189,7 +189,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				var apiError *openaiapi.Error
 				if strings.HasPrefix(err.Error(), "413 ") || (errors.As(err, &apiError) && apiError.Code == "context_length_exceeded") {
 					err = errors.New("取得した会話や画像がモデルで一度に扱える量を超えました")
-					notice = "取得した会話や画像が一度に扱える量を超えたため、日付範囲や画像を絞るよう短く伝えてください。"
+					notice = "取得した会話や画像が一度に扱える量を超えたため、日時の範囲や画像を絞るよう短く伝えてください。"
 				} else {
 					err = errors.New("履歴の確認後にモデルの呼び出しに失敗しました")
 				}
