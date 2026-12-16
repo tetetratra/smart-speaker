@@ -6,7 +6,7 @@ import { historyEntries } from '../whiteboard/history.ts'
 test('HTTPの入力と頭脳AIの返答は両方ともホワイトボードに残し、音声の吹き出しを変えない', () => {
   const state = run(userRecords(['音声の質問', 3]))
   const exchange = message({ type: 'conversation_records', records: [
-    { ...record('http-input', 'user', '外部AIからの質問', 0), source: 'http' },
+    { ...record('http-input', 'user_post', '外部AIからの質問', 0), source: 'http' },
     { ...record('brain-reply', 'background', '頭脳AIの返答', 0), source: 'brain' },
   ] })
   const next = sessionReducer(state, exchange)
@@ -281,4 +281,28 @@ test('APIエラーでは応答待ちを終え、再接続成功で認識状態�
   assert.equal(state.waitingForResponse, false)
   state = sessionReducer(state, message({ type: 'realtime_status', status: 'connected' }))
   assert.equal(state.recognition, 'idle')
+})
+
+
+test('テキスト・画像の投稿は入力元によらずホワイトボードへ渡し、音声の吹き出しを変えない', () => {
+  for (const source of ['text_input', 'http', '別の入力元']) {
+    for (const text of ['投稿の本文', '']) {
+      const before = run(userRecords(['音声の質問', 3]))
+      const post = { ...record(`post-${source}-${text}`, 'user_post', text), source,
+        images: [{ id: 'photo', media_type: 'image/png', size: 100 }] }
+      const next = sessionReducer(before, message({ type: 'conversation_records', records: [post] }))
+      assert.deepEqual(bubbleOf(next), bubbleOf(before))
+      assert.equal(next.waitingForResponse, before.waitingForResponse)
+      const entries = historyEntries(splitRecords([...next.records.values()]).others)
+      assert.equal(entries.length, 1)
+      assert.equal(entries[0].kind, 'inbound')
+      if (entries[0].kind === 'inbound') {
+        assert.equal(entries[0].text, text)
+        assert.deepEqual(entries[0].images, post.images)
+      }
+    }
+  }
+  // 吹き出しの判定は source の例外を持たず、role だけを見る。
+  const speech = { ...record('speech', 'user', '音声の発言'), source: 'http' }
+  assert.equal(splitRecords([speech]).utterances[0].text, '音声の発言')
 })

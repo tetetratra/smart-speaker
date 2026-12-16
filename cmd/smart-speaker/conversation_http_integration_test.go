@@ -263,7 +263,7 @@ func TestHTTPConversationPollsFollowup(t *testing.T) {
 	var found bool
 	for _, record := range history.Snapshot() {
 		if record.Source == types.TextInputSource && record.Text == userText {
-			found = record.Role == types.RoleUser && record.Sender == ""
+			found = record.Role == types.RoleUserPost && record.Sender == ""
 		}
 	}
 	if !found || len(peers.Names()) != 1 || peers.Names()[0] != sender {

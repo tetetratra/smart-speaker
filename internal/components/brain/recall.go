@@ -30,7 +30,7 @@ type recall struct {
 
 func ownerConversation(req types.BrainRequest) bool {
 	r := req.Input
-	return r != nil && r.Role == types.RoleUser &&
+	return r != nil && (r.Role == types.RoleUser || r.Role == types.RoleUserPost) &&
 		(r.Source == types.RealtimeSource || r.Source == types.TextInputSource) &&
 		!r.External && r.Recipient == "" && inputSender(req) == ""
 }
@@ -110,7 +110,7 @@ func recallable(r types.ConversationRecord) bool {
 		return false
 	}
 	if r.Sender == "" {
-		return (r.Role == types.RoleUser && (r.Source == types.RealtimeSource || r.Source == types.TextInputSource)) ||
+		return ((r.Role == types.RoleUser || r.Role == types.RoleUserPost) && (r.Source == types.RealtimeSource || r.Source == types.TextInputSource)) ||
 			(r.Role == types.RoleAgent && r.Source == types.RealtimeSource)
 	}
 	// テキスト入力への頭脳AIの答えも、本人宛ての本文がある場合は検索できる。

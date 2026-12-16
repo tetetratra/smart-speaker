@@ -101,7 +101,7 @@ func (c *OpenAIClient) CreateOperations(ctx context.Context, records []types.Con
 	var content any = inputJSON
 	var imageRecords []types.ConversationRecord
 	for _, record := range records {
-		if (record.Role == types.RoleUser || record.Role == types.RoleAgent) && len(record.Images) > 0 {
+		if (record.Role == types.RoleUser || record.Role == types.RoleUserPost || record.Role == types.RoleAgent) && len(record.Images) > 0 {
 			imageRecords = append(imageRecords, record)
 		}
 	}
@@ -266,13 +266,13 @@ type operationInput struct {
 	Conversation     []conversationTurn `json:"conversation"`
 }
 
-// conversationTurns はユーザーとアシスタントの発話だけを残す。
+// conversationTurns はユーザーの発話・投稿とアシスタントの発話だけを残す。
 // ツール呼び出し・結果や system メッセージは、ユーザー自身の事実ではないため抽出に渡さない。
 func conversationTurns(records []types.ConversationRecord) []conversationTurn {
 	turns := make([]conversationTurn, 0, len(records))
 	for _, record := range records {
 		role := strings.TrimSpace(record.Role)
-		if role != types.RoleUser && role != types.RoleAgent {
+		if role != types.RoleUser && role != types.RoleUserPost && role != types.RoleAgent {
 			continue
 		}
 		text := strings.TrimSpace(record.Text)

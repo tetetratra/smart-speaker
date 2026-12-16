@@ -61,7 +61,8 @@
 .live-tool-entry-body h3 { margin: 8px 0 4px; font-size: 12px; }
 .live-tool-entry-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
 
-.live-tool-entry > summary.user { background: #dff7f6; border-color: #7ac9c5; color: #145d59; }
+.live-tool-entry > summary.user,
+.live-tool-entry > summary.user_post { background: #dff7f6; border-color: #7ac9c5; color: #145d59; }
 .live-tool-entry > summary.agent { background: #f1e9fc; border-color: #c2a3e6; color: #60358a; }
 
 .live-history-image { display: block; max-width: 100%; max-height: 320px; margin-top: 8px; object-fit: contain; }
