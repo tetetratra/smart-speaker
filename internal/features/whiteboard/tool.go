@@ -36,9 +36,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	if content == "" {
 		return nil, fmt.Errorf("content is required")
 	}
-	return map[string]any{
-		"content": content,
-	}, nil
+	return map[string]any{}, nil
 }
 
 func (t *Tool) Definition() map[string]any {

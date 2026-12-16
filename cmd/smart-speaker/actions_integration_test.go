@@ -153,8 +153,8 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 					t.Fatal("子の結果で再応答しました")
 				}
 				if record.Text != "" {
-					before = before || strings.Contains(record.Output, "作成")
-					after = after || strings.Contains(record.Output, "更新")
+					before = before || strings.Contains(record.Arguments, "作成")
+					after = after || strings.Contains(record.Arguments, "更新")
 				}
 			}
 			if record.Source == "navigate_screen" {

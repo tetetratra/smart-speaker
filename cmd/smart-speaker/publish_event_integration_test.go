@@ -133,7 +133,7 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 						}
 						toolSeen = true
 					case "set_whiteboard":
-						if !strings.Contains(input.Record.Output, "定例会議の開始5分前です。") || input.Subscribable {
+						if !strings.Contains(input.Record.Arguments, "定例会議の開始5分前です。") || input.Subscribable {
 							t.Fatalf("購読スケジュールの実行結果が不正: %#v", input)
 						}
 						subscriberSeen = true
