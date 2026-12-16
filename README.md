@@ -219,7 +219,7 @@ flowchart LR
     recorder -.->|"記録の保存"| historyStore
     memoryCreator <-.->|"大きくなりすぎた履歴から<br/>古い会話の読み出し<br/>メモリ化した記録の退避"| historyStore
     historyStore -.->|"判定に渡す今のセッションの会話"| decision
-    historyStore -.->|"推論に渡す未退避の履歴"| brain
+    historyStore -.->|"通常は未退避の履歴<br/>履歴取得ツールで指定範囲の記録・必要な添付画像"| brain
     memoryStore -.->|"推論に渡す長期メモリ"| brain
     memoryCreator <-.->|"保存済みメモリの参照<br/>抽出結果の追加、更新、削除"| memoryStore
     recorder -->|"EventConversationRecordAdded<br/>画面に出す記録の追加"| chat
@@ -235,6 +235,7 @@ flowchart LR
     scheduler["schedule<br/>スケジュール"]
     runner("script.Runner<br/>スクリプト実行")
     gateway["gateway<br/>グラフの外との境目"]
+    historyTools["頭脳AI専用<br/>search-conversation-history<br/>read-conversation-image"]
 
     subgraph toolset["アクション"]
         claudeCodeTool["【Claude Code】<br/>ask_claude_code<br/>answer_claude_code_permission<br/>cancel_claude_code<br/>list_claude_code_sessions<br/>read_claude_code_session<br/>（agentbridge.Service）"]
@@ -264,6 +265,7 @@ flowchart LR
     mcpTokenStore[("【MCP】<br/>mcp_oauth.json<br/>OAuth のトークン")]
     switchBot{{"SwitchBot API<br/>https://api.switch-bot.com"}}
     memoryStore[("memory<br/>長期メモリ")]
+    historyStore[("conversationhistory<br/>会話履歴")]
     wakeModeStore[("wakemode<br/>まどろみモード")]
     ttsSelectionStore[("tts.Selector<br/>使う音声合成（tts.json）")]
     displayStore[("display<br/>接続中の端末・会話する端末（メモリのみ）")]
@@ -282,6 +284,8 @@ flowchart LR
     brain -->|"公開されたアクションの呼び出し（Web 検索は Responses API 組み込みのものを使う）"| toolset
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"スクリプトからのツール呼び出し"| toolset
+    brain -->|"ユーザー本人からの依頼で必要なとき"| historyTools
+    historyTools -.->|"日時で履歴を取得・指定した添付画像を参照"| historyStore
 
     claudeCodeTool <==>|"HTTP<br/>依頼・承認・取消・参照"| agentBridge
     agentBridge -->|"HTTP<br/>Claude Codeの通知"| claudeCodeTool
@@ -305,6 +309,13 @@ flowchart LR
     navigationTool ==>|"WebSocket<br/>/ws/chat の会話履歴の差分<br/>画面切替の依頼"| browser
     whiteboardTool ==>|"WebSocket<br/>会話履歴経由<br/>ホワイトボードの内容"| browser
 ```
+
+過去の会話を読み返すツールは、ユーザー本人から直接依頼を受けた頭脳AIだけが使えます。外部の会話相手には公開せず、自作アクションやスケジュールのスクリプトからも直接呼び出せません。取得した本文や画像はツールの実行記録に残さず、その依頼の応答に使います。
+
+| ツール | 引数と結果 |
+| --- | --- |
+| `search-conversation-history` | `start`・`end` に日付（`YYYY-MM-DD`）か日時（`YYYY-MM-DDTHH:MM`、秒も可）を指定。オフセットを指定する場合は RFC3339、省略時は日本時間。開始は含み、終了時刻は含まない。日付だけの終了はその日いっぱいを含む。退避分を含む会話を日時順で返す。 |
+| `read-conversation-image` | 必要な添付画像のIDを `image_ids` に配列で指定する。同じ依頼の履歴取得で得たIDの画像だけを返す。 |
 
 ### 画面（web/）
 
