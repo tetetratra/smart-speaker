@@ -97,7 +97,7 @@ func TestOpenAIClientCreateOperationsSendsStructuredOutputSchema(t *testing.T) {
 	}
 	schema, _ := json.Marshal(format["schema"])
 	schemaText := string(schema)
-	for _, want := range []string{`"operations"`, `"action"`, `"target_id"`, `"content"`, `"enum":["add","update","delete"]`, `"additionalProperties":false`} {
+	for _, want := range []string{`"operations"`, `"action"`, `"target_id"`, `"content"`, `"merge_ids"`, `"enum":["add","update","delete","merge"]`, `"additionalProperties":false`} {
 		if !strings.Contains(schemaText, want) {
 			t.Fatalf("schema = %s, want it to contain %s", schemaText, want)
 		}
@@ -308,18 +308,21 @@ func TestNormalizeOperationsHandlesActions(t *testing.T) {
 		{Action: "delete", TargetID: ""},
 		{Action: "delete", TargetID: "m-2", Content: "無視される"},
 		{Action: "unknown", Content: "不明"},
+		{Action: "merge", TargetID: " 3 ", Content: " 要約 ", MergeIDs: []string{" 4 ", "5"}},
+		{Action: "merge", TargetID: "1", Content: "統合元なし"},
 		{Action: "", Content: "action省略は捨てる"},
 	})
 	want := []Operation{
 		{Action: OperationAdd, Content: "追加"},
 		{Action: OperationUpdate, TargetID: "m-1", Content: "更新"},
 		{Action: OperationDelete, TargetID: "m-2"},
+		{Action: OperationMerge, TargetID: "3", Content: "要約", MergeIDs: []string{"4", "5"}},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("operations = %#v, want %#v", got, want)
 	}
 	for i := range want {
-		if got[i].Action != want[i].Action || got[i].TargetID != want[i].TargetID || got[i].Content != want[i].Content {
+		if !reflect.DeepEqual(got[i], want[i]) {
 			t.Fatalf("operations[%d] = %#v, want %#v", i, got[i], want[i])
 		}
 	}

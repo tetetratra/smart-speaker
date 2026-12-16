@@ -61,6 +61,7 @@ type memoryWriter interface {
 	Upsert(UpsertInput) (Record, UpsertResult, error)
 	Update(string, UpdateInput) (Record, error)
 	Delete(string) error
+	merge(Record, []Record, string) error
 }
 
 func NewCreatorHook(cfg CreatorHookConfig) (*CreatorHook, error) {
@@ -234,8 +235,25 @@ func (h *CreatorHook) ExecRecords(ctx context.Context, records []types.Conversat
 	}
 	var errs []error
 	var adds, updates, deletes []resolvedOperation
+	var merges []resolvedMerge
 	targeted := map[string]struct{}{}
+	// 統合元を先に確保する。重複する単独の delete が前に並んでいても、
+	// 統合より先に元の記憶が消えることはない。
 	for _, operation := range operations {
+		if operation.Action != OperationMerge {
+			continue
+		}
+		resolved, err := resolveMerge(operation, byRef, targeted)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		merges = append(merges, resolved)
+	}
+	for _, operation := range operations {
+		if operation.Action == OperationMerge {
+			continue
+		}
 		if operation.Action == OperationAdd {
 			adds = append(adds, resolvedOperation{Operation: operation})
 			continue
@@ -262,7 +280,16 @@ func (h *CreatorHook) ExecRecords(ctx context.Context, records []types.Conversat
 			errs = append(errs, fmt.Errorf("memory operation: unknown action %q", operation.Action))
 		}
 	}
-	// delete を先に適用する。update / add の重複判定が、この後消える記憶を根拠にして両方を失うのを防ぐ。
+	// 統合で消える記憶は、統合操作自体が要約の保存と一緒に処理する。
+	for _, resolved := range merges {
+		if err := h.memory.merge(resolved.target, resolved.sources, resolved.content); err != nil {
+			errs = append(errs, err)
+		} else {
+			applied.updated++
+			applied.deleted += len(resolved.sources)
+		}
+	}
+	// 単独の delete を先に適用する。update / add の重複判定が、この後消える記憶を根拠にして両方を失うのを防ぐ。
 	// update は重複を避けて delete になることがあるので、件数は実際に行った操作で数える。
 	for _, resolved := range append(deletes, updates...) {
 		action, err := h.modify(resolved)
@@ -285,6 +312,41 @@ func (h *CreatorHook) ExecRecords(ctx context.Context, records []types.Conversat
 		return applied, fmt.Errorf("%w: %w", errPartiallyApplied, errors.Join(errs...))
 	}
 	return applied, nil
+}
+
+type resolvedMerge struct {
+	target  Record
+	sources []Record
+	content string
+}
+
+func resolveMerge(operation Operation, byRef map[string]Record, targeted map[string]struct{}) (resolvedMerge, error) {
+	resolved := resolvedMerge{content: operation.Content}
+	if len(operation.MergeIDs) == 0 {
+		return resolved, fmt.Errorf("merge memory: source ids are required")
+	}
+	group := map[string]struct{}{}
+	for i, ref := range append([]string{operation.TargetID}, operation.MergeIDs...) {
+		record, ok := byRef[ref]
+		if !ok {
+			return resolved, fmt.Errorf("merge memory: unknown target id %q", ref)
+		}
+		_, alreadyTargeted := targeted[ref]
+		_, repeated := group[ref]
+		if alreadyTargeted || repeated {
+			return resolved, fmt.Errorf("merge memory %q: already modified in this run", record.ID)
+		}
+		group[ref] = struct{}{}
+		if i == 0 {
+			resolved.target = record
+		} else {
+			resolved.sources = append(resolved.sources, record)
+		}
+	}
+	for ref := range group {
+		targeted[ref] = struct{}{}
+	}
+	return resolved, nil
 }
 
 // resolvedOperation は参照番号を抽出開始時点の記憶に解決した操作。

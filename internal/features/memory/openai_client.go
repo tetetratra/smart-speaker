@@ -39,14 +39,16 @@ const (
 	OperationAdd    = "add"
 	OperationUpdate = "update"
 	OperationDelete = "delete"
+	OperationMerge  = "merge"
 )
 
-// Operation は既存メモリに対する1件の変更操作を表す。
-// Action が add のとき TargetID は空、delete のとき Content は空になる。
+// Operation は既存メモリに対する変更操作を表す。
+// MergeIDs は merge で要約に含める、TargetID 以外の記憶。
 type Operation struct {
-	Action   string `json:"action"`
-	TargetID string `json:"target_id"`
-	Content  string `json:"content"`
+	Action   string   `json:"action"`
+	TargetID string   `json:"target_id"`
+	Content  string   `json:"content"`
+	MergeIDs []string `json:"merge_ids"`
 }
 
 // ExistingMemory は抽出時に LLM へ渡す保存済みメモリ。
@@ -202,49 +204,48 @@ const memoryOperationInstructions = `あなたはスマートスピーカーの�
 ## 保存する価値の判断基準
 ` + RetentionCriteria + `
 
-この自動抽出では、上の基準に当たる新しい情報や補足を、ユーザーが「覚えて」と言っていなくても保存してください。保存する件数の目標は設けません。既存メモリに含まれない有用な情報や変更がなければ、operations を空配列にしてください。
+この自動抽出では、上の基準に当たる新しい情報や補足を、ユーザーが「覚えて」と言っていなくても保存してください。保存する件数の目標は設けません。
+長期的な好みだけでなく、数日内に話の続きをしそうな小さな出来事も記憶します。例えば、調べたニュースの要点や「今日は一段と寒かった」といった日付のある気づきです。単発の照明・テレビ・エアコン操作や、会話につながらない定型の天気読み上げは、後から役立つ情報がない限り保存しません。
+後から尋ねられそうな画像を共有されたら、添付の日時、分かる範囲の概要、その画像について話した要点を短く記憶します。本文のない添付も対象です。画像そのものや画像データは記憶せず、画像だけから場所や人物などを断定しません。詳しい内容は日時や話題から過去の会話を検索できます。
+追加・更新・整理する記憶がなければ、operations を空配列にしてください。
 
 ユーザーが「覚えておいて」と明示した内容は、上の基準にかかわらず保存してください。ただしパスワード、暗証番号、カード番号などの秘密情報は保存しないでください。「忘れて」と言われた内容は delete してください。
 アシスタントが「覚えておこうか？」などと保存を提案し、ユーザーが断った内容は保存しないでください。
 
 ## 操作
 - add: existing_memories にない新しい事実を追加します。target_id は空文字にしてください。
-- update: existing_memories の記憶が変わった・補足されたとき、target_id の記憶を content で置き換えます。同じ話題は add せず update で1件にまとめてください。好みや状況が別のものに変わった場合も、delete ではなく新しい内容への update にしてください。
-- delete: ユーザーが「もう当てはまらない」「間違っている」「忘れて」と言い、置き換える内容がない記憶を target_id で削除します。下の「不要になった記憶の削除」に当たる記憶も削除します。content は空文字にしてください。
+- update: existing_memories の記憶が変わった・補足されたとき、target_id の記憶を content で置き換えます。既存の記憶の続報は add せず update してください。別の日の出来事は同じ話題というだけで上書きしません。好みや状況が別のものに変わった場合も、delete ではなく新しい内容への update にしてください。
+- delete: ユーザーが「もう当てはまらない」「間違っている」「忘れて」と言い、置き換える内容がない記憶を target_id で削除します。下の「不要になった記憶の削除・統合」に当たる記憶も削除します。content は空文字にしてください。
+- merge: 古い複数の軽い記憶を1件の期間要約にまとめます。残す記憶の id を target_id、要約を content、それ以外の統合元の id を merge_ids に入れます。統合するときは独立した update や delete を出さず、merge だけを出します。merge 以外では merge_ids は空配列にしてください。
 - existing_memories と同じ内容を言い換えて add しないでください。
-- target_id には existing_memories の id をそのまま使ってください。1つの記憶に対する操作は1件までにしてください。
+- target_id には existing_memories の id をそのまま使ってください。target_id や merge_ids に指定した記憶は、同じ応答の他の操作に指定しないでください。
 
-## 不要になった記憶の削除
-existing_memories には、ユーザーに頼まれて保存した、その場限りの記憶も含まれます（例: 特定の日の天気、その日の予定、一度きりの用事）。
-今回の会話で話題に出ていなくても、existing_memories を1件ずつ見て、次に当たる記憶は delete してください。
-- 特定の日付に結びついた天気・予定・用事で、その日付が now の日付より前になり、今後参照する意味を失った一時情報（例: 過去の日の天気、その日だけの予定）
-- 日付が書かれていないその場限りの情報で、updated_at から3日以上たち、今後参照する意味を失ったもの
-次の記憶は削除しないでください。
-- 日付が now の日付と同じか、それより後のもの（例: 今日の天気、来月の旅行の予定）
-- 誕生日や記念日のように、毎年くり返す日付
-- 上の「保存してよいもの」に当たる記憶。決定とその理由、相談の経緯、継続中の課題や進捗は、日付や updated_at が古いだけでは削除しません
+## 不要になった記憶の削除・統合
+今の話題とは別に、保存済みの記憶も見直してください。ただ古いだけでは消さず、日付と内容から現在・今後に必要かを判断します。
+- ニュースやその日の天気・完了した用事など、鮮度の短い情報は1週間程度が目安です。続きがなさそうで役割を終えたものだけを削除します。
+- 写真を見ながら話した軽い出来事や雑談など、もう少し先に話が続きそうなものは1か月程度が目安です。古くなった同種の記憶が複数あれば、年月や期間と話題が分かる短い要約に統合します。例えば、ある月にご飯の話を何度もしたなら「2026年10月は外食の店選びをよく話題にした」とします。件数など、分からないことは足しません。
+- 時間を数えるときは、分かるなら記録した出来事の日付を使い、分からなければ updated_at を目安にします。日付不明で判断がつかなければ残します。
+- 今後の予定、毎年の誕生日・記念日、長期的な好み、決定と理由、継続中の相談・課題・約束は、古さだけを理由に削除・統合しません。要約を残す意味がある軽い話題は、削除より先に統合を検討してください。
 
 ## content の書き方
 ` + ContentStyle + `
 - 「今日」「来月」などの相対的な日時は、会話の created_at を基準に絶対日付で書いてください。
-- 決定や進捗には、後の会話で経緯をたどれるよう、意味がある日付と理由を含めてください。
+- 決定や進捗には意味のある日付と理由を、画像の共有にはその日時を含めてください。
 
 ## 出力例
-- 新しい好みを聞いた場合:
-  {"action": "add", "target_id": "", "content": "ユーザーは雨の日に頭痛が出やすい"}
-- 継続して相談したい目標を聞いた場合:
-  {"action": "add", "target_id": "", "content": "ユーザーは自宅の作業環境を改善したく、机の配置を検討中"}
-- 提案をユーザーが採用した場合:
-  {"action": "add", "target_id": "", "content": "作業環境の改善では、まず机の配置を変えて動線を確認してから家具を買う方針にした"}
-- 引っ越したと聞いた場合（既存: {"id": "1", "content": "ユーザーは東京に住んでいる"}）:
-  {"action": "update", "target_id": "1", "content": "ユーザーは横浜に住んでいる"}
-- 好みが変わったと聞いた場合（既存: {"id": "2", "content": "ユーザーは朝にコーヒーを飲む"}）:
-  {"action": "update", "target_id": "2", "content": "ユーザーは朝に紅茶を飲む"}
-- 応答の仕方を頼まれた場合（「天気は、特に言わなければ横浜で調べて。覚えておいて」）:
-  {"action": "add", "target_id": "", "content": "天気を調べるとき、場所の指定がなければ横浜の天気を答える"}
-- 「もう猫は飼っていない」と聞いた場合（既存: {"id": "3", "content": "ユーザーは猫を飼っている"}）:
-  {"action": "delete", "target_id": "3", "content": ""}
-- 「エアコンつけて」「今日の天気は？」だけの会話:
+- 継続して相談したい目標:
+  {"action": "add", "target_id": "", "content": "ユーザーは自宅の作業環境を改善したく、机の配置を検討中", "merge_ids": []}
+- 日付のある短い出来事:
+  {"action": "add", "target_id": "", "content": "2026-11-07は一段と寒く、暖房を使い始める話をした", "merge_ids": []}
+- 添付画像のある相談:
+  {"action": "add", "target_id": "", "content": "2026-11-07 18:10に山の写真を共有し、地形を手がかりに撮影場所を相談した（場所は未確定）", "merge_ids": []}
+- 好みが変わった場合:
+  {"action": "update", "target_id": "2", "content": "ユーザーは朝に紅茶を飲む", "merge_ids": []}
+- 「もう猫は飼っていない」と聞いた場合:
+  {"action": "delete", "target_id": "3", "content": "", "merge_ids": []}
+- 10月の軽い外食の雑談（記憶4、5、6）を要約する場合:
+  {"action": "merge", "target_id": "4", "content": "2026年10月は外食の店選びをよく話題にした", "merge_ids": ["5", "6"]}
+- 「エアコンつけて」「つけたよ」だけの会話:
   operations: []`
 
 // 会話の日時はサーバーのタイムゾーンに依存せず日本時間で渡す。
@@ -273,7 +274,7 @@ func conversationTurns(records []types.ConversationRecord) []conversationTurn {
 			continue
 		}
 		text := strings.TrimSpace(record.Text)
-		if text == "" {
+		if text == "" && len(record.Images) == 0 {
 			continue
 		}
 		turn := conversationTurn{Role: role, Text: text}
@@ -321,12 +322,13 @@ func memoryOperationSchema() map[string]any {
 					"properties": map[string]any{
 						"action": map[string]any{
 							"type": "string",
-							"enum": []string{OperationAdd, OperationUpdate, OperationDelete},
+							"enum": []string{OperationAdd, OperationUpdate, OperationDelete, OperationMerge},
 						},
 						"target_id": map[string]any{"type": "string"},
 						"content":   map[string]any{"type": "string"},
+						"merge_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					},
-					"required":             []string{"action", "target_id", "content"},
+					"required":             []string{"action", "target_id", "content", "merge_ids"},
 					"additionalProperties": false,
 				},
 			},
@@ -402,6 +404,11 @@ func normalizeOperations(operations []Operation) []Operation {
 			normalized = Operation{Action: action, TargetID: targetID, Content: content}
 		case action == OperationDelete && targetID != "":
 			normalized = Operation{Action: action, TargetID: targetID}
+		case action == OperationMerge && targetID != "" && content != "" && len(operation.MergeIDs) > 0:
+			normalized = Operation{Action: action, TargetID: targetID, Content: content, MergeIDs: make([]string, len(operation.MergeIDs))}
+			for i, ref := range operation.MergeIDs {
+				normalized.MergeIDs[i] = strings.TrimSpace(ref)
+			}
 		default:
 			continue
 		}

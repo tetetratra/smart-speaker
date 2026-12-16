@@ -116,6 +116,48 @@ func (s *Store) Delete(id string) error {
 	return ErrRecordNotFound
 }
 
+// merge は、抽出開始時と同じ記憶がそろっているときだけ、1件にまとめて保存する。
+func (s *Store) merge(target Record, sources []Record, content string) error {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return ErrEmptyContent
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	originals := map[string]Record{target.ID: target}
+	for _, source := range sources {
+		originals[source.ID] = source
+	}
+	next := make([]Record, 0, len(s.records))
+	for _, record := range s.records {
+		original, merging := originals[record.ID]
+		if merging {
+			if !record.UpdatedAt.Equal(original.UpdatedAt) || record.Content != original.Content {
+				return fmt.Errorf("merge memory %q: changed while creating operations", record.ID)
+			}
+			delete(originals, record.ID)
+			if record.ID != target.ID {
+				continue
+			}
+			record.Content = content
+			record.UpdatedAt = time.Now().UTC()
+		}
+		next = append(next, record)
+	}
+	if len(originals) > 0 {
+		return fmt.Errorf("merge memory: record removed while creating operations")
+	}
+
+	// 要約と統合元の削除を同じファイルに一度で反映する。保存に失敗したらメモリ上も変えない。
+	if err := saveRecords(s.path, next); err != nil {
+		return err
+	}
+	s.records = next
+	return nil
+}
+
 func (s *Store) Reset() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

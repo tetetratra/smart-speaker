@@ -389,6 +389,10 @@ func (f *fakeMemoryWriter) Delete(id string) error {
 	return nil
 }
 
+func (f *fakeMemoryWriter) merge(Record, []Record, string) error {
+	return errors.New("merge is not implemented by fakeMemoryWriter")
+}
+
 // testNow は、メモリ化のテストで「今」とする日時。
 var testNow = time.Date(2026, 11, 15, 12, 0, 0, 0, japanLocation)
 
@@ -694,5 +698,69 @@ func TestMemorizeOldDoesNotExtractSamePrefixConcurrently(t *testing.T) {
 	hook.waitNotice(t)
 	if got := historyIDs(history); !slices.Equal(got, []string{"recent"}) {
 		t.Fatalf("history = %v, want [recent]", got)
+	}
+}
+
+func TestCreatorHookConsolidatesMemoriesWithoutDeletingOnFailure(t *testing.T) {
+	for _, mode := range []string{"success", "write failure", "source changed", "target changed", "unknown reference"} {
+		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "memory.json")
+			store, err := NewStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, content := range []string{"2026-10-02に外食の店を相談", "2026-10-18に夕食の店を相談", "ユーザーは寿司が好き"} {
+				if _, _, err := store.Upsert(UpsertInput{Content: content}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			summary := "2026年10月は外食の店選びをよく話題にした"
+			op := Operation{Action: OperationMerge, TargetID: "1", Content: summary, MergeIDs: []string{"2"}}
+			if mode == "unknown reference" {
+				op.MergeIDs = []string{"99"}
+			}
+			var before []Record
+			creator := &fakeOperationCreator{operations: []Operation{op}, onCreate: func() {
+				switch mode {
+				case "write failure":
+					// rename の置き換え先をディレクトリにして、保存に失敗させる。
+					store.path = t.TempDir()
+				case "source changed", "target changed":
+					idx := 1
+					if mode == "target changed" {
+						idx = 0
+					}
+					if _, err := store.Update(store.Snapshot()[idx].ID, UpdateInput{Content: "抽出中に手動で編集"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				before = store.Snapshot()
+			}}
+			if mode == "write failure" {
+				// 統合元を単独の操作でも消す矛盾した応答が来ても、元の記憶を残す。
+				creator.operations = append([]Operation{{Action: OperationDelete, TargetID: "2"}}, creator.operations...)
+			}
+			hook, err := NewCreatorHook(CreatorHookConfig{Memory: store, OperationCreator: creator, Deliver: func(context.Context, types.ConversationInput) error { return nil }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			applied, err := hook.ExecRecords(context.Background(), []types.ConversationRecord{at("new", time.Hour)})
+			reloaded, loadErr := NewStore(path)
+			if loadErr != nil {
+				t.Fatal(loadErr)
+			}
+			if mode == "success" {
+				after := reloaded.Snapshot()
+				if err != nil || applied != (appliedCounts{updated: 1, deleted: 1}) || len(after) != 2 ||
+					after[0].ID != before[0].ID || after[0].Content != summary || after[1] != before[2] {
+					t.Fatalf("merge = %+v, %v, records: %+v", applied, err, after)
+				}
+				return
+			}
+			if !errors.Is(err, errPartiallyApplied) || applied != (appliedCounts{}) ||
+				!reflect.DeepEqual(store.Snapshot(), before) || !reflect.DeepEqual(reloaded.Snapshot(), before) {
+				t.Fatalf("failed merge changed memory: applied=%+v, err=%v, records=%+v", applied, err, store.Snapshot())
+			}
+		})
 	}
 }

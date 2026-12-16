@@ -29,7 +29,7 @@ func (c imageOperationReporter) CreateOperations(ctx context.Context, records []
 	return ops, err
 }
 
-func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
+func TestImageOnlyMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(map[bool]string{false: "成功", true: "API失敗"}[fail], func(t *testing.T) {
 			dir := t.TempDir()
@@ -43,7 +43,7 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := history.Append(types.ConversationRecord{ID: "photo", Role: types.RoleUser, Text: "育てている植物です", Images: images, CreatedAt: testNow.Add(-time.Hour)}); err != nil {
+			if err := history.Append(types.ConversationRecord{ID: "photo", Role: types.RoleUser, Images: images, CreatedAt: testNow.Add(-time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			payloads := make(chan []map[string]any, 1)
@@ -66,7 +66,7 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
-				w.Write([]byte(`{"output_text":"{\"operations\":[{\"action\":\"add\",\"target_id\":\"\",\"content\":\"ユーザーは植物を育てている\"}]}"}`))
+				w.Write([]byte(`{"output_text":"{\"operations\":[{\"action\":\"add\",\"target_id\":\"\",\"content\":\"2026-11-15 11:00に鉢植えの画像を共有した\"}]}"}`))
 			}))
 			defer api.Close()
 			client, err := NewOpenAIClient(OpenAIClientConfig{APIKey: "local", Model: "local", Endpoint: api.URL, ImageURLs: history.ImageURLs})
@@ -83,14 +83,14 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			hook.MemorizeOld(context.Background(), history)
+			IdleAction{Hook: hook, History: history}.Run(context.Background())
 			var parts []map[string]any
 			select {
 			case parts = <-payloads:
 			case <-time.After(time.Second):
 				t.Fatal("画像がメモリ化へ届きません")
 			}
-			if len(parts) != 3 || !strings.Contains(parts[0]["text"].(string), images[0].ID) || !strings.Contains(parts[1]["text"].(string), images[0].ID) || parts[2]["image_url"] != url {
+			if len(parts) != 3 || !strings.Contains(parts[0]["text"].(string), `"text":"","created_at":"2026-11-15T11:00:00+09:00","images":["`+images[0].ID+`"]`) || !strings.Contains(parts[1]["text"].(string), images[0].ID) || parts[2]["image_url"] != url {
 				t.Fatal("画像と発言の対応が違います")
 			}
 			select {
@@ -117,7 +117,7 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if len(originals) != 1 || originals[0].Text != "育てている植物です" || len(originals[0].Images) != 1 || originals[0].Images[0] != images[0] {
+			if len(originals) != 1 || originals[0].Text != "" || len(originals[0].Images) != 1 || originals[0].Images[0] != images[0] {
 				t.Fatal("再起動後の会話と画像の対応が違います", originals)
 			}
 			if urls, err := history.ImageURLs(originals); err != nil || urls[images[0].ID] != url {
@@ -128,8 +128,16 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 					t.Fatal("API失敗で元画像を失いました", err)
 				}
 			} else {
-				if _, _, err := history.Image(images[0].ID); err == nil || len(history.Snapshot()) != 0 || len(memories.Snapshot()) != 1 {
-					t.Fatal("画像か記憶の寿命が違います", err)
+				if _, _, err := history.Image(images[0].ID); err == nil || len(history.Snapshot()) != 0 {
+					t.Fatal("画像が通常の会話から除かれていません", err)
+				}
+				reloaded, err := NewStore(filepath.Join(dir, "memories.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := reloaded.Snapshot()
+				if len(got) != 1 || got[0].Content != "2026-11-15 11:00に鉢植えの画像を共有した" {
+					t.Fatal("メモリには画像の日時と概要だけを残す想定です", got)
 				}
 			}
 		})
