@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -52,10 +53,22 @@ func testImageResponse(t *testing.T, respond *bool) {
 	received := make(chan []map[string]any, 3)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload struct {
-			Input []struct{ Content []map[string]any }
+			Instructions string
+			Previous     string            `json:"previous_response_id"`
+			Cache        map[string]string `json:"prompt_cache_options"`
+			Input        []struct {
+				Role    string
+				Content []map[string]any
+			}
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			http.Error(w, err.Error(), 400)
+			return
+		}
+		if payload.Instructions != "頭脳AIの指示" || payload.Previous != "" ||
+			!maps.Equal(payload.Cache, map[string]string{"mode": "explicit", "ttl": "30m"}) ||
+			len(payload.Input) != 1 || payload.Input[0].Role != types.RoleUser {
+			http.Error(w, "request envelope changed", 400)
 			return
 		}
 		received <- payload.Input[0].Content
@@ -68,7 +81,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	brainStage, err := brain.NewStage(brain.Config{APIKey: "local", Model: "local", Endpoint: api.URL, History: history, Generation: gen, Executor: execution.New(nil)})
+	brainStage, err := brain.NewStage(brain.Config{APIKey: "local", Model: "local", Endpoint: api.URL, Instructions: "頭脳AIの指示", History: history, Generation: gen, Executor: execution.New(nil)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,9 +147,9 @@ func testImageResponse(t *testing.T, respond *bool) {
 		}
 		urls = append(urls, "data:image/png;base64,"+base64.StdEncoding.EncodeToString(data.Bytes()))
 	}
-	send := func() []map[string]any {
+	send := func(question string) []map[string]any {
 		t.Helper()
-		post("画像の違いを教えて", nil, nil)
+		post(question, nil, nil)
 		return reply()
 	}
 	text := "画像の違いを教えて"
@@ -185,29 +198,53 @@ func testImageResponse(t *testing.T, respond *bool) {
 	if len(record.Images) != 2 || record.Text != strings.TrimSpace(text) {
 		t.Fatal(record)
 	}
-	check := func(parts []map[string]any) {
+	check := func(parts []map[string]any, question string) {
 		t.Helper()
 		var text strings.Builder
 		var images []string
-		for _, part := range parts {
+		var imagePositions []int
+		for i, part := range parts {
 			if part["type"] == "input_text" {
 				text.WriteString(part["text"].(string))
 			}
 			if part["type"] == "input_image" {
 				images = append(images, part["image_url"].(string))
+				imagePositions = append(imagePositions, i)
 			}
 		}
 		if len(images) != 2 || images[0] != urls[0] || images[1] != urls[1] {
 			t.Fatal("画像の順序・内容が違います", len(images))
 		}
-		for _, image := range record.Images {
-			if strings.Count(text.String(), image.ID) < 2 {
+		// 本文の直後に、ID付きの画像が順に並ぶ。後続の返信や発話の後ろにまとめて送らない。
+		first := imagePositions[0]
+		if first < 2 || imagePositions[1] != first+2 || !strings.Contains(parts[first-2]["text"].(string), "[添付画像: "+record.Images[0].ID+"]") {
+			t.Fatal("画像が対応する会話記録の直後にありません")
+		}
+		for i, image := range record.Images {
+			if parts[imagePositions[i]-1]["text"] != "添付画像: "+image.ID || strings.Count(text.String(), image.ID) < 2 {
 				t.Fatal("履歴と画像の対応がありません")
 			}
 		}
+		tail := parts[len(parts)-1]
+		tailText := tail["text"].(string)
+		if tail["prompt_cache_breakpoint"] != nil || !strings.Contains(tailText, "## 今回応答する入力") ||
+			!strings.Contains(tailText, question) || !strings.Contains(tailText, "## 現在の日時") {
+			t.Fatal("依頼や現在時刻の範囲が違います", tail)
+		}
 	}
-	check(parts)
-	check(send())
+	check(parts, "画像の違いを教えて")
+	if respond == nil || *respond {
+		last := parts[len(parts)-2]
+		if last["type"] != "input_image" || last["prompt_cache_breakpoint"] == nil {
+			t.Fatal("現在の発話の画像までキャッシュの境目に含めていません")
+		}
+	}
+	second := send("最初の画像は何色？")
+	check(second, "最初の画像は何色？")
+	third := send("次の画像は何色？")
+	check(third, "次の画像は何色？")
+	checkImageHistoryPrefix(t, parts, second)
+	checkImageHistoryPrefix(t, second, third)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+record.Images[0].ID, nil))
 	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
@@ -216,7 +253,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 	if err := history.ArchivePrefix([]types.ConversationRecord{record}); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range send() {
+	for _, part := range send("最後の確認です") {
 		if part["type"] == "input_image" || (part["type"] == "input_text" && strings.Contains(part["text"].(string), record.Images[0].ID)) {
 			t.Fatal("退避した会話の画像か参照が再送されています")
 		}
@@ -257,5 +294,36 @@ func testImageResponse(t *testing.T, respond *bool) {
 		if gotImages[img.ID] != urls[i] {
 			t.Fatal("再起動後の画像の内容か順序が違います")
 		}
+	}
+}
+
+// 直前の独立した依頼が書き込んだ境目を次の依頼にも付ける。
+func checkImageHistoryPrefix(t *testing.T, previous, current []map[string]any) {
+	t.Helper()
+	// 動的な依頼を除く全履歴が、次の依頼の先頭と同じになる。
+	end := len(previous) - 2
+	if len(current) <= len(previous) || previous[end]["prompt_cache_breakpoint"] == nil || current[end]["prompt_cache_breakpoint"] == nil {
+		t.Fatal("前回の履歴の末尾に再利用できる境目がありません")
+	}
+	hadImage := false
+	for i := 0; i <= end; i++ {
+		for _, key := range []string{"type", "text", "image_url"} {
+			if previous[i][key] != current[i][key] {
+				t.Fatalf("記録%dの%sが変わり、前回の履歴を再利用できません", i, key)
+			}
+		}
+		hadImage = hadImage || current[i]["type"] == "input_image"
+	}
+	if !hadImage {
+		t.Fatal("再利用できる先頭部分に画像がありません")
+	}
+	marks := 0
+	for _, part := range current {
+		if part["prompt_cache_breakpoint"] != nil {
+			marks++
+		}
+	}
+	if marks != 2 || current[len(current)-2]["prompt_cache_breakpoint"] == nil {
+		t.Fatalf("履歴の境目は前回と今回の2個の想定です: %d", marks)
 	}
 }
