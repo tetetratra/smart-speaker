@@ -16,6 +16,9 @@ README は原則変更しない。次のいずれかに当たる場合だけ更�
 既存の説明が誤りになる場合はその箇所を直し、原則として別の項目を増やさない。
 上の条件に当たらず、構成や流れを理解する助けにもならないしきい値・既定値、形式や品質、内部処理、細かな画面仕様は追記しない。
 必要なら設定例、API・開発者向け文書、または PR 本文に記録する。
+
+ディレクトリ構成は Git で追跡されるディレクトリだけを、ルートから2階層、internal/ の枝だけ3階層まで、漏れなく各1回載せる。
+範囲内の追加・削除・改名、または役割が変わったときに更新する。各ディレクトリの役割を短く添え、ファイルや範囲外の階層、個別機能の箇条書きは載せない。
 -->
 
 スマートフォンのブラウザを音声入力・音声再生の端末として使う、Web ベースのスマートスピーカーです。
@@ -50,17 +53,77 @@ docker compose up --build
 
 ## ディレクトリ構成
 
-| パス | 内容 |
-|---|---|
-| `cmd/smart-speaker` | サーバーの起動処理と HTTP API |
-| `cmd/local-verify-realtime` | 外部 API を使わない確認用サーバー |
-| `internal/` | 会話処理、ツール、状態管理 |
-| `internal/features/<名前>` | 本体に組み込む機能 |
-| `internal/plugin`、`internal/plugins/<名前>` | プラグインの受け口と各プラグイン |
-| `web/` | ブラウザの画面（React） |
-| `services/agent-bridge` | Claude Code・Codex 連携のブリッジ |
-| `services/tts-voicevox`、`services/tts-elevenlabs` | 音声合成のアダプタ |
-| `scripts/` | デプロイなどのスクリプト |
+```text
+.
+├── cmd/                           # 実行コマンド
+│   ├── local-verify-realtime/     # 外部APIを使わない検証サーバー
+│   └── smart-speaker/             # 本体サーバーの起動とHTTP API
+├── docs/                          # 導入・運用の文書
+├── internal/                      # 本体の内部実装
+│   ├── app/                       # アプリの設定とシステムプロンプト
+│   ├── components/                # 会話処理のコンポーネント
+│   │   ├── audioframe/            # 音声のフレーム分割
+│   │   ├── audiopace/             # 音声フレームの送信時刻調整
+│   │   ├── brain/                 # 頭脳AIによる応答とツール呼び出し
+│   │   ├── conversationclock/     # 会話の経過時間の管理
+│   │   ├── conversationflow/      # 会話ターンの進行
+│   │   ├── conversationrecorder/  # 会話記録の保存と配信
+│   │   ├── decision/              # 発話への対応の振り分け
+│   │   ├── gateway/               # 外部から処理グラフへの入力
+│   │   ├── realtime/              # Realtime APIとの音声会話
+│   │   ├── rtcout/                # WebRTCへの音声出力
+│   │   ├── rtcpeer/               # WebRTC接続と音声入力
+│   │   ├── schedule/              # 処理グラフ上のスケジュール実行
+│   │   ├── speechsegment/         # 読み上げ文の区切り
+│   │   ├── tts/                   # 音声合成
+│   │   └── wschat/                # WebSocketによる画面連携
+│   ├── conversation/              # 会話文脈の組み立て
+│   │   └── attachments/           # 添付画像の検証と保存前処理
+│   ├── eventqueue/                # イベント受け渡しのキュー
+│   ├── features/                  # 本体に組み込む機能
+│   │   ├── actions/               # 自作アクションの管理と実行
+│   │   ├── conversation/          # 会話の投稿と共有履歴のAPI
+│   │   ├── display/               # 接続中の端末と会話端末の管理
+│   │   ├── events/                # 会話へのイベント発行
+│   │   ├── generation/            # 応答世代の管理
+│   │   ├── memory/                # 長期メモリの作成と管理
+│   │   ├── navigation/            # 会話からの画面切り替え
+│   │   ├── participants/          # 外部の会話相手の管理
+│   │   ├── playbackpause/         # 読み上げの一時停止
+│   │   ├── reminders/             # 頭脳AIへの対応依頼
+│   │   ├── schedules/             # スケジュールの設定と発火判定
+│   │   ├── screenoperation/       # 画面操作の会話記録
+│   │   ├── theme/                 # 画面の配色設定
+│   │   ├── ttsselection/          # 読み上げ音声の選択
+│   │   ├── wakemode/              # まどろみ状態の管理
+│   │   └── whiteboard/            # ホワイトボードへの書き込み
+│   ├── graph/                     # 処理グラフの接続と実行
+│   ├── localverify/               # 外部APIを置き換える検証用サービス
+│   ├── openaiapi/                 # OpenAI API共通のエラー処理
+│   ├── plugin/                    # プラグインの共通インターフェース
+│   ├── plugins/                   # プラグインの実装
+│   │   ├── claudecode/            # Claude Code・Codexとの連携
+│   │   ├── mcp/                   # MCPサーバーとの連携
+│   │   ├── playbackvolume/        # 全端末共通の再生音量
+│   │   ├── switchbot/             # SwitchBot機器との連携
+│   │   └── userlocation/          # 利用者の居場所の管理
+│   ├── states/                    # 本体の状態ストア
+│   │   └── conversationhistory/   # 会話記録と添付画像の保存
+│   ├── tools/                     # ツールの共通基盤
+│   │   ├── execution/             # ツールの実行処理
+│   │   ├── javascript/            # アクション用JavaScriptの実行
+│   │   └── registry/              # ツールの登録と公開
+│   └── types/                     # 会話記録やイベントの共通型
+├── scripts/                       # 本体のデプロイと停止
+├── services/                      # 本体と別に起動するサービス
+│   ├── agent-bridge/              # Claude Code・Codex連携のブリッジ
+│   ├── playwright-mcp/            # Chromeに接続するPlaywright MCP
+│   ├── tts-elevenlabs/            # ElevenLabs用の音声合成アダプタ
+│   └── tts-voicevox/              # VOICEVOX用の音声合成アダプタ
+└── web/                           # ブラウザの画面
+    ├── public/                    # ブラウザに配信する静的ファイル
+    └── src/                       # Reactのアプリケーションコード
+```
 
 ## コンポーネントとデータの流れ
 
