@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,90 +51,33 @@ func testImageResponse(t *testing.T, respond *bool) {
 		t.Fatal(err)
 	}
 	received := make(chan []map[string]any, 3)
-	type item struct {
-		Role    string
-		Type    string
-		CallID  string `json:"call_id"`
-		Content []map[string]any
-		Output  json.RawMessage
-	}
-	recallOutputs := make(chan []item, 2)
-	archivedAt := make(chan time.Time, 1)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload struct {
 			Instructions string
 			Previous     string            `json:"previous_response_id"`
 			Cache        map[string]string `json:"prompt_cache_options"`
-			Input        []item
+			Tools        []struct{ Type string }
+			Input        []struct {
+				Role    string
+				Content []map[string]any
+			}
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		if payload.Instructions != "頭脳AIの指示" ||
-			!maps.Equal(payload.Cache, map[string]string{"mode": "explicit", "ttl": "30m"}) || len(payload.Input) != 1 {
+		if payload.Instructions != "頭脳AIの指示" || payload.Previous != "" ||
+			!maps.Equal(payload.Cache, map[string]string{"mode": "explicit", "ttl": "30m"}) ||
+			len(payload.Input) != 1 || payload.Input[0].Role != types.RoleUser {
 			http.Error(w, "request envelope changed", 400)
 			return
 		}
-		sendCall := func(id, name string, args map[string]any) {
-			raw, _ := json.Marshal(args)
-			writeJSON(w, 200, map[string]any{"id": id, "output": []any{
-				map[string]any{"type": "function_call", "call_id": id, "name": name, "arguments": string(raw)},
-			}})
-		}
-		switch payload.Previous {
-		case "search":
-			if payload.Input[0].Type != "function_call_output" || payload.Input[0].CallID != "search" {
-				http.Error(w, "search result envelope changed", 400)
-				return
-			}
-			recallOutputs <- payload.Input
-			var raw string
-			var found struct {
-				Records []struct {
-					ImageIDs []string `json:"image_ids"`
-				}
-			}
-			if len(payload.Input) != 1 || json.Unmarshal(payload.Input[0].Output, &raw) != nil ||
-				json.Unmarshal([]byte(raw), &found) != nil {
-				http.Error(w, "cannot find archived image references", 400)
-				return
-			}
-			if len(found.Records) != 1 || len(found.Records[0].ImageIDs) != 5 {
-				http.Error(w, "archived image references missing or time range too wide", 400)
-				return
-			}
-			ids := found.Records[0].ImageIDs
-			sendCall("image", "read-conversation-image", map[string]any{"image_ids": []string{ids[1], ids[2], ids[3], ids[1]}})
+		// この構成では Web 検索以外のツールを登録していない。
+		if len(payload.Tools) != 1 || payload.Tools[0].Type != "web_search" {
+			http.Error(w, "unexpected tools in conversation request", 400)
 			return
-		case "image":
-			if payload.Input[0].Type != "function_call_output" || payload.Input[0].CallID != "image" {
-				http.Error(w, "image result envelope changed", 400)
-				return
-			}
-			recallOutputs <- payload.Input
-		default:
-			if payload.Previous != "" || payload.Input[0].Role != types.RoleUser {
-				http.Error(w, "initial request envelope changed", 400)
-				return
-			}
-			parts := payload.Input[0].Content
-			received <- parts
-			for _, part := range parts {
-				if text, ok := part["text"].(string); ok && strings.Contains(text, "## 今回応答する入力") && strings.Contains(text, "退避した画像を探して") {
-					select {
-					case at := <-archivedAt:
-						// 画像を記録した時刻だけを指定。同じ日の別の依頼は読み返さない。
-						sendCall("search", "search-conversation-history", map[string]any{
-							"start": at.Format(time.RFC3339Nano), "end": at.Add(time.Nanosecond).Format(time.RFC3339Nano),
-						})
-					default:
-						http.Error(w, "archived timestamp missing", 400)
-					}
-					return
-				}
-			}
 		}
+		received <- payload.Input[0].Content
 		writeJSON(w, 200, map[string]any{"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": `{"recipient":null,"text":"写真についての回答です"}`}}}}})
 	}))
 	defer api.Close()
@@ -202,7 +144,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 		return parts
 	}
 	var urls []string
-	for _, shade := range []color.RGBA{{R: 255, A: 255}, {B: 255, A: 255}, {G: 255, A: 255}, {R: 120, A: 255}, {G: 120, A: 255}} {
+	for _, shade := range []color.RGBA{{R: 255, A: 255}, {B: 255, A: 255}} {
 		pic := image.NewRGBA(image.Rect(0, 0, 2, 2))
 		pic.Set(0, 0, shade)
 		var data bytes.Buffer
@@ -216,7 +158,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 		post(question, nil, nil)
 		return reply()
 	}
-	text := "画像の違いを教えて（写真アルバムの番号A7）"
+	text := "画像の違いを教えて"
 	if respond != nil && !*respond {
 		text = " \t "
 	}
@@ -259,7 +201,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 	}
 	parts := reply()
 	record := history.Snapshot()[0]
-	if record.Role != types.RoleUserPost || len(record.Images) != len(urls) || record.Text != strings.TrimSpace(text) {
+	if record.Role != types.RoleUserPost || len(record.Images) != 2 || record.Text != strings.TrimSpace(text) {
 		t.Fatal(record)
 	}
 	check := func(parts []map[string]any, question string) {
@@ -276,7 +218,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 				imagePositions = append(imagePositions, i)
 			}
 		}
-		if !slices.Equal(images, urls) {
+		if len(images) != 2 || images[0] != urls[0] || images[1] != urls[1] {
 			t.Fatal("画像の順序・内容が違います", len(images))
 		}
 		if !strings.Contains(text.String(), "user_post(text_input):") {
@@ -284,11 +226,11 @@ func testImageResponse(t *testing.T, respond *bool) {
 		}
 		// 本文の直後に、ID付きの画像が順に並ぶ。後続の返信や発話の後ろにまとめて送らない。
 		first := imagePositions[0]
-		if first < 2 || !strings.Contains(parts[first-2]["text"].(string), "[添付画像: "+record.Images[0].ID+"]") {
+		if first < 2 || imagePositions[1] != first+2 || !strings.Contains(parts[first-2]["text"].(string), "[添付画像: "+record.Images[0].ID+"]") {
 			t.Fatal("画像が対応する会話記録の直後にありません")
 		}
 		for i, image := range record.Images {
-			if imagePositions[i] != first+2*i || parts[imagePositions[i]-1]["text"] != "添付画像: "+image.ID || strings.Count(text.String(), image.ID) < 2 {
+			if parts[imagePositions[i]-1]["text"] != "添付画像: "+image.ID || strings.Count(text.String(), image.ID) < 2 {
 				t.Fatal("履歴と画像の対応がありません")
 			}
 		}
@@ -325,40 +267,6 @@ func testImageResponse(t *testing.T, respond *bool) {
 			t.Fatal("退避した会話の画像か参照が再送されています")
 		}
 	}
-	if respond == nil {
-		archivedAt <- record.CreatedAt
-		post("退避した画像を探して", nil, nil)
-		for _, part := range reply() {
-			if part["type"] == "input_image" || (part["type"] == "input_text" && strings.Contains(part["text"].(string), "写真アルバムの番号A7")) {
-				t.Fatal("検索前の通常の入力に退避した記録が含まれます")
-			}
-		}
-		search, image := <-recallOutputs, <-recallOutputs
-		if len(search) != 1 || bytes.Contains(search[0].Output, []byte("data:image")) {
-			t.Fatal("検索段階で画像が送られました")
-		}
-		var content []map[string]any
-		if len(image) != 1 || json.Unmarshal(image[0].Output, &content) != nil || len(content) != 6 {
-			t.Fatal("指定した3枚の添付画像だけを取得できません")
-		}
-		for i := range 3 {
-			if content[2*i]["text"] != "添付画像: "+record.Images[i+1].ID ||
-				content[2*i+1]["type"] != "input_image" || content[2*i+1]["image_url"] != urls[i+1] {
-				t.Fatal("指定した添付画像と元発言を対応付けられません")
-			}
-		}
-		for _, row := range history.Snapshot() {
-			if strings.Contains(row.Text, "写真アルバムの番号A7") || strings.Contains(row.Output, "data:image") || len(row.Images) != 0 {
-				t.Fatal("取得した本文や画像が会話履歴に複製されました")
-			}
-		}
-		for _, part := range send("別の確認です") {
-			if part["type"] == "input_image" || (part["type"] == "input_text" && strings.Contains(part["text"].(string), "写真アルバムの番号A7")) {
-				t.Fatal("次の依頼に取得した原本が再送されました")
-			}
-		}
-	}
-
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+record.Images[0].ID, nil))
 	if w.Code != 404 {
