@@ -37,9 +37,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 		return nil, fmt.Errorf("content is required")
 	}
 	return map[string]any{
-		"content":      content,
-		"updated":      true,
-		"instructions": resultInstructions,
+		"content": content,
 	}, nil
 }
 
@@ -71,9 +69,3 @@ func asString(v any) string {
 
 var _ tools.Handler = (*Tool)(nil)
 var _ tools.DefinitionProvider = (*Tool)(nil)
-
-// resultInstructions は更新結果を受けたAIへの指示。
-//
-// ホワイトボードに答えの中身をすべて書くと、AIが「もう伝えた」と判断して何も話さないことがあった。
-// そこで最初に、書いただけでは答えが伝わっていないことを伝える。
-const resultInstructions = "ホワイトボード更新の結果です。ホワイトボードに書いただけでは、答えはユーザーに伝わっていません。続けて伝える要点の本文を書いてください。「書いた」とだけ伝えるのは不要で、同じ内容の再更新もしないでください。失敗時はその旨を短く伝え、同じ更新を自動で繰り返さないでください。"
