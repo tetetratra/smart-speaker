@@ -14,15 +14,17 @@ services:
       context: .
       dockerfile: services/shell-runner/Dockerfile
     depends_on:
-      - shell-package-proxy
+      - shell-egress-proxy
     restart: unless-stopped
     init: true
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
-      HTTPS_PROXY: http://shell-package-proxy:3128
-      https_proxy: http://shell-package-proxy:3128
+      HTTP_PROXY: http://shell-egress-proxy:3128
+      http_proxy: http://shell-egress-proxy:3128
+      HTTPS_PROXY: http://shell-egress-proxy:3128
+      https_proxy: http://shell-egress-proxy:3128
     dns: [127.0.0.1]
     networks: [shell-private]
     volumes:
@@ -37,7 +39,7 @@ services:
     mem_limit: 2g
     cpus: 2
 
-  shell-package-proxy:
+  shell-egress-proxy:
     build:
       context: .
       dockerfile: services/shell-runner/proxy.Dockerfile
