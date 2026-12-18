@@ -56,3 +56,30 @@ func TestPluginsAreWiredIntoApp(t *testing.T) {
 		t.Fatalf("%s が購読できる記録にありません", userlocation.Source)
 	}
 }
+
+func TestShellPluginOnlyRegisteredWithSocket(t *testing.T) {
+	deps := plugin.Deps{AppContext: t.Context(), Deliver: func(context.Context, types.ConversationInput) error { return nil }}
+	for _, tc := range []struct {
+		socket     string
+		registered bool
+	}{
+		{"", false},
+		{"/run/speaker-shell/run.sock", true},
+	} {
+		t.Setenv("SPEAKER_SHELL_SOCKET", tc.socket)
+		plugins, err := buildPlugins(deps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg := buildToolRegistry(nil, runtimeServices{Plugins: plugins})
+		found := false
+		for _, definition := range reg.Definitions() {
+			if definition.(map[string]any)["name"] == "run_shell" {
+				found = true
+			}
+		}
+		if found != tc.registered || (reg.AIHandlers()["run_shell"] != nil) != tc.registered {
+			t.Fatalf("unexpected registration: socket = %q, registered = %v", tc.socket, found)
+		}
+	}
+}

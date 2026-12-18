@@ -98,7 +98,15 @@ func (t *tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 		}
 		return nil, fmt.Errorf("MCPサーバー %s のツール %s を呼べませんでした: %w", t.server.name, t.remoteName, err)
 	}
-	text := resultText(result)
+	var text string
+	if dir := t.server.resultDir; dir != "" {
+		text, err = resultTextWithFiles(result, dir)
+		if err != nil {
+			return nil, fmt.Errorf("MCPサーバー %s のツール %s の結果を保存できませんでした: %w", t.server.name, t.remoteName, err)
+		}
+	} else {
+		text = resultText(result)
+	}
 	if result.IsError {
 		return nil, fmt.Errorf("MCPサーバー %s のツール %s が失敗しました: %s", t.server.name, t.remoteName, text)
 	}
@@ -107,6 +115,19 @@ func (t *tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 
 // resultText は結果の内容をテキストにまとめる。テキストがなく構造化された結果だけあれば、それを JSON にする。
 func resultText(result *sdk.CallToolResult) string {
+	text := strings.Join(resultParts(result), "\n")
+	if text == "" && result.StructuredContent != nil {
+		if data, err := json.Marshal(result.StructuredContent); err == nil {
+			text = string(data)
+		}
+	}
+	if runes := []rune(text); len(runes) > maxResultLength {
+		text = string(runes[:maxResultLength]) + "\n（長いため、ここで切り詰めました）"
+	}
+	return text
+}
+
+func resultParts(result *sdk.CallToolResult) []string {
 	var parts []string
 	for _, content := range result.Content {
 		switch c := content.(type) {
@@ -126,16 +147,7 @@ func resultText(result *sdk.CallToolResult) string {
 			}
 		}
 	}
-	text := strings.Join(parts, "\n")
-	if text == "" && result.StructuredContent != nil {
-		if data, err := json.Marshal(result.StructuredContent); err == nil {
-			text = string(data)
-		}
-	}
-	if runes := []rune(text); len(runes) > maxResultLength {
-		text = string(runes[:maxResultLength]) + "\n（長いため、ここで切り詰めました）"
-	}
-	return text
+	return parts
 }
 
 var _ tools.Handler = (*tool)(nil)

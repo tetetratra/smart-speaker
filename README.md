@@ -47,6 +47,7 @@ docker compose up --build
 - [セットアップとローカル起動](docs/setup.md)：設定、起動、テスト、外部サービス連携の設定
 - [本番環境へのデプロイ](docs/deploy.md)
 - [agent-bridge](services/agent-bridge/README.md)：Claude Code・Codex 連携のために Mac で常駐させるブリッジ
+- [ファイル処理用シェル](services/shell-runner/README.md)：大きなツール結果を隔離した環境で処理する場合の設定
 - [tts-voicevox](services/tts-voicevox/README.md)・[tts-elevenlabs](services/tts-elevenlabs/README.md)：音声合成のアダプタ
 
 設定の全項目と既定値は [config.sample.yaml](config.sample.yaml) にあります。
@@ -105,8 +106,10 @@ docker compose up --build
 │   │   ├── claudecode/            # Claude Code・Codexとの連携
 │   │   ├── mcp/                   # MCPサーバーとの連携
 │   │   ├── playbackvolume/        # 全端末共通の再生音量
+│   │   ├── shell/                 # ファイル処理の依頼と結果通知
 │   │   ├── switchbot/             # SwitchBot機器との連携
 │   │   └── userlocation/          # 利用者の居場所の管理
+│   ├── resultfile/                # 大きなツール結果のファイル参照
 │   ├── states/                    # 本体の状態ストア
 │   │   └── conversationhistory/   # 会話記録と添付画像の保存
 │   ├── tools/                     # ツールの共通基盤
@@ -118,6 +121,7 @@ docker compose up --build
 ├── services/                      # 本体と別に起動するサービス
 │   ├── agent-bridge/              # Claude Code・Codex連携のブリッジ
 │   ├── playwright-mcp/            # Chromeに接続するPlaywright MCP
+│   ├── shell-runner/              # 隔離したファイル処理環境
 │   ├── tts-elevenlabs/            # ElevenLabs用の音声合成アダプタ
 │   └── tts-voicevox/              # VOICEVOX用の音声合成アダプタ
 └── web/                           # ブラウザの画面

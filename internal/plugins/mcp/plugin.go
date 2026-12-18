@@ -170,6 +170,7 @@ func New(deps plugin.Deps) (*Plugin, error) {
 	oauth := newOAuthManager(redirectURL, &tokenStore{path: tokenPath}, &http.Client{Timeout: oauthHTTPTimeout})
 
 	p := &Plugin{appCtx: ctx, oauth: oauth, servers: map[string]*server{}, tools: map[string][]tools.Handler{}}
+	resultDir := strings.TrimSpace(os.Getenv("SPEAKER_SHELL_INPUT_DIR"))
 	servers := make([]*server, 0, len(names))
 	statusIndex := map[string]int{}
 	for _, serverName := range names {
@@ -186,6 +187,7 @@ func New(deps plugin.Deps) (*Plugin, error) {
 			oauth.add(serverName, sc.URL, *sc.OAuth)
 		}
 		s := newServer(ctx, serverName, sc, oauth)
+		s.resultDir = resultDir
 		p.servers[serverName] = s
 		servers = append(servers, s)
 	}

@@ -1,0 +1,64 @@
+services:
+  server:
+    environment:
+      SPEAKER_SHELL_SOCKET: /run/speaker-shell/run.sock
+      SPEAKER_SHELL_INPUT_DIR: /workspace/inputs
+    volumes:
+      - shell-socket:/run/speaker-shell:ro
+      - shell-inputs:/workspace/inputs
+    depends_on:
+      - shell-runner
+
+  shell-runner:
+    build:
+      context: .
+      dockerfile: services/shell-runner/Dockerfile
+    depends_on:
+      - shell-package-proxy
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      HTTPS_PROXY: http://shell-package-proxy:3128
+      https_proxy: http://shell-package-proxy:3128
+    dns: [127.0.0.1]
+    networks: [shell-private]
+    volumes:
+      - shell-socket:/run/speaker-shell
+      - shell-inputs:/workspace/inputs:ro
+      - shell-work:/workspace/work
+      - shell-home:/workspace/home
+      - shell-nix:/nix
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    pids_limit: 128
+    mem_limit: 2g
+    cpus: 2
+
+  shell-package-proxy:
+    build:
+      context: .
+      dockerfile: services/shell-runner/proxy.Dockerfile
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [shell-private, shell-egress]
+    pids_limit: 32
+    mem_limit: 128m
+
+networks:
+  shell-private:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  shell-egress:
+
+volumes:
+  shell-socket:
+  shell-inputs:
+  shell-work:
+  shell-home:
+  shell-nix:

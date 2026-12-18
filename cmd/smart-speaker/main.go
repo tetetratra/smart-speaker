@@ -41,6 +41,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/plugins/claudecode"
 	mcpplugin "github.com/tetetratra/smart-speaker/internal/plugins/mcp"
 	"github.com/tetetratra/smart-speaker/internal/plugins/playbackvolume"
+	"github.com/tetetratra/smart-speaker/internal/plugins/shell"
 	"github.com/tetetratra/smart-speaker/internal/plugins/switchbot"
 	"github.com/tetetratra/smart-speaker/internal/plugins/userlocation"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
@@ -382,6 +383,10 @@ func buildPlugins(deps plugin.Deps) ([]plugin.Plugin, error) {
 	if err != nil {
 		return nil, err
 	}
+	shellPlugin, err := shell.New(deps)
+	if err != nil {
+		return nil, err
+	}
 	userLocation, err := userlocation.New(deps)
 	if err != nil {
 		return nil, err
@@ -397,6 +402,7 @@ func buildPlugins(deps plugin.Deps) ([]plugin.Plugin, error) {
 		claudeCode,
 		claudeCode.Codex(),
 		mcp,
+		shellPlugin,
 	}, nil
 }
 
