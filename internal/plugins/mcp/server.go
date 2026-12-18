@@ -22,11 +22,12 @@ var callTimeout = 60 * time.Second
 // server は MCP サーバー1つへの接続。接続は最初に使うときに張り、失敗したら次の呼び出しで張り直す。
 type server struct {
 	// appCtx はアプリが動いている間だけ有効な context。stdio のプロセスと接続の寿命に使う。
-	appCtx context.Context
-	name   string
-	cfg    ServerConfig
-	oauth  *oauthManager
-	client *sdk.Client
+	appCtx    context.Context
+	name      string
+	cfg       ServerConfig
+	resultDir string
+	oauth     *oauthManager
+	client    *sdk.Client
 
 	mu      sync.Mutex
 	session *sdk.ClientSession
