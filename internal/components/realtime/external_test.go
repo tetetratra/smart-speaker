@@ -2,16 +2,17 @@ package realtime
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"github.com/tetetratra/smart-speaker/internal/types"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 func testInput(id, text string) types.ConversationInput {
-	return types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleSystem, Source: "schedule", Text: text, External: true}}
+	return types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleUserPost, Source: types.TextInputSource, Text: text}}
 }
 
 func TestContextAdditionDoesNotStartOrInterruptResponse(t *testing.T) {
@@ -73,7 +74,7 @@ func TestContextAdditionPrecedesOutOfTurnResponse(t *testing.T) {
 func TestDisconnectedAdditionIsRestoredAndRequestRunsWithoutPeer(t *testing.T) {
 	inbound := make(chan types.ConversationInput, 1)
 	r := createRig(t, "__offline__", inbound)
-	inbound <- types.ExternalInput(types.ConversationRecord{ID: "stored", Text: "外出した"}, json.RawMessage(`{"delivery":"history_only"}`))
+	inbound <- testInput("stored", "外出した")
 	select {
 	case <-r.connections:
 		t.Fatal("情報追加だけで接続しました")
@@ -96,17 +97,78 @@ func TestDisconnectedAdditionIsRestoredAndRequestRunsWithoutPeer(t *testing.T) {
 	}
 }
 
-func TestConnectedAdditionIsImmediateAndDoesNotRequestResponse(t *testing.T) {
-	inbound := make(chan types.ConversationInput, 1)
-	r := newRigWithInbound(t, inbound)
-	inbound <- types.ExternalInput(types.ConversationRecord{ID: "context", Text: "照明を消した"}, json.RawMessage(`{"delivery":"history_only"}`))
-	item := r.wait("conversation.item.create")["item"].(map[string]any)
-	if !strings.Contains(item["content"].([]any)[0].(map[string]any)["text"].(string), "照明を消した") {
-		t.Fatal(item)
+// 同じ合成音声を、センサー通知の有無だけを変えて流す。履歴保存と Realtime 宛ての通信を分けて確かめる。
+func TestSensorIsSavedWithoutChangingTranscriptionInput(t *testing.T) {
+	for _, withSensor := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sensor=%t", withSensor), func(t *testing.T) {
+			inbound := make(chan types.ConversationInput, 2)
+			r := newRigWithInbound(t, inbound)
+			if withSensor {
+				inbound <- types.ConversationInput{Record: types.ConversationRecord{ID: "sensor", Role: types.RoleSystem, Source: "sensor", Text: "室温が変化しました"}}
+			}
+			// 同じ経路の次の投稿を待てば、先の通知が Realtime に送られなかったことも順に確認できる。
+			inbound <- testInput("post", "テスト用のメモ")
+			item := r.wait("conversation.item.create")["item"].(map[string]any)
+			if !strings.Contains(item["content"].([]any)[0].(map[string]any)["text"].(string), "テスト用のメモ") {
+				t.Fatal(item)
+			}
+			if withSensor {
+				records := r.records()
+				if len(records) != 2 || records[0].ID != "sensor" || records[0].Role != types.RoleSystem {
+					t.Fatalf("通知を元の種別のまま保存していません: %v", records)
+				}
+			}
+			r.node.Upstream <- displayFrame("test", 1)
+			r.waitAppend(1)
+			for _, event := range []string{"speech_started", "speech_stopped", "committed"} {
+				r.send(map[string]any{"type": "input_audio_buffer." + event, "item_id": "voice"})
+			}
+			select {
+			case cmd := <-r.commands:
+				if !isTranscription(cmd) || !reflect.DeepEqual(cmd["response"].(map[string]any)["input"], []any{map[string]any{"type": "item_reference", "id": "voice"}}) {
+					t.Fatal(cmd)
+				}
+			case <-r.ctx.Done():
+				t.Fatal("音声の書き起こしが始まりません")
+			}
+		})
 	}
-	select {
-	case command := <-r.commands:
-		t.Fatal("情報追加が余分なAPI要求を発行しました", command)
-	case <-time.After(30 * time.Millisecond):
+}
+
+// 参考情報が届いても、応答用の会話へ送るのは本人のテキスト投稿だけ。未接続時の再送キューにも同じ条件を使う。
+func TestPassiveInputAllowlist(t *testing.T) {
+	for _, ready := range []bool{true, false} {
+		t.Run(fmt.Sprintf("ready=%t", ready), func(t *testing.T) {
+			s := newTestStage(t)
+			s.ready = ready
+			for i, record := range []types.ConversationRecord{
+				{Role: types.RoleSystem, Source: "sensor", Text: "室温の変化"},
+				{Role: types.RoleTool, Source: "set_whiteboard", Text: "ツール結果"},
+				{Role: types.RoleBackground, Source: "web_search", Text: "背景情報"},
+				{Role: types.RoleUserPost, Source: "http", Text: "エージェントからの投稿"},
+				{Role: types.RoleUserPost, Source: "unknown", Text: "新しい種別"},
+				{Role: types.RoleSystem, Source: types.TextInputSource, Text: "本人の投稿ではない"},
+				{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "  ", Images: []types.ConversationImage{{ID: "attached"}}},
+			} {
+				record.ID = fmt.Sprint(i)
+				s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record}})
+			}
+			if len(s.externalOrder) != 0 {
+				t.Fatalf("許可していない記録を保持: %v", s.externalOrder)
+			}
+			post := testInput("post", "確認済み")
+			post.Record.Metadata = map[string]any{"note": "非公開の付随情報"}
+			post.Record.Images = []types.ConversationImage{{ID: "image"}}
+			s.handle(context.Background(), types.EventConversationInput{ConversationInput: post})
+			s.ready = true
+			s.flushExternal()
+			item := popCommand(t, s, "conversation.item.create")["item"].(map[string]any)
+			content := item["content"].([]any)
+			text := content[0].(map[string]any)["text"].(string)
+			if item["role"] != "user" || len(content) != 1 || !strings.HasSuffix(text, "\n確認済み") || strings.Contains(text, "非公開の付随情報") {
+				t.Fatal(item)
+			}
+			noCommand(t, s)
+		})
 	}
 }

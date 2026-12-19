@@ -229,19 +229,25 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 const transcriptMetadataKey = "transcript_item"
 
 // transcribeInstructions は、書き起こしの応答への指示。
-const transcribeInstructions = "これは、日本語で話しかけられる家庭用の音声アシスタントとユーザーの会話です。会話の最後にあるユーザーの音声の発話を、聞こえたとおりに、言い換えずに書き起こしてください。返事はせず、書き起こした文だけを出力してください。人の声が聞き取れないときは何も出力しないでください。"
+const transcribeInstructions = "これは、日本語で話しかけられる家庭用の音声アシスタントとユーザーの会話です。直前のアシスタントの発話は聞き取りの参考にするだけで、書き起こしには含めないでください。ユーザーの音声の発話を、聞こえたとおりに、言い換えずに書き起こしてください。返事はせず、書き起こした文だけを出力してください。人の声が聞き取れないときは何も出力しないでください。"
 
 // transcribe は、確定したユーザーの音声を、会話の外の応答（conversation: none）で Realtime 自身に書き起こさせる。
 // 応答に使うのと同じモデルが聞いた内容を記録に残すため、別の文字起こしモデルは使わない。
-// 入力は応答と同じ今のセッションの会話にする。その音声だけを渡すと、文脈がないため雑音に弱く、
-// 実機で「Thanks for watching」のような決まり文句を返した（同じ音声への応答は正しく聞き取れていた）。
+// 音声だけでは雑音の中の短い返事を聞き取りにくい。直前に端末へ送り終えた一区切りだけを添え、
+// 通知や未読の文章を今回のユーザーの発話と取り違えないよう、入力を明示する。
 // 会話の外の応答は、生成中の応答があっても並行して作れる。
 func (s *stage) transcribe(itemID string) {
 	if _, ok := s.userGenerations[itemID]; !ok || itemID == "" {
 		return
 	}
+	var input []any
+	if s.lastSpoken.Text != "" && time.Since(s.lastSpoken.CreatedAt) < quietFor {
+		input = append(input, map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": s.lastSpoken.Text}}})
+	}
+	input = append(input, map[string]any{"type": "item_reference", "id": itemID})
 	s.transport.send(map[string]any{"type": "response.create", "response": map[string]any{
 		"conversation": "none", "output_modalities": []string{"text"}, "instructions": transcribeInstructions,
+		"input":    input,
 		"metadata": map[string]string{transcriptMetadataKey: itemID},
 	}})
 }
@@ -409,7 +415,8 @@ func (s *stage) sent(ctx context.Context, frame types.AudioFrame) {
 	}
 	if frame.Final {
 		item.sent += frame.Text
-		s.saveRecord(ctx, types.ConversationRecord{ID: fmt.Sprintf("%d/%s", s.epoch, frame.SegmentID), Role: types.RoleAgent, Text: frame.Text, GenerationID: item.generation, Source: types.RealtimeSource, CreatedAt: time.Now()}, true)
+		s.lastSpoken = types.ConversationRecord{ID: fmt.Sprintf("%d/%s", s.epoch, frame.SegmentID), Role: types.RoleAgent, Text: frame.Text, GenerationID: item.generation, Source: types.RealtimeSource, CreatedAt: time.Now()}
+		s.saveRecord(ctx, s.lastSpoken, true)
 	}
 }
 
