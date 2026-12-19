@@ -43,7 +43,7 @@ func (Tool) Run(ctx context.Context, args map[string]any) (map[string]any, error
 func (Tool) Definition() map[string]any {
 	return map[string]any{
 		"type": "function", "name": Name, "strict": true,
-		"description": "ユーザーから明示的に音読を頼まれ、通常の返答では音声を出せないときに、確認済みの本文を既存の音声合成へ渡します。本文が確認できない、アクセスできない、または読み上げられない理由が音声の出力手段以外にあるときは使わないでください。再生の完了は待ちません。音読する範囲の本文がそろった時点で、このツールだけを呼び出してください。",
+		"description": "ユーザーから音読を頼まれたら、確認した指定範囲の本文をそのままこのツールで送ってください。ユーザーへの伝え方はこのツールに任せてください。",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
