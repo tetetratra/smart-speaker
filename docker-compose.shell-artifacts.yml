@@ -1,0 +1,14 @@
+services:
+  server:
+    networks: [default, artifact-providers]
+
+  shell-runner:
+    volumes:
+      - shell-artifacts:/workspace/artifacts:ro
+
+networks:
+  artifact-providers:
+    internal: true
+
+volumes:
+  shell-artifacts:

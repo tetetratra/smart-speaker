@@ -227,3 +227,26 @@ func TestNativeMCPContentSpillsWireBase64(t *testing.T) {
 		t.Fatalf("resource link metadata was not preserved: %s", parts[3])
 	}
 }
+
+// 外部サービスが保存したファイルは結果データではなく参照として受け取る。
+// MCP クライアントはパスを読み直さず、作業用のコピーも作らない。
+func TestExternalArtifactReferenceIsPassedThrough(t *testing.T) {
+	dir := t.TempDir()
+	out, err := resultTextWithFiles(&sdk.CallToolResult{StructuredContent: map[string]any{
+		"file_path":  "/workspace/artifacts/reference.bin",
+		"size_bytes": float64(24 << 20),
+	}}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != `{"file_path":"/workspace/artifacts/reference.bin","size_bytes":25165824}` {
+		t.Fatalf("ファイルへの参照が変わりました: %s", out)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatal("参照済みのファイルを MCP クライアントが再保存しました")
+	}
+}
