@@ -8,13 +8,20 @@ docker compose -f docker-compose.yml -f docker-compose.shell.yml up -d --build
 
 フロントエンドの開発環境（ポート 5173）では、`-f docker-compose.override.yml` を `-f docker-compose.shell.yml` の前に指定します。通常のデプロイ手順は変更しません。
 
-本体からコマンドを受けるのは既存のツール経由で、実行結果は後から届きます。10,000 バイトを超える文字列やシェル出力はファイルへの参照になります。MCP の入力は `/workspace/inputs`（読み取り専用）、加工用データは `/workspace/work` にあります。
+`run_shell` の実行結果は既定では後から届きます。短い処理で同じ依頼内に結果が必要なら、`wait: true` で最大30秒待てます。10,000 バイトを超える文字列やシェル出力はファイルへの参照になります。MCP の入力は `/workspace/inputs`（読み取り専用）、加工用データは `/workspace/work` にあります。
 
 取得元の MCP サーバーが大きなファイルを自分で保存できる場合は、さらに `-f docker-compose.shell-artifacts.yml` を指定します。別に起動する取得用サービスは `<プロジェクト名>_artifact-providers` ネットワークに接続し、`<プロジェクト名>_shell-artifacts` ボリュームを `/workspace/artifacts` に書き込み可能でマウントします。MCP の結果にはファイル本体ではなく、このディレクトリ内のファイルへのパスを返します。ランナーは同じパスを読み取り専用で参照します。
 
 内部ネットワークに参加するサービスは本体 API にも接続できるため、信頼する取得用サービスだけを接続し、外部への通信には別のネットワークを使ってください。取得元への認証情報は取得用サービスだけに渡してください。ファイルはランナーから読める権限で保存し、保存期限や容量の上限は取得用サービスで管理してください。もとの MCP サーバーがファイルの取得自体を拒否する場合、この設定だけでは取得できません。
 
 Nix の環境定義とロックファイルは `/workspace/work` に置き、必要に応じて通常のシェルで `nix develop ... -c ...` などを実行します。作業ファイル・ホーム・`/nix` はボリュームに残るため、通常の再起動では消えません。`docker compose down -v` は保存データも削除します。
+
+新しいランナーに ZIP や XML の処理で使う `python3` がなければ、ランナーの Nix プロファイルへ追加します。通常の再起動や再作成ではこのプロファイルが残ります。
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.shell.yml exec shell-runner \
+  nix profile add 'tarball+https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.xz#python3'
+```
 
 実行コンテナは非 root で、ホストのファイルや Docker ソケット、本体の環境変数は渡しません。外部サイトへの HTTP / HTTPS はプロキシ経由で利用できます（80 / 443 番ポート）。ランナーに直接の外向き経路はなく、プロキシはプライベートアドレスやループバックなどへの接続を拒否します。プロキシに対応しないソフトや、HTTP / HTTPS 以外の通信は対象外です。 ダウンロード専用ではないため、ランナーから読めるデータは公開サイトに送信することもできます。
 
