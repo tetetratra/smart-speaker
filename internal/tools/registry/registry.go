@@ -14,6 +14,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/navigation"
 	"github.com/tetetratra/smart-speaker/internal/features/reminders"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
+	"github.com/tetetratra/smart-speaker/internal/features/sendtext"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/ttsselection"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
@@ -57,9 +58,11 @@ func New(cfg Config) *Registry {
 
 	whiteboardTool := whiteboard.New()
 	navigationTool := &navigation.Tool{}
+	sendText := sendtext.Tool{}
 	toolEntries := []entry{
 		{def: whiteboardTool.Definition(), handler: whiteboardTool},
 		{def: navigationTool.Definition(), handler: navigationTool},
+		{def: sendText.Definition(), handler: sendText},
 	}
 	if cfg.TTS != nil {
 		for _, readOnly := range []bool{true, false} {
