@@ -376,3 +376,24 @@ func TestThinkExplicitNoReply(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSendTextRequiresDirectUserInput(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input *types.ConversationRecord
+		want  bool
+	}{
+		{"音声", &types.ConversationRecord{Role: types.RoleUser, Source: types.RealtimeSource}, true},
+		{"文字", &types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource}, true},
+		{"名前付きの相手", &types.ConversationRecord{Role: types.RoleUserPost, Source: "http", Sender: "別のAI", External: true}, false},
+		{"非同期の結果", &types.ConversationRecord{Role: types.RoleBackground, Source: "shell", External: true}, false},
+		{"予定通知", &types.ConversationRecord{Role: types.RoleSystem, Source: "schedule"}, false},
+		{"入力なし", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := directUserInput(types.BrainRequest{Input: tc.input}); got != tc.want {
+				t.Fatalf("directUserInput = %t; want %t", got, tc.want)
+			}
+		})
+	}
+}

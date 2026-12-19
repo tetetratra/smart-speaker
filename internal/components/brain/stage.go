@@ -21,6 +21,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
+	"github.com/tetetratra/smart-speaker/internal/features/sendtext"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/openaiapi"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
@@ -218,17 +219,32 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				text = nothingToSayText
 				recipient = inputSender(req)
 			}
-			s.reply(ctx, req, text, strings.TrimSpace(reply.Reference), recipient, "")
+			s.reply(ctx, req, speakable(text), strings.TrimSpace(reply.Reference), recipient, "")
 			return
 		}
 		for _, c := range out.calls {
-			result := s.cfg.Executor.Execute(ctx, types.ToolRequest{ToolCallID: c.CallID, Name: c.Name, Arguments: json.RawMessage(c.Arguments), GenerationID: req.GenerationID})
+			toolCtx := ctx
+			var readAloud string
+			if c.Name == sendtext.Name && directUserInput(req) {
+				toolCtx = sendtext.WithDelivery(ctx, func(text string) { readAloud = text })
+			}
+			result := s.cfg.Executor.Execute(toolCtx, types.ToolRequest{ToolCallID: c.CallID, Name: c.Name, Arguments: json.RawMessage(c.Arguments), GenerationID: req.GenerationID})
 			output := string(result.Output)
-			log.Printf("brain: 依頼 %s ツール %s 引数=%s 結果=%s", req.RequestID, c.Name, c.Arguments, head(output))
+			arguments := c.Arguments
+			if c.Name == sendtext.Name {
+				// 音読本文は応答の記録に残る。ツール記録にも重複して保存しない。
+				arguments = ""
+			}
+			log.Printf("brain: 依頼 %s ツール %s 引数=%s 結果=%s", req.RequestID, c.Name, arguments, head(output))
 			// ツールの実行はユーザーがまだ知らないので、画面に出す。
-			s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool, Text: c.Name + ": " + c.Arguments + " → " + output,
+			s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool, Text: c.Name + ": " + arguments + " → " + output,
 				GenerationID: req.GenerationID, Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)),
-				CallID: c.CallID, StartedAt: result.StartedAt, Arguments: c.Arguments, Output: output, Error: types.OutputError(output)}, false)
+				CallID: c.CallID, StartedAt: result.StartedAt, Arguments: arguments, Output: output, Error: types.OutputError(output)}, false)
+			if readAloud != "" && types.OutputError(output) == "" {
+				// すでに音読する本文があるので、モデルに答えを作らせ直さない。
+				s.reply(ctx, req, readAloud, "", "", "")
+				return
+			}
 			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": output})
 			input = append(input, item)
 		}
@@ -259,7 +275,6 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 	if req.Wake {
 		metadata[types.WakeMetadataKey] = true
 	}
-	text = speakable(text)
 	if recipient != "" && reference != "" {
 		// 外部AIの返答取得は既存の text を読むため、補足を失わないようそこにまとめる。
 		text += "\n## 参考\n" + reference
@@ -518,6 +533,16 @@ func replyFormat(recipients []string) map[string]any {
 			"reference": map[string]any{"type": "string", "description": "読み上げずに会話AIへ渡す補足。補足が不要な場合や no_reply が true なら空文字。"},
 			"no_reply":  map[string]any{"type": "boolean", "description": "今回の入力に返答しないと明示的に判断した場合だけ true。単に情報が足りない場合は false。"},
 		}, "required": []string{"recipient", "text", "reference", "no_reply"}, "additionalProperties": false}}
+}
+
+// directUserInput は名前付きの相手や、通知・スケジュールではなく、本人の入力に対する依頼かを返す。
+func directUserInput(req types.BrainRequest) bool {
+	in := req.Input
+	if in == nil || in.External || inputSender(req) != "" {
+		return false
+	}
+	return in.Role == types.RoleUser && in.Source == types.RealtimeSource ||
+		in.Role == types.RoleUserPost && in.Source == types.TextInputSource
 }
 
 // inputSenderは直接の送信者か、後から届く通知に引き継がれた依頼元を返す。

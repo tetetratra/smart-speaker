@@ -4,18 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/google/uuid"
 	"github.com/pion/webrtc/v4"
 	"github.com/tetetratra/smart-speaker/internal/app"
 	"github.com/tetetratra/smart-speaker/internal/components/gateway"
 	"github.com/tetetratra/smart-speaker/internal/components/schedule"
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
 	"github.com/tetetratra/smart-speaker/internal/components/wschat"
+	"github.com/tetetratra/smart-speaker/internal/features/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/localverify"
+	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 	opus "gopkg.in/hraban/opus.v2"
 	"io"
@@ -25,6 +28,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -44,7 +48,32 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	backend, handler := localverify.New(ctx)
 	var ttsMu sync.Mutex
 	var ttsTexts []string
+	audioText := uuid.NewString() + " **原文** https://example.invalid/"
+	var sendText atomic.Bool
+	var audioCalls atomic.Int32
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/responses" && sendText.Load() {
+			var payload struct{ Tools []struct{ Name string } }
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Error(err)
+				return
+			}
+			found := false
+			for _, tool := range payload.Tools {
+				found = found || tool.Name == "send_text"
+			}
+			if !found || audioCalls.Add(1) != 1 {
+				t.Error("send_textが使えないか、音読する本文を渡した後に頭脳AIを再呼び出しました")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			args, _ := json.Marshal(map[string]string{"text": audioText})
+			writeJSON(w, http.StatusOK, map[string]any{"id": "read-aloud", "output": []map[string]any{
+				{"type": "function_call", "call_id": "read-aloud-once", "name": "send_text", "arguments": string(args)},
+				{"type": "function_call", "call_id": "unexpected-repeat", "name": "send_text", "arguments": string(args)},
+			}})
+			return
+		}
 		if r.URL.Path == "/tts" {
 			raw, err := io.ReadAll(r.Body)
 			if err != nil {
@@ -85,13 +114,17 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	services := runtimeServices{TTS: ttsSelector}
+	history, err := conversationhistory.NewStore(cfg.ConversationHistoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	services := runtimeServices{TTS: ttsSelector, Gateway: gateway.New(), History: history}
+	conversation.RegisterHTTP(mux, &conversation.Service{History: history, Deliver: services.Gateway.Deliver})
 	if reminder {
 		services.WakeMode, err = wakemode.NewStore(filepath.Join(t.TempDir(), "wake.json"), wakemode.Settings{ConversationTimeout: 3 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}
-		services.Gateway = gateway.New()
 		services.Deliver = services.Gateway.Deliver
 		services.Schedules, err = schedules.New(filepath.Join(t.TempDir(), "schedules.json"), func(ctx context.Context, delivery schedules.Delivery) error {
 			return services.Runner.TestWithEvent(ctx, delivery.ID, delivery.Name, delivery.Script, delivery.Event)
@@ -420,5 +453,45 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	if reminder {
 		readWake(false)
 		t.Log("リマインダーの後の発話を受け付け、会話が途切れるとまどろみに戻る通知を確認")
+		return
 	}
+
+	sendText.Store(true)
+	postJSON(http.MethodPost, "/api/conversation/user", `{"text":"音読してください"}`, http.StatusAccepted)
+	var audioSegment string
+	var audioGeneration any
+	for {
+		m := read()
+		if m["type"] != "playback_progress" {
+			continue
+		}
+		if m["text"] == audioText {
+			if audioSegment != "" && m["segment_id"] != audioSegment {
+				t.Fatal("同じ本文を別の区切りとして再送しました")
+			}
+			audioSegment, audioGeneration = m["segment_id"].(string), m["generation_id"]
+		}
+		if audioSegment != "" && m["generation_id"] == audioGeneration && m["end"] == true {
+			break
+		}
+	}
+	ttsMu.Lock()
+	synthesized = strings.Join(ttsTexts, "")
+	ttsMu.Unlock()
+	if strings.Count(synthesized, audioText) != 1 || audioCalls.Load() != 1 {
+		t.Fatal("本文を変えず、頭脳AIの再呼び出しなしで1回だけ再生する必要があります")
+	}
+	var toolRecords int
+	for _, record := range history.Snapshot() {
+		if record.Role == "tool" && record.Source == "send_text" {
+			toolRecords++
+			if record.Arguments != "" || strings.Contains(record.Text, audioText) || record.CallID != "read-aloud-once" || record.Output != `{"accepted":true}` {
+				t.Fatalf("音読の記録に本文または2回目の実行が含まれています: %+v", record)
+			}
+		}
+	}
+	if toolRecords != 1 {
+		t.Fatalf("send_textの実行記録 = %d 件", toolRecords)
+	}
+	t.Log("画面と同じ文字入力から、音読本文を変更せず1回だけTTSに渡し、WebRTCでの音声送出を確認")
 }
