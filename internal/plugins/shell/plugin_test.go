@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -154,5 +155,69 @@ func TestDisabledPluginExposesNoTool(t *testing.T) {
 	p, err := New(plugin.Deps{})
 	if err != nil || len(p.Tools()) != 0 {
 		t.Fatalf("disabled plugin = %#v, %v", p, err)
+	}
+}
+
+func TestWaitReturnsResultWithoutCompletionNotification(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		body   string
+		stdout string
+		stderr string
+		exit   int
+	}{
+		{"本文", `{"stdout":"検証用の本文です。\n","stderr":"","exit_code":0}`, "検証用の本文です。\n", "", 0},
+		{"本文なし", `{"stdout":"","stderr":"指定範囲は空です","exit_code":0}`, "", "指定範囲は空です", 0},
+		{"実行失敗", `{"stdout":"","stderr":"python3: not found","exit_code":127}`, "", "python3: not found", 127},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			commands := make(chan string, 2)
+			p, delivered := testPlugin(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]string
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				commands <- body["command"]
+				_, _ = fmt.Fprint(w, tc.body)
+			}))
+			out, err := p.Tools()[0].Run(t.Context(), map[string]any{"command": "extract synthetic fixture", "wait": true})
+			if err != nil || len(out) != 3 || out["stdout"] != tc.stdout || out["stderr"] != tc.stderr || out["exit_code"] != tc.exit {
+				t.Fatalf("実行結果 = %#v, %v", out, err)
+			}
+			if len(commands) != 1 || <-commands != "extract synthetic fixture" {
+				t.Fatal("ランナーは正しいコマンドを1回だけ実行する必要があります")
+			}
+			select {
+			case <-delivered:
+				t.Fatal("待って受け取った結果を再度通知しました")
+			default:
+			}
+		})
+	}
+}
+
+func TestWaitStopsAtTurnDeadlineWithoutLaterNotification(t *testing.T) {
+	closed := make(chan struct{})
+	p, delivered := testPlugin(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// ランナーと同じく本文を読み切ってから切断を待つ。
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+		close(closed)
+	}))
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	out, err := p.Tools()[0].Run(ctx, map[string]any{"command": "wait for fixture", "wait": true})
+	if out != nil || err == nil || !strings.Contains(err.Error(), "待つ時間を超えました") {
+		t.Fatalf("期限後に実行結果が返りました: %#v, %v", out, err)
+	}
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("呼び出し期限後も接続が閉じられていません")
+	}
+	select {
+	case <-delivered:
+		t.Fatal("実行打ち切り後に通知しました")
+	default:
 	}
 }
