@@ -34,12 +34,9 @@ type tool struct {
 }
 
 func newTool(s *server, t *sdk.Tool) (*tool, error) {
-	toolName := invalidToolNameChars.ReplaceAllString(s.name, "_") + "__" + invalidToolNameChars.ReplaceAllString(t.Name, "_")
-	if toolName[0] >= '0' && toolName[0] <= '9' {
-		toolName = "_" + toolName
-	}
-	if len(toolName) > maxToolNameLength {
-		return nil, fmt.Errorf("ツール名 %s が %d 文字を超えます", toolName, maxToolNameLength)
+	toolName, err := prefixedToolName(s.name, t.Name)
+	if err != nil {
+		return nil, err
 	}
 	parameters, err := toolParameters(t.InputSchema)
 	if err != nil {
@@ -50,6 +47,17 @@ func newTool(s *server, t *sdk.Tool) (*tool, error) {
 		description = strings.TrimSpace(t.Title + "\n" + description)
 	}
 	return &tool{server: s, name: toolName, remoteName: t.Name, description: description, parameters: parameters}, nil
+}
+
+func prefixedToolName(serverName, remoteName string) (string, error) {
+	name := invalidToolNameChars.ReplaceAllString(serverName, "_") + "__" + invalidToolNameChars.ReplaceAllString(remoteName, "_")
+	if name[0] >= '0' && name[0] <= '9' {
+		name = "_" + name
+	}
+	if len(name) > maxToolNameLength {
+		return "", fmt.Errorf("ツール名 %s が %d 文字を超えます", name, maxToolNameLength)
+	}
+	return name, nil
 }
 
 // toolParameters は MCP の inputSchema を function ツールの parameters にする。

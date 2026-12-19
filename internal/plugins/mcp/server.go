@@ -22,12 +22,13 @@ var callTimeout = 60 * time.Second
 // server は MCP サーバー1つへの接続。接続は最初に使うときに張り、失敗したら次の呼び出しで張り直す。
 type server struct {
 	// appCtx はアプリが動いている間だけ有効な context。stdio のプロセスと接続の寿命に使う。
-	appCtx    context.Context
-	name      string
-	cfg       ServerConfig
-	resultDir string
-	oauth     *oauthManager
-	client    *sdk.Client
+	appCtx       context.Context
+	name         string
+	cfg          ServerConfig
+	resultDir    string
+	fileDownload *fileDownloadTool
+	oauth        *oauthManager
+	client       *sdk.Client
 
 	mu      sync.Mutex
 	session *sdk.ClientSession
@@ -71,6 +72,9 @@ func (s *server) listTools(ctx context.Context) ([]tools.Handler, error) {
 			log.Printf("mcp: %s のツール %q を飛ばします: %v", s.name, t.Name, err)
 			continue
 		}
+		if s.fileDownload != nil && h.Name() == s.fileDownload.Name() {
+			return nil, fmt.Errorf("サーバー上のツール %q が file_download のツール名と重複しています", t.Name)
+		}
 		// 変換後に同名になるツールも登録へ渡し、共通実行器で両方の実行を拒否する。
 		handlers = append(handlers, h)
 	}
@@ -78,6 +82,9 @@ func (s *server) listTools(ctx context.Context) ([]tools.Handler, error) {
 		if !seen[toolName] {
 			log.Printf("mcp: %s の allowed_tools にある %q はサーバーにありません", s.name, toolName)
 		}
+	}
+	if s.fileDownload != nil {
+		handlers = append(handlers, s.fileDownload)
 	}
 	return handlers, nil
 }

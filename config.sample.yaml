@@ -160,6 +160,20 @@ plugins:
     #       # 要求するスコープ。書かなければサーバーが示すスコープを全部要求します。
     #       scopes: ["https://www.googleapis.com/auth/calendar.events"]
     #
+    #   # OAuth 付きのリモート MCP に file_download を設定すると <サーバー名>__fetch_file が使えます。
+    #   # 取得コマンドは同じ接続先の公式・信頼できるものを、本体コンテナに読み取り専用で配置します。
+    #   # 同じ OAuth のアクセス・トークンを指定した環境変数にだけ渡します。
+    #   # 隔離シェルと本体の /usr/bin/prlimit が必要です。取得した原本は1時間で削除します。
+    #   files:
+    #     url: "https://files.example.com/mcp"
+    #     oauth:
+    #       scopes: ["files.readonly"]
+    #     file_download:
+    #       command: "/opt/speaker-tools/files-cli"
+    #       args: ["download", "--id={file_id}", "--output={destination}"]
+    #       access_token_env: "FILES_TOKEN"
+    #       max_bytes: 67108864
+    #
     #   # 固定のトークンをヘッダーで渡すリモートの MCP サーバー。
     #   example:
     #     url: "https://mcp.example.com/mcp"

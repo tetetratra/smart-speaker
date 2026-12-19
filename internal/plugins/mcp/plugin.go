@@ -66,6 +66,8 @@ type ServerConfig struct {
 	AllowedTools []string `yaml:"allowed_tools"`
 	// OAuth を書くと、リモートの MCP サーバーへ OAuth で認可したトークンを付けて接続する。
 	OAuth *OAuthConfig `yaml:"oauth"`
+	// FileDownload は同じ OAuth 認可で原本を取得する fetch_file ツールを追加する。
+	FileDownload *FileDownloadConfig `yaml:"file_download"`
 }
 
 // OAuthConfig は OAuth の設定。動的クライアント登録に対応したサーバーなら、何も書かなくてよい。
@@ -122,6 +124,17 @@ func (c ServerConfig) validate(serverName string) error {
 	if c.URL != "" && (len(c.Args) > 0 || len(c.Env) > 0) {
 		return fmt.Errorf("config: plugins.mcp.servers.%s: args と env は command のサーバーにだけ書けます", serverName)
 	}
+	if c.FileDownload != nil {
+		if c.OAuth == nil {
+			return fmt.Errorf("config: plugins.mcp.servers.%s.file_download: oauth が必要です", serverName)
+		}
+		if err := c.FileDownload.validate(); err != nil {
+			return fmt.Errorf("config: plugins.mcp.servers.%s.file_download: %w", serverName, err)
+		}
+		if _, err := prefixedToolName(serverName, fileDownloadName); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -171,6 +184,8 @@ func New(deps plugin.Deps) (*Plugin, error) {
 
 	p := &Plugin{appCtx: ctx, oauth: oauth, servers: map[string]*server{}, tools: map[string][]tools.Handler{}}
 	resultDir := strings.TrimSpace(os.Getenv("SPEAKER_SHELL_INPUT_DIR"))
+	downloading := make(chan struct{}, 1)
+	downloadDir := ""
 	servers := make([]*server, 0, len(names))
 	statusIndex := map[string]int{}
 	for _, serverName := range names {
@@ -188,6 +203,23 @@ func New(deps plugin.Deps) (*Plugin, error) {
 		}
 		s := newServer(ctx, serverName, sc, oauth)
 		s.resultDir = resultDir
+		if sc.FileDownload != nil {
+			if downloadDir == "" {
+				if !filepath.IsAbs(resultDir) {
+					return nil, fmt.Errorf("mcp: file_download には隔離シェルの入力ディレクトリが必要です")
+				}
+				if info, err := os.Stat(fileSizeLimiter); err != nil || info.Mode()&0o111 == 0 {
+					return nil, fmt.Errorf("mcp: file_download には %s が必要です", fileSizeLimiter)
+				}
+				downloadDir = filepath.Join(resultDir, "mcp-downloads")
+				if err := os.MkdirAll(downloadDir, 0o755); err != nil {
+					return nil, fmt.Errorf("mcp: file_download の一時ファイル用のディレクトリを作れません: %w", err)
+				}
+				resumeFileDownloadCleanup(downloadDir, time.Now())
+			}
+			toolName, _ := prefixedToolName(serverName, fileDownloadName)
+			s.fileDownload = &fileDownloadTool{name: toolName, server: s, dir: downloadDir, active: downloading, execute: runFileDownload}
+		}
 		p.servers[serverName] = s
 		servers = append(servers, s)
 	}
