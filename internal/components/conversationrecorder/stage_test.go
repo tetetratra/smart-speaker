@@ -3,6 +3,7 @@ package conversationrecorder
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -95,7 +96,7 @@ func TestAllRecordsAndVisibilityAreSentToScreen(t *testing.T) {
 	for len(s.node.Downstream) > 0 {
 		if e, ok := (<-s.node.Downstream).(types.EventConversationRecordAdded); ok {
 			sent = append(sent, e.ConversationRecord.ID)
-			if e.UserAlreadyKnows != (e.ID != "tool") {
+			if e.UserAlreadyKnows == nil || *e.UserAlreadyKnows != (e.ID != "tool") {
 				t.Fatal("表示判定が失われました", e)
 			}
 		}
@@ -117,5 +118,69 @@ func TestRecordSummaryTruncatesLongText(t *testing.T) {
 	long := recordSummary(types.ConversationRecord{Role: types.RoleTool, Source: "web_search", Text: strings.Repeat("あ", 100)})
 	if long != `role=tool source=web_search generation=0 text="`+strings.Repeat("あ", summaryChars)+`…" chars=100` {
 		t.Fatal(long)
+	}
+}
+
+func TestAllInputFlagsAreCopiedToFlatHistoryAndScreen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	if err := os.WriteFile(path, []byte(`{"version":1,"records":[{"ID":"old"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	history, err := conversationhistory.NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := testStage(t)
+	s.history = history
+	for _, input := range []types.ConversationInput{
+		{Record: types.ConversationRecord{ID: "zero"}},
+		{Record: types.ConversationRecord{ID: "known"}, ModelAlreadyKnows: true, UserAlreadyKnows: true},
+		{Record: types.ConversationRecord{ID: "event"}, ModelShouldRespond: true, Subscribable: true},
+		{Record: types.ConversationRecord{ID: "memo"}, RealtimeContext: true},
+	} {
+		s.handle(t.Context(), types.EventConversationInput{ConversationInput: input})
+		screen := (<-s.node.Downstream).(types.EventConversationRecordAdded)
+		forwarded := (<-s.node.Downstream).(types.EventConversationInput)
+		if screen.ID != input.Record.ID || *screen.ModelAlreadyKnows != input.ModelAlreadyKnows ||
+			*screen.ModelShouldRespond != input.ModelShouldRespond || *screen.UserAlreadyKnows != input.UserAlreadyKnows ||
+			*screen.Subscribable != input.Subscribable || *screen.RealtimeContext != input.RealtimeContext {
+			t.Fatal("入力の値をそのまま配信していません", screen)
+		}
+		if forwarded.ModelAlreadyKnows != input.ModelAlreadyKnows || forwarded.ModelShouldRespond != input.ModelShouldRespond ||
+			forwarded.UserAlreadyKnows != input.UserAlreadyKnows || forwarded.Subscribable != input.Subscribable || forwarded.RealtimeContext != input.RealtimeContext {
+			t.Fatal("配送に使うフラグが変わりました", forwarded)
+		}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disk struct {
+		Records []map[string]any `json:"records"`
+	}
+	if err := json.Unmarshal(raw, &disk); err != nil || len(disk.Records) != 5 {
+		t.Fatalf("保存されたJSONが不正です: %s (%v)", raw, err)
+	}
+	keys := []string{"model_already_knows", "model_should_respond", "user_already_knows", "subscribable", "realtime_context"}
+	values := [][]bool{{false, false, false, false, false}, {true, false, true, false, false}, {false, true, false, true, false}, {false, false, false, false, true}}
+	for j, key := range keys {
+		if _, exists := disk.Records[0][key]; exists {
+			t.Fatal("旧記録に値を補っています", key)
+		}
+		for i, want := range values {
+			if got := disk.Records[i+1][key]; got != want[j] {
+				t.Fatalf("履歴の %s = %v, want %t", key, got, want[j])
+			}
+		}
+	}
+	reopened, err := conversationhistory.NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := reopened.Snapshot()
+	*records[1].RealtimeContext = true
+	if records[0].RealtimeContext != nil || *reopened.Snapshot()[1].RealtimeContext ||
+		!*records[2].UserAlreadyKnows || !*records[3].Subscribable || !*records[4].RealtimeContext {
+		t.Fatal("未記録と false の区別、または保存し直した値が壊れています", records)
 	}
 }

@@ -3,6 +3,7 @@ import type { PlaybackSpeech } from '../conversation/sessionReducer'
 import { createWhiteboardAutoScroll, whiteboardScrollSpeed, WHITEBOARD_FIXED_SPEED, type SpeechTiming, type WhiteboardAutoScroll } from './autoScroll'
 import { conversationEvents, entryTone, whiteboardEvents, type HistoryEntry } from './history'
 import { apiURL } from '../../shared/backend'
+import { RoutingMarks } from './RoutingMarks'
 import './Whiteboard.css'
 export type { HistoryEntry } from './history'
 
@@ -89,6 +90,7 @@ export function Whiteboard({ tools, speech, history = false }: { tools: HistoryE
               if (event.currentTarget.open) follow.current = false
             }}>
               <summary className={`live-tool-toast ${tone}`}>
+                {history && <RoutingMarks entry={entry} />}
                 <span className="live-tool-toast-tool">
                   <span className="live-tool-entry-name">{name}{title && ': '}</span>
                   {title && <span className="live-tool-entry-title" title={title}>{title}</span>}

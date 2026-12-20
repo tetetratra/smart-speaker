@@ -54,13 +54,19 @@ func TestMessageForRecordIncludesGeneration(t *testing.T) {
 	}
 }
 
-func TestKnownRecordStillReachesScreenWithVisibilityFlag(t *testing.T) {
-	msg, _, ok := messageForEvent(types.EventConversationRecordAdded{ConversationRecord: types.ConversationRecord{ID: "known", Role: types.RoleAgent, Text: "返答"}, UserAlreadyKnows: true})
+func TestRecordedFlagsAreSentInWebSocketMessage(t *testing.T) {
+	yes, no := true, false
+	msg, _, ok := messageForEvent(types.EventConversationRecordAdded{ConversationRecord: types.ConversationRecord{
+		ID: "known", Role: types.RoleAgent, Text: "返答", ModelAlreadyKnows: &yes, ModelShouldRespond: &no,
+		UserAlreadyKnows: &yes, Subscribable: &no, RealtimeContext: &no,
+	}})
 	if !ok {
 		t.Fatal("既知の記録を送っていません")
 	}
 	record := msg["records"].([]map[string]any)[0]
-	if record["user_already_knows"] != true || record["text"] != "返答" {
+	if record["model_already_knows"] != true || record["model_should_respond"] != false ||
+		record["user_already_knows"] != true || record["subscribable"] != false ||
+		record["realtime_context"] != false || record["text"] != "返答" {
 		t.Fatal(record)
 	}
 }

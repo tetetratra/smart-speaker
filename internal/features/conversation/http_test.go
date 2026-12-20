@@ -45,7 +45,7 @@ func TestHTTPUserInputRequestsSpokenReplyWithoutRegisteringParticipant(t *testin
 		if input.Record.ID == "" || input.Record.Role != types.RoleUserPost || input.Record.Source != types.TextInputSource ||
 			input.Record.Sender != "" || input.Record.Recipient != "" || input.Record.External ||
 			input.Record.Text != "明日の予定を\n教えて" || !input.Record.CreatedAt.Equal(receipt.AcceptedAt) ||
-			!input.ModelShouldRespond || input.ModelAlreadyKnows {
+			!input.ModelShouldRespond || input.ModelAlreadyKnows || input.RealtimeContext {
 			t.Fatal(input)
 		}
 	}
@@ -125,9 +125,10 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Now()
+	yes, no := true, false
 	for _, record := range []types.ConversationRecord{
 		{ID: "user", Role: types.RoleUser, Text: "買い物メモを書いて", CreatedAt: at},
-		{ID: "agent", Role: types.RoleAgent, Text: "書いたよ", CreatedAt: at},
+		{ID: "agent", Role: types.RoleAgent, Text: "書いたよ", CreatedAt: at, ModelAlreadyKnows: &yes, ModelShouldRespond: &no, UserAlreadyKnows: &yes, Subscribable: &no, RealtimeContext: &no},
 		{ID: "tool", Role: types.RoleTool, Source: "set_whiteboard", Title: "買い物", CallID: "c1", StartedAt: at, CreatedAt: at, Arguments: `{"content":"牛乳"}`, Output: `{"content":"牛乳"}`},
 	} {
 		if err := history.Append(record); err != nil {
@@ -144,8 +145,41 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Records) != 3 {
 		t.Fatal(w.Code, w.Body.String())
 	}
+	flags := map[string]bool{"model_already_knows": true, "model_should_respond": false, "user_already_knows": true, "subscribable": false, "realtime_context": false}
+	for key, want := range flags {
+		if _, exists := response.Records[0][key]; exists || response.Records[1][key] != want {
+			t.Fatalf("GETで %s の未記録と値を区別できません: %s", key, w.Body.String())
+		}
+	}
 	tool := response.Records[2]
 	if tool["call_id"] != "c1" || tool["title"] != "買い物" || tool["arguments"] != `{"content":"牛乳"}` || tool["output"] != `{"content":"牛乳"}` || tool["started_at"] == nil {
 		t.Fatal(tool)
+	}
+}
+
+func TestHTTPUserInputKeepsPassiveTextAndImageOnlyDistinct(t *testing.T) {
+	history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inputs []types.ConversationInput
+	mux := http.NewServeMux()
+	RegisterHTTP(mux, &Service{History: history, Deliver: func(_ context.Context, input types.ConversationInput) error {
+		inputs = append(inputs, input)
+		return nil
+	}})
+	for _, body := range []string{
+		`{"text":"参考メモ","model_should_respond":false}`,
+		`{"images":["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC"],"model_should_respond":false}`,
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/conversation/user", strings.NewReader(body)))
+		if w.Code != http.StatusAccepted {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	if len(inputs) != 2 || !inputs[0].RealtimeContext || inputs[0].ModelShouldRespond ||
+		inputs[1].RealtimeContext || inputs[1].ModelShouldRespond || len(inputs[1].Record.Images) != 1 {
+		t.Fatal(inputs)
 	}
 }

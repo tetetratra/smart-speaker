@@ -82,14 +82,21 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 // 保存に失敗しても会話は続けられるので、記録はメモリ上に残してログだけ出す。
 // 全記録を画面へ送り、ホワイトボードへの表示は UserAlreadyKnows を使って画面側で決める。
 func (s *stage) save(ctx context.Context, input types.ConversationInput) {
-	log.Printf("会話の記録: %s", recordSummary(input.Record))
-	if err := s.history.Append(input.Record); err != nil {
+	record := input.Record
+	record.ModelAlreadyKnows = &input.ModelAlreadyKnows
+	record.ModelShouldRespond = &input.ModelShouldRespond
+	record.UserAlreadyKnows = &input.UserAlreadyKnows
+	record.Subscribable = &input.Subscribable
+	record.RealtimeContext = &input.RealtimeContext
+
+	log.Printf("会話の記録: %s", recordSummary(record))
+	if err := s.history.Append(record); err != nil {
 		log.Printf("会話の記録: 会話履歴の保存: %v", err)
 	}
-	if input.Record.Source == types.TextInputSource && input.Record.Role == types.RoleUserPost && !input.Record.External {
-		s.cfg.Usage.Input(input.Record.ID, strings.TrimSpace(input.Record.Text) != "", len(input.Record.Images), input.Record.CreatedAt)
+	if record.Source == types.TextInputSource && record.Role == types.RoleUserPost && !record.External {
+		s.cfg.Usage.Input(record.ID, strings.TrimSpace(record.Text) != "", len(record.Images), record.CreatedAt)
 	}
-	s.emit(ctx, types.EventConversationRecordAdded{ConversationRecord: input.Record, UserAlreadyKnows: input.UserAlreadyKnows})
+	s.emit(ctx, types.EventConversationRecordAdded{ConversationRecord: record})
 }
 
 // recordSummary は、会話の流れを後から追えるよう、ログに出す記録の要約を返す。ツールの結果などは長いので、本文は先頭だけ出す。

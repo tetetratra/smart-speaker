@@ -260,7 +260,7 @@ flowchart LR
     flow -->|"EventBrainRequest<br/>会話AIが追加の回答や処理を任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応<br/>頭脳AIが続きを希望した返答の再生完了後の無音"| brain
     brain -->|"ツール呼び出し"| toolset
     flow -->|"EventGenerationChanged<br/>割り込みと判定して世代を進めた（遮られた記録を足させる）"| rtOut
-    flow -->|"EventResponseRequest<br/>読み上げる文（会話AIまたは頭脳AIの返答）<br/>EventVoiceTurnSettled<br/>その発話への対応を終えた<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
+    flow -->|"EventResponseRequest<br/>読み上げる文（会話AIまたは頭脳AIの返答）<br/>EventVoiceTurnSettled<br/>その発話への対応を終えた<br/><br/>EventConversationInput{RealtimeContext: true}<br/>会話AIに渡す参考情報"| rtOut
     recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（trigger.source が一致するスケジュールを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"アクションの呼び出しと結果・スクリプトの失敗"| scheduler

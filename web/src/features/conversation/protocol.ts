@@ -4,8 +4,12 @@
 // ConversationRecord はサーバーが送る会話履歴の記録。表示先は画面側で決める。
 export type ConversationRecord = {
   id: string
-  // 差分配信時の表示判定。会話履歴には出し、ホワイトボードには出さない。
+  // 入力を受けた時点の値。古い記録では項目がない。
+  model_already_knows?: boolean
+  model_should_respond?: boolean
   user_already_knows?: boolean
+  subscribable?: boolean
+  realtime_context?: boolean
   role: string
   text: string
   images?: { id: string; media_type: string; size: number }[] | null

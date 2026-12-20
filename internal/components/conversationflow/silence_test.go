@@ -76,7 +76,7 @@ func TestSilenceWaitsForOneCurrentPlaybackAndCanContinue(t *testing.T) {
 func TestSilenceCancelsForInputAndDisconnection(t *testing.T) {
 	for name, interrupt := range map[string]types.Event{
 		"話し始め": types.EventSpeechStart{},
-		"文字入力": types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "やめて"}}},
+		"文字入力": types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "やめて"}, RealtimeContext: true}},
 		"切断":   types.EventRTCPeerOutputSink{RTCPeerOutputSink: types.RTCPeerOutputSink{PeerID: "first", Connected: false}},
 	} {
 		t.Run(name, func(t *testing.T) {

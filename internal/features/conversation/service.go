@@ -74,6 +74,7 @@ func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespon
 		Record: types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost,
 			Source: types.TextInputSource, Text: text, Images: images, CreatedAt: accepted},
 		ModelShouldRespond: modelShouldRespond,
+		RealtimeContext:    !modelShouldRespond && text != "",
 	})
 	if err != nil && len(images) > 0 {
 		err = errors.Join(err, s.History.DiscardImages(images))

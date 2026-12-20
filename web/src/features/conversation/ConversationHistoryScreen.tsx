@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { requestJSON } from '../../shared/backend'
 import { PageLayout } from '../../shared/ui/PageLayout'
 import { Whiteboard } from '../whiteboard/Whiteboard'
+import { RoutingLegend } from '../whiteboard/RoutingMarks'
 import { historyEntries } from '../whiteboard/history'
 import type { ConversationRecord } from './protocol'
 import type { ConnectionStatus } from './sessionReducer'
@@ -39,6 +40,7 @@ export function ConversationHistoryScreen({ records, connection, onBack }: {
   return (
     <PageLayout onBack={onBack}>
       <h1>会話履歴</h1>
+      <RoutingLegend />
       {error && <div role="alert" className="error-banner">{error}</div>}
       {loading ? <p>読み込み中…</p> : <Whiteboard tools={entries} history />}
     </PageLayout>

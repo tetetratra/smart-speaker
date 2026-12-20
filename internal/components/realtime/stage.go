@@ -328,7 +328,7 @@ func (s *stage) disconnect(ctx context.Context, err error) {
 func (s *stage) handle(ctx context.Context, e types.Event) {
 	switch e := e.(type) {
 	case types.EventConversationInput:
-		// 会話の流れは、応答を求めない記録だけを送ってくる。応答が要るものは頭脳AIが考え、応答依頼として届く。
+		// 会話の流れは、参考情報として追加する記録だけを送ってくる。
 		s.addContext(e.ConversationInput)
 	case types.EventVoiceTurnSettled:
 		if e.RecordID == s.voiceDelivery {

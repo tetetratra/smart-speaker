@@ -41,7 +41,19 @@ func TestHistoryOnlyReminderDoesNotRequestResponse(t *testing.T) {
 	s := testStage()
 	input := types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleSystem, Source: "remind", Text: "履歴のみ"}}
 	s.handle(context.Background(), types.EventConversationInput{ConversationInput: input})
-	if got := s.next(t).(types.EventConversationInput); got.ModelShouldRespond {
+	s.none(t)
+}
+
+func TestRealtimeReceivesOnlyOptedInText(t *testing.T) {
+	s := testStage()
+	input := types.EventConversationInput{ConversationInput: types.ConversationInput{
+		Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "参考情報"},
+	}}
+	s.handle(t.Context(), input)
+	s.none(t) // 出どころや本文から、明示されなかったフラグを補わない。
+	input.RealtimeContext = true
+	s.handle(t.Context(), input)
+	if got := s.next(t).(types.EventConversationInput); !got.RealtimeContext || got.ModelShouldRespond {
 		t.Fatal(got)
 	}
 	s.none(t)

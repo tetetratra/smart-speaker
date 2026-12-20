@@ -87,6 +87,11 @@ func (s *Store) snapshotLocked() []types.ConversationRecord {
 }
 
 func cloneRecord(record types.ConversationRecord) types.ConversationRecord {
+	record.ModelAlreadyKnows = cloneFlag(record.ModelAlreadyKnows)
+	record.ModelShouldRespond = cloneFlag(record.ModelShouldRespond)
+	record.UserAlreadyKnows = cloneFlag(record.UserAlreadyKnows)
+	record.Subscribable = cloneFlag(record.Subscribable)
+	record.RealtimeContext = cloneFlag(record.RealtimeContext)
 	record.Images = append([]types.ConversationImage(nil), record.Images...)
 	if record.Metadata != nil {
 		metadata := make(map[string]any, len(record.Metadata))
@@ -96,6 +101,14 @@ func cloneRecord(record types.ConversationRecord) types.ConversationRecord {
 		record.Metadata = metadata
 	}
 	return record
+}
+
+func cloneFlag(flag *bool) *bool {
+	if flag == nil {
+		return nil
+	}
+	value := *flag
+	return &value
 }
 
 // Append は記録を末尾に足す。記録は足すだけで、あとから書き換えない。

@@ -1,0 +1,29 @@
+.history-routing-marks {
+  display: grid;
+  grid-template-columns: repeat(5, 13px);
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.history-routing-marks span {
+  grid-row: 1;
+  display: inline-flex;
+}
+.history-routing-marks svg, .history-routing-legend svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.history-routing-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 12px;
+}
+.history-routing-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

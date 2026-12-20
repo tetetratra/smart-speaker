@@ -43,6 +43,12 @@ type ConversationRecord struct {
 	Source    string
 	Metadata  map[string]any
 	CreatedAt time.Time
+	// 記録時の ConversationInput のフラグ。nil は古い記録に項目がなく、値が分からないことを表す。
+	ModelAlreadyKnows  *bool `json:"model_already_knows,omitempty"`
+	ModelShouldRespond *bool `json:"model_should_respond,omitempty"`
+	UserAlreadyKnows   *bool `json:"user_already_knows,omitempty"`
+	Subscribable       *bool `json:"subscribable,omitempty"`
+	RealtimeContext    *bool `json:"realtime_context,omitempty"`
 	// 以下は画面の表示用。Text はモデル向けに今の形のまま残し、同じ内容を重ねて持つ。
 	// 古い履歴ファイルには無い項目なので、空なら保存しない。
 	// Title は何についての記録か（予定の件名、検索のクエリ、スケジュールの名前など）。件名がなければ空。
