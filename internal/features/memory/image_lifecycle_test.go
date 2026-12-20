@@ -46,6 +46,9 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 			if err := history.Append(types.ConversationRecord{ID: "photo", Role: types.RoleUserPost, Text: "育てている植物です", Images: images, CreatedAt: testNow.Add(-time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
+			if err := history.Append(types.ConversationRecord{ID: "next", Role: types.RoleUserPost, Text: "次の会話", CreatedAt: testNow}); err != nil {
+				t.Fatal(err)
+			}
 			payloads := make(chan []map[string]any, 1)
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var payload struct {
@@ -117,18 +120,18 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if len(originals) != 1 || originals[0].Text != "育てている植物です" || len(originals[0].Images) != 1 || originals[0].Images[0] != images[0] {
+			if len(originals) != 2 || originals[1].Text != "育てている植物です" || len(originals[1].Images) != 1 || originals[1].Images[0] != images[0] {
 				t.Fatal("再起動後の会話と画像の対応が違います", originals)
 			}
 			if urls, err := history.ImageURLs(originals); err != nil || urls[images[0].ID] != url {
 				t.Fatal("再起動後に元の画像が読めません", err)
 			}
 			if fail {
-				if _, _, err := history.Image(images[0].ID); err != nil || len(history.Snapshot()) != 1 {
+				if _, _, err := history.Image(images[0].ID); err != nil || len(history.Snapshot()) != 2 {
 					t.Fatal("API失敗で元画像を失いました", err)
 				}
 			} else {
-				if _, _, err := history.Image(images[0].ID); err == nil || len(history.Snapshot()) != 0 || len(memories.Snapshot()) != 1 {
+				if _, _, err := history.Image(images[0].ID); err == nil || len(history.Snapshot()) != 1 || len(memories.Snapshot()) != 1 {
 					t.Fatal("画像か記憶の寿命が違います", err)
 				}
 			}

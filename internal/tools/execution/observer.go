@@ -28,8 +28,8 @@ func Record(ctx context.Context, req types.ToolRequest, result types.ToolResultR
 	raw, _ := json.Marshal(output)
 	record := types.ConversationRecord{ID: uuid.NewString(), Role: types.RoleTool, Source: req.Name, Title: title,
 		// 子の結果が先に届いても、画面ではアクションを呼び出した順に並べる。
-		StartedAt: result.StartedAt,
-		CallID:    req.ToolCallID, GenerationID: req.GenerationID, Arguments: string(req.Arguments), Output: string(raw),
+		StartedAt: result.StartedAt, OmitFromPastHistory: result.OmitFromPastHistory,
+		CallID: req.ToolCallID, GenerationID: req.GenerationID, Arguments: string(req.Arguments), Output: string(raw),
 		Text: req.Name + ": " + string(req.Arguments) + " → " + string(raw), Error: types.OutputError(string(raw))}
 	return deliver(ctx, types.ExternalInput(record, DeliveryContext(ctx)))
 }

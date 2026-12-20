@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/tetetratra/smart-speaker/internal/types"
+	"time"
 )
 
 type deliveryContextKey struct{}
@@ -36,4 +37,21 @@ func DeliverInput(ctx context.Context, fallback InputDelivery, input types.Conve
 		return fmt.Errorf("通知の送信経路がありません")
 	}
 	return deliver(ctx, input)
+}
+
+type resultStampKey struct{}
+type resultStamp struct {
+	startedAt time.Time
+	omit      bool
+}
+
+// CompletionDelivery は呼び出し時の送り先と履歴方針を、会話ターンより長く動く処理に渡す。
+func CompletionDelivery(ctx context.Context, deliver InputDelivery) func(context.Context, types.ConversationRecord) error {
+	stamp, _ := ctx.Value(resultStampKey{}).(resultStamp)
+	destination := DeliveryContext(ctx)
+	return func(appCtx context.Context, record types.ConversationRecord) error {
+		record.StartedAt = stamp.startedAt
+		record.OmitFromPastHistory = stamp.omit
+		return deliver(appCtx, types.ExternalInput(record, destination))
+	}
 }

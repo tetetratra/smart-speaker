@@ -22,11 +22,11 @@ var errPartiallyApplied = errors.New("memory operations partially applied")
 
 const (
 	// DefaultMaxHistoryBytes は、メモリ化を始める履歴の大きさの既定値。
-	DefaultMaxHistoryBytes = 1_500_000
+	DefaultMaxHistoryBytes = 500_000
 	// DefaultRetainHistoryBytes は、メモリ化したあとに残す履歴の大きさの上限。
-	DefaultRetainHistoryBytes = 500_000
+	DefaultRetainHistoryBytes = 200_000
 	// chunkGap は、会話の塊を区切る記録の間隔。メモリ化を始める無操作時間の既定値と同じにする。
-	chunkGap = 30 * time.Minute
+	chunkGap = conversationhistory.ChunkGap
 	// NoticeSource は、メモリ化したことを履歴に残す記録の Source。
 	NoticeSource = "memorize"
 )
@@ -108,7 +108,8 @@ func (a IdleAction) Run(ctx context.Context) { a.Hook.MemorizeOld(ctx, a.History
 // 履歴が maxHistoryBytes を超えたときだけ、古い塊から対象にする。
 // 抽出に成功した記録だけを通常の履歴から退避し、失敗したら次の発火で再試行できるよう残す。
 func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhistory.Store) {
-	old := h.selectOld(history.Snapshot())
+	records, pastCount, _ := history.ConversationSnapshot()
+	old := h.selectOld(records[:pastCount])
 	if len(old) == 0 {
 		return
 	}

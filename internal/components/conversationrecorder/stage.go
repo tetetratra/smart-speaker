@@ -90,13 +90,16 @@ func (s *stage) save(ctx context.Context, input types.ConversationInput) {
 	record.RealtimeContext = &input.RealtimeContext
 
 	log.Printf("会話の記録: %s", recordSummary(record))
-	if err := s.history.Append(record); err != nil {
+	visible, currentStartID, err := s.history.AppendToConversation(record)
+	if err != nil {
 		log.Printf("会話の記録: 会話履歴の保存: %v", err)
 	}
 	if record.Source == types.TextInputSource && record.Role == types.RoleUserPost && !record.External {
 		s.cfg.Usage.Input(record.ID, strings.TrimSpace(record.Text) != "", len(record.Images), record.CreatedAt)
 	}
-	s.emit(ctx, types.EventConversationRecordAdded{ConversationRecord: record})
+	if visible {
+		s.emit(ctx, types.EventConversationRecordAdded{ConversationRecord: record, CurrentConversationStartID: currentStartID})
+	}
 }
 
 // recordSummary は、会話の流れを後から追えるよう、ログに出す記録の要約を返す。ツールの結果などは長いので、本文は先頭だけ出す。

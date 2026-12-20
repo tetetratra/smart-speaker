@@ -39,6 +39,7 @@ export type SessionState = {
   waitingForResponse: boolean
   // 会話履歴に出す全記録。接続し直しても消さない（再接続時にサーバーが送り直し、同じ ID は上書きされる）。
   records: Map<string, ConversationRecord>
+  currentConversationStartId?: string
   // 接続中の端末の一覧。接続していない間は空。
   displays: Display[]
 }
@@ -91,7 +92,7 @@ export function bubbleTimeoutMs(state: BubbleDeadline & Pick<SessionState, 'spea
 export function sessionReducer(state: SessionState, event: SessionEvent): SessionState {
   switch (event.type) {
     case 'connecting':
-      return { ...state, ...emptyBubble, connection: 'connecting', vadWaiting: false, generation: 0, utteranceFloor: 0, mic: 'idle', recognition: 'connecting' }
+      return { ...state, ...emptyBubble, connection: 'connecting', currentConversationStartId: undefined, vadWaiting: false, generation: 0, utteranceFloor: 0, mic: 'idle', recognition: 'connecting' }
     case 'open':
       return { ...state, connection: 'online' }
     case 'mic_ready':
@@ -149,7 +150,8 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
       return { ...state, mic: 'idle', recognition: 'finalizing' }
     case 'conversation_records': {
       if (!Array.isArray(message.records)) return state
-      return reduceRecords(state, message.records as ConversationRecord[])
+      const start = typeof message.current_conversation_start_id === "string" && message.current_conversation_start_id || undefined
+      return reduceRecords(state, message.records as ConversationRecord[], start)
     }
     case 'displays': {
       if (!Array.isArray(message.displays)) return state
@@ -165,7 +167,7 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
 }
 
 // 全記録を保持しながら、音声のユーザー発話だけを吹き出しにも渡す。
-function reduceRecords(state: SessionState, records: ConversationRecord[]): SessionState {
+function reduceRecords(state: SessionState, records: ConversationRecord[], start?: string): SessionState {
   if (records.length === 0) return state
   const merged = new Map(state.records)
   let next = state
@@ -185,7 +187,13 @@ function reduceRecords(state: SessionState, records: ConversationRecord[]): Sess
         ? { recognition: 'done' as const, waitingForResponse: true } : {}),
     }
   }
-  return { ...next, records: merged }
+  if (start && start !== state.currentConversationStartId && merged.has(start)) {
+    for (const [id, record] of merged) {
+      if (id === start) break
+      if (record.omit_from_past_history) merged.delete(id)
+    }
+  }
+  return { ...next, records: merged, currentConversationStartId: start ?? state.currentConversationStartId }
 }
 
 function utteranceOf(record: ConversationRecord): Utterance | undefined {

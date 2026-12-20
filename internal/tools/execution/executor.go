@@ -52,15 +52,18 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 	if len(req.Arguments) > 0 {
 		argsErr = json.Unmarshal(req.Arguments, &args)
 	}
+	handler, registered := e.handler(req.Name)
+	policy, hasPolicy := handler.(tools.PastHistoryPolicy)
+	stamp := resultStamp{startedAt: startedAt, omit: hasPolicy && policy.OmitFromPastHistory()}
 	var result map[string]any
 	if err := ctx.Err(); err != nil {
 		result = map[string]any{"error": err.Error()}
 	} else if argsErr != nil || args == nil {
 		result = map[string]any{"error": "invalid tool arguments"}
-	} else if handler, ok := e.handler(req.Name); !ok {
+	} else if !registered {
 		result = map[string]any{"error": "unknown function: " + req.Name}
 	} else {
-		out, err := handler.Run(context.WithValue(ctx, requestKey{}, req), args)
+		out, err := handler.Run(context.WithValue(context.WithValue(ctx, requestKey{}, req), resultStampKey{}, stamp), args)
 		if err != nil {
 			result = map[string]any{"error": err.Error()}
 		} else {
@@ -71,7 +74,7 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 	if err != nil {
 		output = []byte(`{"error":"result encoding failed"}`)
 	}
-	record := types.ToolResultRecord{ToolCallID: req.ToolCallID, Name: req.Name, GenerationID: req.GenerationID, Output: output, StartedAt: startedAt}
+	record := types.ToolResultRecord{ToolCallID: req.ToolCallID, Name: req.Name, GenerationID: req.GenerationID, Output: output, StartedAt: startedAt, OmitFromPastHistory: stamp.omit}
 	if observer, ok := ctx.Value(observerKey{}).(Observer); ok {
 		if err := observer(ctx, req, record); err != nil {
 			record.Output, _ = json.Marshal(map[string]any{"error": err.Error()})

@@ -104,7 +104,8 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 				return
 			}
 			records := []map[string]any{}
-			for _, record := range service.Since(since) {
+			snapshot, startID := service.SinceWithBoundary(since)
+			for _, record := range snapshot {
 				sender := record.Sender
 				if sender == "" {
 					sender = record.Source
@@ -116,7 +117,7 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 				message["sender"] = sender
 				records = append(records, message)
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"records": records})
+			writeJSON(w, http.StatusOK, map[string]any{"records": records, "current_conversation_start_id": startID})
 		default:
 			methodNotAllowed(w, "GET, POST")
 		}

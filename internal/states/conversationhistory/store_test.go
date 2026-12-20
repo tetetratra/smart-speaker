@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -206,5 +207,41 @@ func TestNewStoreRejectsSegmentedDraftWithoutChangingIt(t *testing.T) {
 	}
 	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, content) {
 		t.Fatal("未対応のファイルに変更が入りました", err)
+	}
+}
+
+func TestTemporaryRecordsSurviveRestartUntilNextConversation(t *testing.T) {
+	s, path := newTestStore(t)
+	start := time.Unix(10, 0)
+	save := func(r types.ConversationRecord) {
+		t.Helper()
+		if err := s.Append(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopen := func() {
+		t.Helper()
+		var err error
+		s, err = NewStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(types.ConversationRecord{ID: "one", CreatedAt: start})
+	save(types.ConversationRecord{ID: "unmarked", Source: "run_shell", CreatedAt: start.Add(time.Second)})
+	save(types.ConversationRecord{ID: "marked", CreatedAt: start.Add(time.Minute), OmitFromPastHistory: true})
+	reopen()
+	got, n, boundary := s.ConversationSnapshot()
+	if len(got) != 3 || !got[2].OmitFromPastHistory || n != 0 || boundary != "one" {
+		t.Fatal(got, n, boundary)
+	}
+	save(types.ConversationRecord{ID: "next", CreatedAt: start.Add(ChunkGap + time.Second)})
+	reopen()
+	got, n, boundary = s.ConversationSnapshot()
+	if len(got) != 3 || n != 2 || boundary != "next" || got[1].ID != "unmarked" {
+		t.Fatal(got, n, boundary)
+	}
+	if originals := allOriginals(t, s); len(originals) != 3 {
+		t.Fatal(originals)
 	}
 }

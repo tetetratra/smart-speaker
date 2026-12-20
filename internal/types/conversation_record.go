@@ -49,6 +49,8 @@ type ConversationRecord struct {
 	UserAlreadyKnows   *bool `json:"user_already_knows,omitempty"`
 	Subscribable       *bool `json:"subscribable,omitempty"`
 	RealtimeContext    *bool `json:"realtime_context,omitempty"`
+	// OmitFromPastHistory は、今の会話が終わるときにこの記録を外す指定。
+	OmitFromPastHistory bool `json:"omit_from_past_history,omitempty"`
 	// 以下は画面の表示用。Text はモデル向けに今の形のまま残し、同じ内容を重ねて持つ。
 	// 古い履歴ファイルには無い項目なので、空なら保存しない。
 	// Title は何についての記録か（予定の件名、検索のクエリ、スケジュールの名前など）。件名がなければ空。
@@ -78,9 +80,10 @@ type PreparedConversationImage struct {
 
 // ToolResultRecord は tool 実行結果を履歴へ保存するための payload です。
 type ToolResultRecord struct {
-	StartedAt    time.Time
-	ToolCallID   string
-	Name         string
-	Output       json.RawMessage
-	GenerationID GenerationID
+	OmitFromPastHistory bool
+	StartedAt           time.Time
+	ToolCallID          string
+	Name                string
+	Output              json.RawMessage
+	GenerationID        GenerationID
 }

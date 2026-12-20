@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
@@ -182,5 +183,29 @@ func TestAllInputFlagsAreCopiedToFlatHistoryAndScreen(t *testing.T) {
 	if records[0].RealtimeContext != nil || *reopened.Snapshot()[1].RealtimeContext ||
 		!*records[2].UserAlreadyKnows || !*records[3].Subscribable || !*records[4].RealtimeContext {
 		t.Fatal("未記録と false の区別、または保存し直した値が壊れています", records)
+	}
+}
+
+func TestLateTemporaryResultForwardsFullInputButDoesNotEnterHistory(t *testing.T) {
+	s := testStage(t)
+	start := time.Unix(10, 0)
+	bring := func(record types.ConversationRecord) types.EventConversationInput {
+		in := types.ExternalInput(record, json.RawMessage(`{"reply_to":"sample-peer"}`))
+		s.handle(context.Background(), types.EventConversationInput{ConversationInput: in})
+		return nextForwarded(s).(types.EventConversationInput)
+	}
+	bring(types.ConversationRecord{ID: "old", Role: types.RoleUserPost, Text: "元の会話", CreatedAt: start})
+	bring(types.ConversationRecord{ID: "started", Role: types.RoleTool, Text: "受付", OmitFromPastHistory: true, StartedAt: start.Add(time.Second), CreatedAt: start.Add(time.Second)})
+	bring(types.ConversationRecord{ID: "new", Role: types.RoleUserPost, Text: "新しい会話", CreatedAt: start.Add(conversationhistory.ChunkGap)})
+	done := bring(types.ConversationRecord{ID: "done", Role: types.RoleBackground, Text: "切り詰めない全出力", OmitFromPastHistory: true, StartedAt: start.Add(time.Second), CreatedAt: start.Add(conversationhistory.ChunkGap + 2*time.Second)})
+	if !done.ModelShouldRespond || done.Record.Text != "切り詰めない全出力" || !strings.Contains(done.Record.Metadata["context"].(string), "sample-peer") {
+		t.Fatal(done)
+	}
+	got, past, boundary := s.history.ConversationSnapshot()
+	if len(got) != 2 || past != 1 || got[0].ID != "old" || got[1].ID != "new" || boundary != "new" {
+		t.Fatal(got, past, boundary)
+	}
+	if len(s.node.Downstream) != 0 {
+		t.Fatal("区切りを越えた一時記録を画面に送ってはいけません")
 	}
 }

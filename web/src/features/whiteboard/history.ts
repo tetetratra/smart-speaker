@@ -24,7 +24,7 @@ type InboundEntry = {
   started_at: string
 }
 export type HistoryEntry = (ToolEntry | InboundEntry) &
-  Pick<ConversationRecord, 'realtime_context' | 'model_should_respond' | 'user_already_knows' | 'model_already_knows' | 'subscribable'>
+  Pick<ConversationRecord, 'realtime_context' | 'model_should_respond' | 'user_already_knows' | 'model_already_knows' | 'subscribable' | 'omit_from_past_history'>
 
 // historyEntries は記録から表示用の履歴を組み立てる。
 // ツールの記録（tool）は呼び出しと結果を1件で持つので、引数と出力を出す。
@@ -33,8 +33,8 @@ export type HistoryEntry = (ToolEntry | InboundEntry) &
 // 名前付きのHTTP入力と返答は、折りたたんだまま相手を識別できるよう見出しに添える。
 export function historyEntries(records: Iterable<ConversationRecord>): HistoryEntry[] {
   return [...records].map((record): HistoryEntry => {
-    const { id, role, realtime_context, model_should_respond, user_already_knows, model_already_knows, subscribable } = record
-    const base = { id, role, realtime_context, model_should_respond, user_already_knows, model_already_knows, subscribable }
+    const { id, role, realtime_context, model_should_respond, user_already_knows, model_already_knows, subscribable, omit_from_past_history } = record
+    const base = { id, role, realtime_context, model_should_respond, user_already_knows, model_already_knows, subscribable, omit_from_past_history }
     return role === 'tool' ? {
       ...base, kind: 'tool', call_id: record.call_id ?? '', name: record.source,
       title: record.title, arguments: record.arguments ?? '', output: record.output ?? '',

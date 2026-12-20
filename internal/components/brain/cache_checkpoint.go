@@ -18,9 +18,15 @@ type historyCheckpoint struct {
 	Digest string `json:"prefix_digest"`
 }
 
+// 履歴の末尾とは別に、確定済みの過去の末尾を持つ。除外後に履歴の末尾が一致しなくても過去は再利用できる。
+type checkpointFile struct {
+	historyCheckpoint
+	Finalized historyCheckpoint `json:"finalized,omitzero"`
+}
+
 type checkpointCandidate struct {
 	order uint64
-	value historyCheckpoint
+	value checkpointFile
 }
 
 type checkpointStore struct {
@@ -28,7 +34,7 @@ type checkpointStore struct {
 	path      string
 	snapshots uint64
 	saved     checkpointCandidate
-	persisted historyCheckpoint
+	persisted checkpointFile
 }
 
 func (s *checkpointStore) load(path string) {
@@ -41,9 +47,9 @@ func (s *checkpointStore) load(path string) {
 		return
 	}
 	if err == nil {
-		var value historyCheckpoint
+		var value checkpointFile
 		err = json.Unmarshal(raw, &value)
-		if err == nil && value.valid() {
+		if err == nil && value.valid() && value.Finalized.valid() {
 			s.saved.value = value
 			s.persisted = value
 			return
@@ -63,7 +69,7 @@ func (v historyCheckpoint) valid() bool {
 	return v.Count > 0 && err == nil && len(decoded) == sha256.Size
 }
 
-func (s *checkpointStore) snapshot() (uint64, historyCheckpoint) {
+func (s *checkpointStore) snapshot() (uint64, checkpointFile) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.snapshots++
@@ -88,7 +94,7 @@ func (s *checkpointStore) commit(candidate checkpointCandidate) {
 	s.persisted = candidate.value
 }
 
-func writeCheckpoint(path string, value historyCheckpoint) error {
+func writeCheckpoint(path string, value checkpointFile) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
