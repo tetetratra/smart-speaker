@@ -61,7 +61,7 @@ func TestNamedReplyKeepsSenderAndTargetAcrossToolCall(t *testing.T) {
 
 // 補足は読み上げ本文へ混ぜず、構造化レスポンスのまま記録する。
 func TestReplySeparatesSpeechAndReference(t *testing.T) {
-	api := &fakeAPI{replies: []string{`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":null,\"text\":\"画像は読めるよ。\",\"reference\":\"追加の説明：https://example.com\",\"no_reply\":false}"}]}]}`}}
+	api := &fakeAPI{replies: []string{`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":null,\"text\":\"画像は読めるよ。\",\"follow_up_on_silence\":true,\"reference\":\"追加の説明：https://example.com\",\"no_reply\":false}"}]}]}`}}
 	s := testStage(t, api, &lightTool{})
 	s.think(context.Background(), types.BrainRequest{RequestID: "reference"})
 	got := records(s)
@@ -71,17 +71,20 @@ func TestReplySeparatesSpeechAndReference(t *testing.T) {
 	format := api.payloads[0]["text"].(map[string]any)["format"].(map[string]any)
 	schema := format["schema"].(map[string]any)
 	properties := schema["properties"].(map[string]any)
-	if properties["reference"] == nil {
+	if got[0].Record.Metadata[types.FollowUpOnSilenceKey] != true || properties[types.FollowUpOnSilenceKey].(map[string]any)["type"] != "boolean" || properties["reference"] == nil {
 		t.Fatal(schema)
 	}
 	required := schema["required"].([]any)
-	found := false
+	found, follow := false, false
 	for _, name := range required {
+		if name == types.FollowUpOnSilenceKey {
+			follow = true
+		}
 		if name == "reference" {
 			found = true
 		}
 	}
-	if !found {
+	if !found || !follow {
 		t.Fatal(required)
 	}
 }
@@ -396,7 +399,7 @@ func TestSendTextUsesConversationReplyRecipient(t *testing.T) {
 		{"名前付きの相手への後続通知", namedCompletion, participant},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args, _ := json.Marshal(map[string]string{"text": body})
+			args, _ := json.Marshal(map[string]any{"text": body, types.FollowUpOnSilenceKey: true})
 			call := func(id string) map[string]string {
 				return map[string]string{"type": "function_call", "call_id": id, "name": sendtext.Name, "arguments": string(args)}
 			}
@@ -414,6 +417,9 @@ func TestSendTextUsesConversationReplyRecipient(t *testing.T) {
 			if r := got[0].Record; r.Role != types.RoleTool || r.CallID != "first" || r.Arguments != "" || r.Output != `{"accepted":true}` {
 				t.Fatalf("音読ツールを1回だけ実行し、本文を記録に重複させないこと: %+v", r)
 			}
+			if (got[1].Record.Metadata[types.FollowUpOnSilenceKey] == true) != (tc.recipient == "") {
+				t.Fatal(got[1].Record.Metadata)
+			}
 			if r := got[1].Record; r.Text != body || r.Recipient != tc.recipient || r.Source != types.BrainSource {
 				t.Fatalf("本文を変えず、通常の依頼元へ1回だけ返すこと: %+v", r)
 			}
@@ -429,7 +435,10 @@ func TestSilenceOriginIsPassedToAsyncTool(t *testing.T) {
 	}}
 	s := testStage(t, api, tool)
 	s.think(t.Context(), types.BrainRequest{RequestID: "silence", GenerationID: s.cfg.Generation.Current(),
-		Silence: &types.SilenceFollowup{Reply: types.ConversationRecord{Text: "前の段落"}, Context: t.Context()}})
+		Silence: &types.SilenceFollowup{Number: 3, Reply: types.ConversationRecord{Text: "前の段落"}, Context: t.Context()}})
+	if !strings.Contains(promptText(api.payloads[0]), "3回目の追い発話") {
+		t.Fatal("頭脳AIに追い発話の回数が渡らない")
+	}
 	if tool.raw != `{"silence_followup":true}` {
 		t.Fatal(tool.raw)
 	}

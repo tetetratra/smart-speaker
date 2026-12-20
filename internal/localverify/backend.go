@@ -241,10 +241,10 @@ func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
 		content, _, _ = strings.Cut(prompt[i+len(whiteboardPrefix):], "\n")
 		content = strings.TrimSpace(content)
 	}
-	reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": "ホワイトボードに書いたよ。", "reference": "会話AIだけが参照する補足です。", "no_reply": false})
+	reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": "ホワイトボードに書いたよ。", "reference": "会話AIだけが参照する補足です。", "no_reply": false, "follow_up_on_silence": false})
 	output := []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(reply)}}}}
 	if images > 0 {
-		reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": fmt.Sprintf("画像%d枚を受け取りました。これはローカル確認用の応答です。", images), "reference": "", "no_reply": false})
+		reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": fmt.Sprintf("画像%d枚を受け取りました。これはローカル確認用の応答です。", images), "reference": "", "no_reply": false, "follow_up_on_silence": false})
 		output = []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(reply)}}}}
 	} else if payload.Input[len(payload.Input)-1]["type"] != "function_call_output" {
 		arguments, _ := json.Marshal(map[string]string{"content": content})

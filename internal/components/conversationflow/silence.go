@@ -9,10 +9,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-const (
-	silenceAfterPlayback = 5 * time.Second
-	maxSilenceFollowups  = 3
-)
+const silenceAfterPlayback = 5 * time.Second
 
 // silenceState は、最新の頭脳AIの返答だけについて再生とユーザーの返事を待つ。
 // 後続通知には別のIDを付け、ユーザーの入力後に届いた古い応答は読み上げない。
@@ -41,10 +38,13 @@ func (s *stage) expectBrainReply(id string) {
 }
 
 func (s *stage) trackPlayback(requestID string, record types.ConversationRecord) string {
-	if requestID == "" || requestID != s.silence.expected || strings.TrimSpace(record.Text) == "" || record.Error != "" {
+	if requestID == "" || requestID != s.silence.expected {
 		return ""
 	}
 	s.silence.expected = ""
+	if record.Metadata[types.FollowUpOnSilenceKey] != true || strings.TrimSpace(record.Text) == "" || record.Error != "" {
+		return ""
+	}
 	s.silence.reply = record
 	return record.ID
 }
@@ -71,7 +71,7 @@ func (s *stage) silenceElapsed(ctx context.Context) {
 	followupCtx, cancel := context.WithCancel(ctx)
 	p.cancel, p.requestID = cancel, uuid.NewString()
 	s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: p.requestID, GenerationID: p.generation,
-		Silence: &types.SilenceFollowup{Reply: p.reply, Context: followupCtx}}})
+		Silence: &types.SilenceFollowup{Number: p.followups + 1, Reply: p.reply, Context: followupCtx}}})
 }
 
 func (s *stage) finishSilence(ctx context.Context, record types.ConversationRecord, noReply bool) {
@@ -81,10 +81,9 @@ func (s *stage) finishSilence(ctx context.Context, record types.ConversationReco
 		return
 	}
 	req := types.ResponseRequest{GenerationID: p.generation, Text: record.Text, Reference: record.Reference}
-	// 最初の返答は含めず、読み上げに渡す追い発話だけを数える。3回目の後は次の再生完了を待たない。
-	if count := p.followups + 1; count < maxSilenceFollowups {
+	if record.Metadata[types.FollowUpOnSilenceKey] == true {
 		s.silence.reply = record
-		s.silence.followups = count
+		s.silence.followups = p.followups + 1
 		req.PlaybackReplyID = record.ID
 	}
 	s.emit(ctx, types.EventResponseRequest{ResponseRequest: req})
