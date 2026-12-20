@@ -15,7 +15,7 @@ const maxChars = 6000
 
 type deliveryKey struct{}
 
-// WithDelivery は、音読を受け付ける会話から呼び出すときだけ、本文の渡し先を指定する。
+// WithDelivery は、会話の応答として送る本文の渡し先を指定する。
 func WithDelivery(ctx context.Context, deliver func(string)) context.Context {
 	return context.WithValue(ctx, deliveryKey{}, deliver)
 }
@@ -34,7 +34,7 @@ func (Tool) Run(ctx context.Context, args map[string]any) (map[string]any, error
 	}
 	deliver, ok := ctx.Value(deliveryKey{}).(func(string))
 	if !ok {
-		return nil, fmt.Errorf("send_textはユーザーとの音声会話または画面からの文字入力でのみ実行できます")
+		return nil, fmt.Errorf("send_textの本文を返す先がありません")
 	}
 	deliver(text)
 	return map[string]any{"accepted": true}, nil

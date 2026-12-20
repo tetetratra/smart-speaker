@@ -154,7 +154,8 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 	}
 	input := []json.RawMessage{prompt}
 	// 後から届く通知にも依頼元を渡し、受付後の続報を同じ相手へ返せるようにする。
-	if sender := inputSender(req); sender != "" {
+	sender := inputSender(req)
+	if sender != "" {
 		raw, _ := json.Marshal(map[string]string{"reply_to": sender})
 		ctx = execution.WithDeliveryContext(ctx, raw)
 	}
@@ -225,7 +226,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		for _, c := range out.calls {
 			toolCtx := ctx
 			var readAloud string
-			if c.Name == sendtext.Name && directUserInput(req) {
+			if c.Name == sendtext.Name {
 				toolCtx = sendtext.WithDelivery(ctx, func(text string) { readAloud = text })
 			}
 			result := s.cfg.Executor.Execute(toolCtx, types.ToolRequest{ToolCallID: c.CallID, Name: c.Name, Arguments: json.RawMessage(c.Arguments), GenerationID: req.GenerationID})
@@ -242,7 +243,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				CallID: c.CallID, StartedAt: result.StartedAt, Arguments: arguments, Output: output, Error: types.OutputError(output)}, false)
 			if readAloud != "" && types.OutputError(output) == "" {
 				// すでに音読する本文があるので、モデルに答えを作らせ直さない。
-				s.reply(ctx, req, readAloud, "", "", "")
+				s.reply(ctx, req, readAloud, "", sender, "")
 				return
 			}
 			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": output})
@@ -533,16 +534,6 @@ func replyFormat(recipients []string) map[string]any {
 			"reference": map[string]any{"type": "string", "description": "読み上げずに会話AIへ渡す補足。補足が不要な場合や no_reply が true なら空文字。"},
 			"no_reply":  map[string]any{"type": "boolean", "description": "今回の入力に返答しないと明示的に判断した場合だけ true。単に情報が足りない場合は false。"},
 		}, "required": []string{"recipient", "text", "reference", "no_reply"}, "additionalProperties": false}}
-}
-
-// directUserInput は名前付きの相手や、通知・スケジュールではなく、本人の入力に対する依頼かを返す。
-func directUserInput(req types.BrainRequest) bool {
-	in := req.Input
-	if in == nil || in.External || inputSender(req) != "" {
-		return false
-	}
-	return in.Role == types.RoleUser && in.Source == types.RealtimeSource ||
-		in.Role == types.RoleUserPost && in.Source == types.TextInputSource
 }
 
 // inputSenderは直接の送信者か、後から届く通知に引き継がれた依頼元を返す。
