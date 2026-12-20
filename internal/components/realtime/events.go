@@ -367,5 +367,5 @@ func (s *stage) observeResponse(e serverEvent) {
 	if model == "" {
 		model = s.cfg.Model
 	}
-	s.cfg.Usage.Finish(aiusage.Call{ID: id, ProviderID: e.Response.ID, Model: model, Class: class, Status: status, Usage: u, Standard: aiusage.StandardEndpoint(endpoint)})
+	s.cfg.Usage.Finish(aiusage.Call{ID: id, ProviderID: e.Response.ID, AI: aiusage.Realtime, Model: model, Class: class, Status: status, Usage: u, Standard: aiusage.StandardEndpoint(endpoint)})
 }

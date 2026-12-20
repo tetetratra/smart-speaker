@@ -1,7 +1,7 @@
 export type NumberStat = {value: number, unknown: number}
 export type Flow = {input: NumberStat, output: NumberStat}
 export type Stats = {
-  calls: number, input: NumberStat, output: NumberStat, cache: NumberStat,
+  calls: number, models?: string[], unknown_model?: number, input: NumberStat, output: NumberStat, cache: NumberStat,
   cost: number, unknown_cost: number, by_class?: Record<string, Flow>,
 }
 type Tokens = {text_tokens?: number, audio_tokens?: number, image_tokens?: number}
@@ -54,6 +54,12 @@ export function formatCost(value: number | undefined, unknown: number) {
     yen: `(${yen.format(value * DISPLAY_JPY_PER_USD)}円)`,
   }
 }
+export function usageModelLabels(stats?: Pick<Stats, 'calls' | 'models' | 'unknown_model'>) {
+  if (!stats?.calls) return ['なし']
+  const models = stats.models ?? []
+  return stats.unknown_model || !models.length ? [...models, '不明'] : models
+}
+
 export const formatCache = (stats?: Stats) => {
   if (!stats || !stats.input.value && !stats.input.unknown) return '—'
   if (stats.input.unknown || stats.cache.unknown) return '不明'

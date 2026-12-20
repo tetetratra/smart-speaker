@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { PageLayout } from '../../shared/ui/PageLayout'
 import { requestJSON } from '../../shared/backend'
-import { DISPLAY_JPY_PER_USD, aiNames, classNames, formatCache, formatCost, formatFlow, formatTokens, formatUsagePeriod, purposeNames, sourceNames, statusNames } from './model'
+import { DISPLAY_JPY_PER_USD, aiNames, classNames, formatCache, formatCost, formatFlow, formatTokens, formatUsagePeriod, purposeNames, sourceNames, statusNames, usageModelLabels } from './model'
 import type { Call, Report, Stats, UsageRow } from './model'
 import './usage.css'
 
 const callStamp = new Intl.DateTimeFormat('ja-JP', {hour: '2-digit', minute: '2-digit', second: '2-digit'})
-const summaryHeaders = ['API回数', '入力', 'キャッシュ入力', '率', '出力', '推定USD', '通常', 'ツール', '混在・不明']
+const summaryHeaders = ['モデルID', 'API回数', '入力', 'キャッシュ入力', '率', '出力', '推定USD']
+const classHeaders = ['通常', 'ツール', '混在・不明']
 const groups = ['realtime', 'brain'] as const
 
 function CostDisplay({value, unknown = 0}: {value?: number, unknown?: number}) {
@@ -16,6 +17,7 @@ function CostDisplay({value, unknown = 0}: {value?: number, unknown?: number}) {
 
 function statsCells(value?: Stats) {
   return [
+    <div className="usage-models">{usageModelLabels(value).map((model, i) => <div key={i}>{model}</div>)}</div>,
     value?.calls ?? 0, formatTokens(value?.input), formatTokens(value?.cache), formatCache(value), formatTokens(value?.output),
     <CostDisplay value={value?.cost ?? 0} unknown={value?.unknown_cost} />, formatFlow(value?.by_class?.ordinary),
     formatFlow(value?.by_class?.tool), formatFlow(value?.by_class?.mixed),
@@ -94,10 +96,12 @@ export function UsageScreen({onBack}: {onBack: () => void}) {
         <thead>
           <tr>
             {['開始・終了', '会話の推定USD', '音声', '文字', '画像', 'AI返答', '追い発話'].map(label => <th rowSpan={2} key={label}>{label}</th>)}
-            {groups.map(ai => <th colSpan={summaryHeaders.length} key={ai} scope="colgroup" className={`usage-group usage-group-${ai}`}>{aiNames[ai]}</th>)}
+            {groups.map(ai => <th colSpan={summaryHeaders.length + classHeaders.length} key={ai} scope="colgroup" className={`usage-group usage-group-${ai}`}>{aiNames[ai]}</th>)}
           </tr>
-          <tr>{groups.flatMap(ai => summaryHeaders.map((label, i) =>
-            <th key={ai + label} scope="col" className={i === 0 ? 'usage-group-edge' : ''}>{label}{i >= 6 && <span className="usage-muted">入力／出力</span>}</th>))}
+          <tr>{groups.flatMap(ai => [
+            ...summaryHeaders.map((label, i) => <th key={ai + label} scope="col" className={i === 0 ? 'usage-group-edge' : ''}>{label}</th>),
+            ...classHeaders.map(label => <th key={ai + label} scope="col">{label}<span className="usage-muted">入力／出力</span></th>),
+          ])}
           </tr>
         </thead>
         <tbody>{rows.map(row => {

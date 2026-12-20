@@ -7,13 +7,12 @@ import (
 )
 
 const (
-	Realtime    = "realtime"
-	Brain       = "brain"
-	Memory      = "memory"
-	Ordinary    = "ordinary"
-	Tool        = "tool"
-	Mixed       = "mixed"
-	rateVersion = "openai-standard-2026-12-20"
+	Realtime = "realtime"
+	Brain    = "brain"
+	Memory   = "memory"
+	Ordinary = "ordinary"
+	Tool     = "tool"
+	Mixed    = "mixed"
 )
 
 type Tokens struct {
@@ -91,85 +90,110 @@ func Estimate(c *Call) {
 	if !c.Standard || u == nil || !valid(u.Input) || !valid(u.Output) {
 		return
 	}
-	var cost float64
-	switch c.Model {
-	case "gpt-6.1-terra", "gpt-5.6-luna":
-		if c.AI == Realtime || u.ResponsesInput == nil {
-			return
-		}
-		d := u.ResponsesInput
-		if !valid(d.Cached) || !valid(d.CacheWrites) {
-			return
-		}
-		normal := *u.Input - *d.Cached - *d.CacheWrites
-		if normal < 0 {
-			return
-		}
-		var short, long int64
-		if *d.CacheWrites > 0 {
-			if d.WriteDetails == nil || !valid(d.WriteDetails.Short) || !valid(d.WriteDetails.Long) {
-				return
-			}
-			short, long = *d.WriteDetails.Short, *d.WriteDetails.Long
-			if short+long != *d.CacheWrites {
-				return
-			}
-		}
-		in, out, read := 1.0, 5.0, 0.05
-		if c.Model == "gpt-5.6-luna" {
-			// 長い入力での単価が確認できるTerraと区別する。
-			if *u.Input > 272000 {
-				return
-			}
-			in, out, read = .20, 1.20, .02
-		} else if *u.Input > 272000 {
-			in, out, read = in*2, out*1.5, read*2
-		}
-		cost = float64(normal)*in + float64(*d.Cached)*read + float64(short)*1.25*in + float64(long)*2.5*in + float64(*u.Output)*out
-	case "gpt-realtime-2.1":
-		if c.AI != Realtime || u.RealtimeInput == nil || !valid(u.RealtimeInput.Cached) {
-			return
-		}
-		d := u.RealtimeInput
-		if *d.Cached > *u.Input {
-			return
-		}
-		in, ok := modalities(d.Tokens, *u.Input)
-		if !ok {
-			return
-		}
-		var cached [3]int64
-		if *d.Cached > 0 {
-			if d.CachedDetails == nil {
-				return
-			}
-			cached, ok = modalities(*d.CachedDetails, *d.Cached)
-			if !ok {
-				return
-			}
-		}
-		rates, reads := [3]float64{4, 32, 5}, [3]float64{.40, .40, .50}
-		for i, n := range in {
-			if cached[i] > n {
-				return
-			}
-			cost += float64(n-cached[i])*rates[i] + float64(cached[i])*reads[i]
-		}
-		if *u.Output > 0 {
-			if u.RealtimeOutput == nil {
-				return
-			}
-			output, ok := modalities(*u.RealtimeOutput, *u.Output)
-			if !ok || output[2] != 0 {
-				return
-			}
-			cost += float64(output[0])*24 + float64(output[1])*64
-		}
-	default:
-		return
+	model := c.Model
+	if alias, ok := standardSnapshots[model]; ok {
+		model = alias
 	}
-	cost /= 1_000_000
-	c.Cost, c.RateVersion = &cost, rateVersion
+	var cost float64
+	var ok bool
+	switch c.AI {
+	case Realtime:
+		cost, ok = estimateRealtime(model, u)
+	case Brain, Memory:
+		cost, ok = estimateResponses(model, u)
+	}
+	if ok {
+		cost /= 1_000_000
+		c.Cost, c.RateVersion = &cost, rateVersion
+	}
+}
+
+func estimateResponses(model string, u *Usage) (float64, bool) {
+	price, ok := standardResponses[model]
+	d := u.ResponsesInput
+	if !ok || d == nil || !valid(d.Cached) || *d.Cached > *u.Input || d.Audio != nil && *d.Audio != 0 {
+		return 0, false
+	}
+	rate := price.short
+	if *u.Input > longContextThreshold {
+		if price.shortOnly {
+			return 0, false
+		}
+		if price.long.input > 0 {
+			rate = price.long
+		}
+	}
+	cached := *d.Cached
+	if cached > 0 && rate.cached == 0 {
+		return 0, false
+	}
+
+	var writes, short, long int64
+	if d.CacheWrites == nil {
+		// 書き込み課金があるモデルで、APIが返さない書き込み数を0とみなさない。
+		if rate.write30m > 0 || rate.write12h > 0 {
+			return 0, false
+		}
+	} else {
+		writes = *d.CacheWrites
+		if writes < 0 || writes > *u.Input-cached {
+			return 0, false
+		}
+	}
+	if writes > 0 {
+		v := d.WriteDetails
+		if v == nil || !valid(v.Short) || !valid(v.Long) || *v.Short > writes || *v.Long != writes-*v.Short {
+			return 0, false
+		}
+		short, long = *v.Short, *v.Long
+		if short > 0 && rate.write30m == 0 || long > 0 && rate.write12h == 0 {
+			return 0, false
+		}
+	}
+	normal := *u.Input - cached - writes
+	return float64(normal)*rate.input + float64(cached)*rate.cached +
+		float64(short)*rate.write30m + float64(long)*rate.write12h + float64(*u.Output)*rate.output, true
+}
+
+func estimateRealtime(model string, u *Usage) (float64, bool) {
+	price, ok := standardRealtime[model]
+	d := u.RealtimeInput
+	if !ok || d == nil || !valid(d.Cached) || *d.Cached > *u.Input {
+		return 0, false
+	}
+	in, ok := modalities(d.Tokens, *u.Input)
+	if !ok {
+		return 0, false
+	}
+	var cached [3]int64
+	if *d.Cached > 0 {
+		if d.CachedDetails == nil {
+			return 0, false
+		}
+		cached, ok = modalities(*d.CachedDetails, *d.Cached)
+		if !ok {
+			return 0, false
+		}
+	}
+	var cost float64
+	rates := [...]tokenRates{price.text, price.audio, price.image}
+	for i, n := range in {
+		if cached[i] > n {
+			return 0, false
+		}
+		cost += float64(n-cached[i])*rates[i].input + float64(cached[i])*rates[i].cached
+	}
+	if *u.Output > 0 {
+		if u.RealtimeOutput == nil {
+			return 0, false
+		}
+		output, ok := modalities(*u.RealtimeOutput, *u.Output)
+		if !ok || output[2] != 0 {
+			return 0, false
+		}
+		cost += float64(output[0])*price.text.output + float64(output[1])*price.audio.output
+	}
+	return cost, true
 }
 
 func valid(v *int64) bool { return v != nil && *v >= 0 }
@@ -178,11 +202,12 @@ func modalities(v Tokens, total int64) ([3]int64, bool) {
 	var out [3]int64
 	for i, p := range []*int64{v.Text, v.Audio, v.Image} {
 		if p != nil {
-			if *p < 0 {
-				return out, false
+			if *p < 0 || *p > total {
+				return [3]int64{}, false
 			}
 			out[i] = *p
+			total -= *p
 		}
 	}
-	return out, out[0]+out[1]+out[2] == total
+	return out, total == 0
 }

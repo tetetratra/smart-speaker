@@ -3,6 +3,7 @@ package aiusage
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 )
@@ -26,17 +27,24 @@ type Flow struct {
 }
 
 type Summary struct {
-	Calls       int              `json:"calls"`
-	Input       Number           `json:"input"`
-	Cache       Number           `json:"cache"`
-	Output      Number           `json:"output"`
-	Cost        float64          `json:"cost"`
-	UnknownCost int              `json:"unknown_cost"`
-	ByClass     map[string]*Flow `json:"by_class"`
+	Calls        int              `json:"calls"`
+	Models       []string         `json:"models,omitempty"`
+	UnknownModel int              `json:"unknown_model,omitempty"`
+	Input        Number           `json:"input"`
+	Cache        Number           `json:"cache"`
+	Output       Number           `json:"output"`
+	Cost         float64          `json:"cost"`
+	UnknownCost  int              `json:"unknown_cost"`
+	ByClass      map[string]*Flow `json:"by_class"`
 }
 
 func (s *Summary) add(c *Call) {
 	s.Calls++
+	if c.Model == "" {
+		s.UnknownModel++
+	} else if i, found := slices.BinarySearch(s.Models, c.Model); !found {
+		s.Models = slices.Insert(s.Models, i, c.Model)
+	}
 	if c.Cost == nil {
 		s.UnknownCost++
 	} else {
