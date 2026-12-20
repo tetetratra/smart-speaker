@@ -25,8 +25,6 @@ const (
 	DefaultMaxHistoryBytes = 500_000
 	// DefaultRetainHistoryBytes は、メモリ化したあとに残す履歴の大きさの上限。
 	DefaultRetainHistoryBytes = 200_000
-	// chunkGap は、会話の塊を区切る記録の間隔。メモリ化を始める無操作時間の既定値と同じにする。
-	chunkGap = conversationhistory.ChunkGap
 	// NoticeSource は、メモリ化したことを履歴に残す記録の Source。
 	NoticeSource = "memorize"
 )
@@ -162,7 +160,7 @@ func (h *CreatorHook) selectOld(records []types.ConversationRecord) []types.Conv
 		return nil
 	}
 	selected := 0
-	for _, chunk := range splitChunks(records) {
+	for _, chunk := range conversationhistory.SplitChunks(records) {
 		selected += len(chunk)
 		remaining -= conversation.HistoryBytes(chunk)
 		if remaining <= h.retainHistoryBytes {
@@ -170,22 +168,6 @@ func (h *CreatorHook) selectOld(records []types.ConversationRecord) []types.Conv
 		}
 	}
 	return records[:selected]
-}
-
-// splitChunks は、記録の間隔が chunkGap 以上空いた位置で履歴を区切る。最後の塊は最新の記録まで。
-func splitChunks(records []types.ConversationRecord) [][]types.ConversationRecord {
-	var chunks [][]types.ConversationRecord
-	start := 0
-	for i := 1; i < len(records); i++ {
-		if records[i].CreatedAt.Sub(records[i-1].CreatedAt) >= chunkGap {
-			chunks = append(chunks, records[start:i])
-			start = i
-		}
-	}
-	if start < len(records) {
-		chunks = append(chunks, records[start:])
-	}
-	return chunks
 }
 
 // notice は、until までの会話をメモリ化したことと、反映できた操作の件数を知らせる記録を作る。

@@ -682,7 +682,7 @@ func TestDefaultMemorizationArchivesWholeChunksDownToTarget(t *testing.T) {
 
 func TestSplitChunksSplitsAtGapsOfThirtyMinutes(t *testing.T) {
 	records := []types.ConversationRecord{at("a1", 3*time.Hour), at("a2", 2*time.Hour+31*time.Minute), at("b1", 2*time.Hour), at("b2", time.Hour+31*time.Minute)}
-	chunks := splitChunks(records)
+	chunks := conversationhistory.SplitChunks(records)
 	if len(chunks) != 2 || !slices.Equal(recordIDs(chunks[0]), []string{"a1", "a2"}) || !slices.Equal(recordIDs(chunks[1]), []string{"b1", "b2"}) {
 		t.Fatalf("chunks = %v", chunks)
 	}
