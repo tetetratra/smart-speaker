@@ -216,7 +216,7 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 		t.Fatal(answer)
 	}
 	first := api.payloads[0]
-	if first["model"] != "brain-model" || first["reasoning"].(map[string]any)["effort"] != "low" || first["store"] != true || first["previous_response_id"] != nil {
+	if first["model"] != "brain-model" || first["reasoning"].(map[string]any)["effort"] != "low" || first["store"] != true || first["previous_response_id"] != nil || first["prompt_cache_options"].(map[string]any)["ttl"] != "12h" {
 		t.Fatal(first)
 	}
 	prompt := promptText(first)
@@ -254,7 +254,7 @@ func promptText(payload map[string]any) string {
 	return text.String()
 }
 
-// 長期メモリの末尾に12時間もつ境目を、履歴に30分の境目を置く。前回の履歴で始まるときは、前回の末尾と今回の末尾の2か所に置き、毎回変わる依頼と日時には置かない。
+// 長期メモリの末尾に12時間もつ境目を、履歴に12時間の境目を置く。前回の履歴で始まるときは、前回の末尾と今回の末尾の2か所に置き、毎回変わる依頼と日時には置かない。
 func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 	s := testStage(t, &fakeAPI{}, &lightTool{})
 	parts := func() []map[string]any {
@@ -270,7 +270,7 @@ func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 		}
 		return out
 	}
-	// ttls は、各区切りの境目の TTL を並べる。境目がなければ "-"、TTL の指定がなければ ""（リクエストの 30m に従う）。
+	// ttls は、各区切りの境目の TTL を並べる。境目がなければ "-"、TTL の指定がなければ ""（リクエストの 12h に従う）。
 	ttls := func(parts []map[string]any) string {
 		var out []string
 		for _, part := range parts {
