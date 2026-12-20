@@ -44,7 +44,7 @@ export function LiveScreen(props: {
         </div>
         <div className="live-right">
           <div className="live-controls-panel">
-            <button onClick={() => navigate('settings')} className={`live-control-btn live-settings-${settingsMode}`} title={settingsMode === 'vad-waiting' ? '発話検知を待機中' : undefined}>設定</button>
+            <button onClick={() => navigate('settings')} className={`live-control-btn live-settings-${settingsMode}`}>設定</button>
             <TextMessageForm />
           </div>
           <div className="live-character-area">

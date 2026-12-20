@@ -27,7 +27,7 @@ func TestOnlyActiveDisplayAudioIsSent(t *testing.T) {
 	displays := display.NewStore()
 	displays.Join("se", "SE")
 	displays.Join("e16", "16e")
-	r := newRig(t, func(c *Config) { c.Display = displays })
+	r := newRigWithSpeech(t, func(c *Config) { c.Display = displays })
 
 	// 選択がないので、最後に接続した 16e が受け持ち、SE の音声は送らない。
 	r.node.Upstream <- displayFrame("se", 1)
@@ -61,7 +61,7 @@ func TestDisplaySwitchedTwiceWaitsForBothCleared(t *testing.T) {
 	displays := display.NewStore()
 	displays.Join("se", "SE")
 	displays.Join("e16", "16e")
-	r := newRig(t, func(c *Config) { c.Display = displays })
+	r := newRigWithSpeech(t, func(c *Config) { c.Display = displays })
 	r.node.Upstream <- displayFrame("e16", 2)
 	r.waitAppend(2)
 

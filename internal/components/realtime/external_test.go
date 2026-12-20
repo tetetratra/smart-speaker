@@ -97,7 +97,7 @@ func TestSensorIsSavedWithoutLeakingIntoVoiceInput(t *testing.T) {
 	for _, withSensor := range []bool{false, true} {
 		t.Run(fmt.Sprintf("sensor=%t", withSensor), func(t *testing.T) {
 			inbound := make(chan types.ConversationInput, 2)
-			r := newRigWithInbound(t, inbound)
+			r := createRigWithStages(t, "", inbound, newSpeechStages)
 			if withSensor {
 				inbound <- types.ConversationInput{Record: types.ConversationRecord{ID: "sensor", Role: types.RoleSystem, Source: "sensor", Text: "室温が変化しました"}}
 			}

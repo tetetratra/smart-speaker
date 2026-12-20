@@ -42,9 +42,6 @@ type rig struct {
 func newRig(t *testing.T, options ...func(*Config)) *rig {
 	return createRig(t, "", nil, options...)
 }
-func newRigWithInbound(t *testing.T, inbound <-chan types.ConversationInput, options ...func(*Config)) *rig {
-	return createRig(t, "", inbound, options...)
-}
 func newTestHistory(t *testing.T) *conversationhistory.Store {
 	t.Helper()
 	history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "conversation_history.json"))
@@ -54,7 +51,31 @@ func newTestHistory(t *testing.T) *conversationhistory.Store {
 	return history
 }
 
+// fixedSpeechGate treats the fake frames in transport tests as speech; cold gating is tested with the actual model separately.
+type fixedSpeechGate struct{ open bool }
+
+func (g *fixedSpeechGate) Waiting() bool { return !g.open }
+func (g *fixedSpeechGate) Reset()        { g.open = false }
+func (g *fixedSpeechGate) Input(p []byte, _ time.Time, _ time.Duration) []byte {
+	g.open = true
+	return p
+}
+func (*fixedSpeechGate) Extend(time.Time, time.Duration)   {}
+func (*fixedSpeechGate) Expire(time.Time, bool, bool) bool { return false }
+
 func createRig(t *testing.T, initialText string, inbound <-chan types.ConversationInput, options ...func(*Config)) *rig {
+	return createRigWithStages(t, initialText, inbound, NewStages, options...)
+}
+
+func newRigWithSpeech(t *testing.T, options ...func(*Config)) *rig {
+	return createRigWithStages(t, "", nil, newSpeechStages, options...)
+}
+
+func newSpeechStages(cfg Config) (Stages, error) {
+	return newStages(cfg, func() (audioGate, error) { return &fixedSpeechGate{}, nil })
+}
+
+func createRigWithStages(t *testing.T, initialText string, inbound <-chan types.ConversationInput, newStages func(Config) (Stages, error), options ...func(*Config)) *rig {
 	t.Helper()
 	// 記録係（conversationrecorder）のゴルーチンは停止の直後まで保存しうるため、t.TempDirの厳密な後片付けを避ける。まれに一時ディレクトリが残っても構わない。
 	dir, err := os.MkdirTemp("", "realtime-rig")
@@ -100,7 +121,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 		option(&cfg)
 	}
 	r.gen = cfg.Generation
-	rt, err := NewStages(cfg)
+	rt, err := newStages(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +358,7 @@ func (r *rig) speak(text string) types.ResponseText {
 }
 
 func TestAudioInputAndVoiceReplyAreRecordedBeforeSpeech(t *testing.T) {
-	r := newRig(t)
+	r := newRigWithSpeech(t)
 	r.node.Upstream <- types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}}
 	audio := r.wait("input_audio_buffer.append")
 	pcm, err := base64.StdEncoding.DecodeString(audio["audio"].(string))

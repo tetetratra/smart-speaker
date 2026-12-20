@@ -2,22 +2,35 @@ package realtime
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/components/vadgate"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
+	"github.com/tetetratra/smart-speaker/internal/features/generation"
+	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
+
+func TestLocalVADInitFailureStopsRealtimeStartup(t *testing.T) {
+	cause := errors.New("テスト用の読込失敗")
+	cfg := Config{APIKey: "local-test", Generation: generation.NewStore(), Pause: playbackpause.NewStore()}
+	stages, err := newStages(cfg, func() (audioGate, error) { return nil, cause })
+	if !errors.Is(err, cause) || !strings.Contains(err.Error(), "ローカルVADの初期化") || stages.Session != nil {
+		t.Fatalf("初期化に失敗したら、音声を転送するステージを作らずエラーを返す: %#v, %v", stages, err)
+	}
+}
 
 func TestLocalVADWaitsInNormalModeAndBypassesInHalfAwake(t *testing.T) {
 	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := newRig(t, func(c *Config) { c.WakeMode = store; c.LocalVAD = true })
+	r := newRig(t, func(c *Config) { c.WakeMode = store })
 	frame := types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PeerID: "test", PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}}
 	noAudio := func() {
 		t.Helper()
