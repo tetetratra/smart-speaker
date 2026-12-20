@@ -62,8 +62,8 @@ conversation:
   # quiet_after_seconds: 300
 
 memory:
-  # メモリの追加・更新・削除の判断に使う Responses API のモデル。既定: "gpt-5.6-luna"
-  # model: "gpt-5.6-luna"
+  # メモリの追加・更新・削除の判断に使う Responses API のモデル。既定: "gpt-6.2-sol"
+  # model: "gpt-6.2-sol"
 
   # メモリの保存先。既定: "data/memories.json"
   # wake.store_path、schedules.store_path、actions.store_path、plugins.mcp.token_path の既定値は、このファイルと同じディレクトリになります。

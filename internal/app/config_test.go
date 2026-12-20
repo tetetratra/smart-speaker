@@ -73,7 +73,7 @@ func TestBuildConfigDefaults(t *testing.T) {
 		"RealtimeVAD":            {cfg.RealtimeVAD, "semantic_vad"},
 		"RealtimeNoiseReduction": {cfg.RealtimeNoiseReduction, "far_field"},
 		"RealtimeEndpoint":       {cfg.RealtimeEndpoint, ""},
-		"Memory.Model":           {cfg.Memory.Model, "gpt-5.6-luna"},
+		"Memory.Model":           {cfg.Memory.Model, "gpt-6.2-sol"},
 		"Memory.StorePath":       {cfg.Memory.StorePath, "data/memories.json"},
 		"WakeModeStorePath":      {cfg.WakeModeStorePath, "data/wake-mode.json"},
 		"ScheduleStorePath":      {cfg.ScheduleStorePath, "data/schedules.json"},

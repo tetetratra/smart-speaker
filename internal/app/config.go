@@ -246,7 +246,7 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 	// Responsesは履歴の要約・検索用に使用する。
 	memoryCfg := MemoryConfig{
 		// 長期メモリの抽出は、古くなった記憶の削除で日付を比べる。gpt-5.4-nano では判断が安定しなかったため、別の既定値にする。
-		Model:              stringOr(file.Memory.Model, "gpt-5.6-luna"),
+		Model:              stringOr(file.Memory.Model, "gpt-6.2-sol"),
 		StorePath:          stringOr(file.Memory.StorePath, "data/memories.json"),
 		HistoryMaxBytes:    memory.DefaultMaxHistoryBytes,
 		HistoryRetainBytes: memory.DefaultRetainHistoryBytes,
