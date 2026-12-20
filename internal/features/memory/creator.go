@@ -22,7 +22,9 @@ var errPartiallyApplied = errors.New("memory operations partially applied")
 
 const (
 	// DefaultMaxHistoryBytes は、メモリ化を始める履歴の大きさの既定値。
-	DefaultMaxHistoryBytes = 1_000_000
+	DefaultMaxHistoryBytes = 1_500_000
+	// DefaultRetainHistoryBytes は、メモリ化したあとに残す履歴の大きさの上限。
+	DefaultRetainHistoryBytes = 500_000
 	// chunkGap は、会話の塊を区切る記録の間隔。メモリ化を始める無操作時間の既定値と同じにする。
 	chunkGap = 30 * time.Minute
 	// NoticeSource は、メモリ化したことを履歴に残す記録の Source。
@@ -36,16 +38,19 @@ type CreatorHookConfig struct {
 	Deliver gateway.Deliver
 	// MaxHistoryBytes は、履歴がこれを超えたら古い塊からメモリ化する。0 以下なら既定値。
 	MaxHistoryBytes int
+	// RetainHistoryBytes は処理後の上限。開始上限を明示し、こちらを省略した場合は同じ上限を使う。
+	RetainHistoryBytes int
 	// Now は今の日時。テストで差し替える。
 	Now func() time.Time
 }
 
 type CreatorHook struct {
-	operationCreator operationCreator
-	memory           memoryWriter
-	deliver          gateway.Deliver
-	maxHistoryBytes  int
-	now              func() time.Time
+	operationCreator   operationCreator
+	memory             memoryWriter
+	deliver            gateway.Deliver
+	maxHistoryBytes    int
+	retainHistoryBytes int
+	now                func() time.Time
 }
 
 type operationCreator interface {
@@ -70,14 +75,18 @@ func NewCreatorHook(cfg CreatorHookConfig) (*CreatorHook, error) {
 		return nil, fmt.Errorf("memory creator hook: deliver is required")
 	}
 	h := &CreatorHook{
-		operationCreator: cfg.OperationCreator,
-		memory:           cfg.Memory,
-		deliver:          cfg.Deliver,
-		maxHistoryBytes:  cfg.MaxHistoryBytes,
-		now:              cfg.Now,
+		operationCreator:   cfg.OperationCreator,
+		memory:             cfg.Memory,
+		deliver:            cfg.Deliver,
+		maxHistoryBytes:    cfg.MaxHistoryBytes,
+		retainHistoryBytes: cfg.RetainHistoryBytes,
+		now:                cfg.Now,
 	}
 	if h.maxHistoryBytes <= 0 {
 		h.maxHistoryBytes = DefaultMaxHistoryBytes
+		h.retainHistoryBytes = DefaultRetainHistoryBytes
+	} else if h.retainHistoryBytes <= 0 {
+		h.retainHistoryBytes = h.maxHistoryBytes
 	}
 	if h.now == nil {
 		h.now = time.Now
@@ -145,13 +154,19 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 }
 
 // selectOld は、メモリ化する記録を古いほうから塊の単位で選ぶ。
-// 履歴が maxHistoryBytes を超えなくなるまで、古い塊から選ぶ。
+// 開始する量と残す量を分け、退避の直後に履歴が少し増えただけでは再び抽出しない。
 func (h *CreatorHook) selectOld(records []types.ConversationRecord) []types.ConversationRecord {
-	chunks := splitChunks(records)
-	n, selected := 0, 0
-	for n < len(chunks) && conversation.HistoryBytes(records[selected:]) > h.maxHistoryBytes {
-		selected += len(chunks[n])
-		n++
+	remaining := conversation.HistoryBytes(records)
+	if remaining <= h.maxHistoryBytes {
+		return nil
+	}
+	selected := 0
+	for _, chunk := range splitChunks(records) {
+		selected += len(chunk)
+		remaining -= conversation.HistoryBytes(chunk)
+		if remaining <= h.retainHistoryBytes {
+			break
+		}
 	}
 	return records[:selected]
 }

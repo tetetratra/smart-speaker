@@ -92,6 +92,8 @@ type MemoryConfig struct {
 	StorePath string
 	// HistoryMaxBytes は、古い会話から長期メモリにし始める履歴の大きさ。
 	HistoryMaxBytes int
+	// HistoryRetainBytes は、メモリ化したあとに残す履歴の大きさの上限。
+	HistoryRetainBytes int
 }
 
 // DefaultConfigPathは設定ファイルの既定の場所。作業ディレクトリからの相対パス。
@@ -244,10 +246,15 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 	// Responsesは履歴の要約・検索用に使用する。
 	memoryCfg := MemoryConfig{
 		// 長期メモリの抽出は、古くなった記憶の削除で日付を比べる。gpt-5.4-nano では判断が安定しなかったため、別の既定値にする。
-		Model:     stringOr(file.Memory.Model, "gpt-5.6-luna"),
-		StorePath: stringOr(file.Memory.StorePath, "data/memories.json"),
-		// 0 以下は、メモリ化の側で既定値にする。
-		HistoryMaxBytes: intOr(file.Memory.HistoryMaxBytes, memory.DefaultMaxHistoryBytes),
+		Model:              stringOr(file.Memory.Model, "gpt-5.6-luna"),
+		StorePath:          stringOr(file.Memory.StorePath, "data/memories.json"),
+		HistoryMaxBytes:    memory.DefaultMaxHistoryBytes,
+		HistoryRetainBytes: memory.DefaultRetainHistoryBytes,
+	}
+	if limit := intOr(file.Memory.HistoryMaxBytes, 0); limit > 0 {
+		// 明示した設定では、開始と退避後に同じ上限を使う従来の動作を保つ。
+		memoryCfg.HistoryMaxBytes = limit
+		memoryCfg.HistoryRetainBytes = limit
 	}
 	dataDir := filepath.Dir(memoryCfg.StorePath)
 

@@ -204,10 +204,11 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	}
 	services.Deliver = gw.Deliver
 	memoryCreatorHook, err := memory.NewCreatorHook(memory.CreatorHookConfig{
-		OperationCreator: memoryOperationCreator,
-		Memory:           memoryStore,
-		Deliver:          gw.Deliver,
-		MaxHistoryBytes:  cfg.Memory.HistoryMaxBytes,
+		OperationCreator:   memoryOperationCreator,
+		Memory:             memoryStore,
+		Deliver:            gw.Deliver,
+		MaxHistoryBytes:    cfg.Memory.HistoryMaxBytes,
+		RetainHistoryBytes: cfg.Memory.HistoryRetainBytes,
 	})
 	if err != nil {
 		return appStages{}, fmt.Errorf("failed to init memory creator hook: %w", err)
