@@ -261,7 +261,8 @@ flowchart LR
     clock -->|"TalkAction<br/>会話のたびに最後の会話の時刻を知らせる<br/>（張り直すかは realtime-session が決める）"| rtSession
     rtSession -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>セッション開始の目印（振り分けが今のセッションの範囲を知るため）"| recorder
     clock -->|"IdleAction<br/>会話が途切れたら、古い会話をメモリ化させる"| memoryCreator
-    flow -->|"EventBrainRequest<br/>判定で任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応"| brain
+    chat -->|"EventPlaybackAcknowledged<br/>会話する端末からの再生完了確認"| flow
+    flow -->|"EventBrainRequest<br/>振り分け・会話AIからの引き継ぎ<br/>応答を求める記録（ModelShouldRespond）への対応<br/>再生完了後の無音"| brain
     brain -->|"ツール呼び出し"| toolset
     rtIn -->|"EventUtteranceCommitted<br/>発話が確定した（書き起こしはまだ）"| flow
     flow -->|"EventResponseCandidates<br/>判定を待たずに、そのまま返す応答と一次応答の候補を作らせる"| rtOut
