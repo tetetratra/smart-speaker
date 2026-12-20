@@ -5,7 +5,7 @@ import "context"
 // 記録係（conversationrecorder）とやりとりするイベント。会話の中身は EventConversationInput で運び、
 // 会話の時計を進める合図は、別のイベントで運ぶ。
 
-// ConversationInput は保存する記録と、モデルとユーザーがその記録をもう知っているかを持つ。
+// ConversationInput は保存する記録と、その場で配送するイベントにだけ必要な状態を持つ。
 // bool は処理の分岐にだけ使い、履歴には保存しない。
 type ConversationInput struct {
 	Record ConversationRecord
@@ -13,11 +13,6 @@ type ConversationInput struct {
 	VoiceReply *VoiceReply
 	// ModelAlreadyKnows は、モデルがもう知っている（文脈に足さず、記録だけする）ことを表す。
 	ModelAlreadyKnows bool
-	// ModelShouldRespond は、モデルに文脈へ足したうえで応答も依頼することを表す。
-	// ModelAlreadyKnows が true のときは使わない。
-	ModelShouldRespond bool
-	// UserAlreadyKnows は、ユーザーがもう知っている（ホワイトボードには出さない）ことを表す。
-	UserAlreadyKnows bool
 	// Subscribable は、スケジュールが購読できる記録であることを表す。記録係（conversationrecorder）が記録したあと、スケジュールへも流す。
 	// 立てるのは記録を作って送る側だけ。スケジュールの実行結果には立てない（自分の結果で発火し続けないように）。
 	Subscribable bool
@@ -41,7 +36,6 @@ type EventConversationActive struct{}
 // 世代を持たないので、世代フィルタに捨てられない（世代判定の破棄対象に加えないこと）。
 type EventConversationRecordAdded struct {
 	ConversationRecord
-	UserAlreadyKnows bool
 }
 
 func (EventConversationInput) isEvent()       {}

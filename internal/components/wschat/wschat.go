@@ -189,7 +189,6 @@ func messageForEvent(evt types.Event) (map[string]any, string, bool) {
 		msg = map[string]any{"type": "speech_end"}
 	case types.EventConversationRecordAdded:
 		record := conversation.RecordMessage(ev.ConversationRecord)
-		record["user_already_knows"] = ev.UserAlreadyKnows
 		msg = map[string]any{"type": "conversation_records", "records": []map[string]any{record}}
 	default:
 		return nil, "", false

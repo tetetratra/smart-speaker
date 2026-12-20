@@ -45,7 +45,7 @@ func TestHTTPUserInputRequestsSpokenReplyWithoutRegisteringParticipant(t *testin
 		if input.Record.ID == "" || input.Record.Role != types.RoleUserPost || input.Record.Source != types.TextInputSource ||
 			input.Record.Sender != "" || input.Record.Recipient != "" || input.Record.External ||
 			input.Record.Text != "明日の予定を\n教えて" || !input.Record.CreatedAt.Equal(receipt.AcceptedAt) ||
-			!input.ModelShouldRespond || input.ModelAlreadyKnows {
+			!input.Record.RequestsBrain() || input.ModelAlreadyKnows {
 			t.Fatal(input)
 		}
 	}
@@ -77,7 +77,7 @@ func TestHTTPValidationAndRegistrationBeforeDelivery(t *testing.T) {
 	deliveries := 0
 	service := &Service{Participants: store, History: history, Deliver: func(_ context.Context, input types.ConversationInput) error {
 		deliveries++
-		if input.Record.Role != types.RoleUserPost || input.Record.Source != "http" || len(store.Names()) != 1 || store.Names()[0] != input.Record.Sender || !input.ModelShouldRespond || input.Record.CreatedAt.IsZero() {
+		if input.Record.Role != types.RoleUserPost || input.Record.Source != "http" || len(store.Names()) != 1 || store.Names()[0] != input.Record.Sender || !input.Record.RequestsBrain() || input.Record.CreatedAt.IsZero() {
 			t.Fatal(input, store.Names())
 		}
 		return nil
@@ -147,5 +147,40 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 	tool := response.Records[2]
 	if tool["call_id"] != "c1" || tool["title"] != "買い物" || tool["arguments"] != `{"content":"牛乳"}` || tool["output"] != `{"content":"牛乳"}` || tool["started_at"] == nil {
 		t.Fatal(tool)
+	}
+}
+
+func TestTypedInputRoutingPreservesPublicRespondOption(t *testing.T) {
+	history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []types.ConversationRecord
+	mux := http.NewServeMux()
+	RegisterHTTP(mux, &Service{History: history, Deliver: func(_ context.Context, input types.ConversationInput) error {
+		got = append(got, input.Record)
+		return nil
+	}})
+	const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC"
+	for _, c := range []struct {
+		name, body string
+		want       types.ConversationRouting
+	}{
+		{"省略時は応答", `{"text":"質問"}`, types.ConversationRouting{BrainResponse: true, Whiteboard: true}},
+		{"返信不要の文字は参考情報", `{"text":"参考","model_should_respond":false}`, types.ConversationRouting{RealtimeContext: true, Whiteboard: true}},
+		{"画像付き文字の本文だけは参考情報", `{"text":"添付の説明","images":["` + png + `"],"model_should_respond":false}`, types.ConversationRouting{RealtimeContext: true, Whiteboard: true}},
+		{"画像だけは返信せず参考情報に送らない", `{"images":["` + png + `"],"model_should_respond":false}`, types.ConversationRouting{Whiteboard: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			before := len(got)
+			mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/conversation/user", strings.NewReader(c.body)))
+			if w.Code != http.StatusAccepted || len(got) != before+1 || got[before].Routing == nil || *got[before].Routing != c.want {
+				t.Fatalf("status %d: %s, records %+v", w.Code, w.Body.String(), got[before:])
+			}
+			if c.name == "画像だけは返信せず参考情報に送らない" && (got[before].Text != "" || len(got[before].Images) != 1) {
+				t.Fatal(got[before])
+			}
+		})
 	}
 }

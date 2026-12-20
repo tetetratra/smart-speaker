@@ -55,7 +55,7 @@ func TestMotionWebhookHandler(t *testing.T) {
 				t.Fatalf("記録の数 = %d", len(got))
 			}
 			r := got[0]
-			if !r.Subscribable || r.ModelShouldRespond || r.Record.Source != MotionSource || !r.Record.External || r.Record.Role != types.RoleSystem || !r.Record.CreatedAt.Equal(now) {
+			if !r.Subscribable || r.Record.RequestsBrain() || r.Record.Source != MotionSource || !r.Record.External || r.Record.Role != types.RoleSystem || !r.Record.CreatedAt.Equal(now) {
 				t.Fatalf("記録 = %#v", r)
 			}
 			if r.Record.Title != tt.wantTitle || r.Record.Text != tt.wantText {

@@ -41,9 +41,6 @@ func TestHistoryOnlyReminderDoesNotRequestResponse(t *testing.T) {
 	s := testStage()
 	input := types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleSystem, Source: "remind", Text: "履歴のみ"}}
 	s.handle(context.Background(), types.EventConversationInput{ConversationInput: input})
-	if got := s.next(t).(types.EventConversationInput); got.ModelShouldRespond {
-		t.Fatal(got)
-	}
 	s.none(t)
 }
 
@@ -60,7 +57,7 @@ func resumed(pause *playbackpause.Store) bool {
 
 func spokenInput(ctx context.Context, id, text, reply string, gen types.GenerationID, delegate bool) types.ConversationInput {
 	return types.ConversationInput{
-		Record:            types.ConversationRecord{ID: id, Role: types.RoleUser, Source: types.RealtimeSource, Text: text, GenerationID: gen},
+		Record:            types.ConversationRecord{ID: id, Role: types.RoleUser, Source: types.RealtimeSource, Text: text, GenerationID: gen, Routing: &types.ConversationRouting{RealtimeContext: true, BrainResponse: delegate}},
 		ModelAlreadyKnows: true, VoiceReply: &types.VoiceReply{Text: reply, DelegateToBrain: delegate, Context: ctx},
 	}
 }
@@ -180,7 +177,7 @@ func TestOutOfTurnWakeIsRetainedWhileBrainIsThinking(t *testing.T) {
 	req := s.next(t).(types.EventBrainRequest)
 	for _, source := range []string{"remind", types.TextInputSource, "claude_code", "custom_event"} {
 		s.record(ctx, types.ConversationInput{
-			Record: types.ConversationRecord{Role: types.RoleSystem, Source: source, Text: "知らせて"}, ModelShouldRespond: true})
+			Record: types.ConversationRecord{Role: types.RoleSystem, Source: source, Text: "知らせて", Routing: &types.ConversationRouting{BrainResponse: true, Whiteboard: true}}})
 		external := s.next(t).(types.EventBrainRequest)
 		if external.Wake != (source == "remind" || source == types.TextInputSource) {
 			t.Fatal(external)
@@ -211,5 +208,28 @@ func TestAnswerOfInterruptedBrainTurnIsDropped(t *testing.T) {
 	s.next(t)
 	s.settledVoice(t, "second")
 	s.brainSaid(ctx, types.ConversationRecord{Text: "古い答え", GenerationID: gen, Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID}})
+	s.none(t)
+}
+
+func TestRoutingIsIndependentOfSourceAndDoesNotReplayUnknown(t *testing.T) {
+	s := testStage()
+	ctx := t.Context()
+	r := types.ConversationRecord{ID: "test", Role: types.RoleUserPost, Source: types.TextInputSource, Text: "本文"}
+	s.record(ctx, types.ConversationInput{Record: r})
+	s.none(t)
+	r.Routing = &types.ConversationRouting{RealtimeContext: true, Whiteboard: true}
+	s.record(ctx, types.ConversationInput{Record: r, ModelAlreadyKnows: true})
+	s.none(t)
+	s.record(ctx, types.ConversationInput{Record: r})
+	if got := s.next(t).(types.EventConversationInput); got.Record.ID != r.ID {
+		t.Fatal(got)
+	}
+	s.none(t)
+	r.Source = "other"
+	r.Routing = &types.ConversationRouting{BrainResponse: true}
+	s.record(ctx, types.ConversationInput{Record: r})
+	if got := s.next(t).(types.EventBrainRequest); got.Input.ID != r.ID {
+		t.Fatal(got)
+	}
 	s.none(t)
 }

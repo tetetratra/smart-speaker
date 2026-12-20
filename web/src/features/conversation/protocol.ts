@@ -1,11 +1,17 @@
 // /ws/chat でサーバーから届くメッセージと、会話の記録の型。
 // 値の確認（配列か、整数か）は、受け取った側（sessionReducer）で今と同じ最低限だけ行う。
 
-// ConversationRecord はサーバーが送る会話履歴の記録。表示先は画面側で決める。
+// ConversationRouting は作成時の方針。旧記録では routing が無く、判定は不明。
+export type ConversationRouting = {
+  realtime_context: boolean
+  brain_response: boolean
+  whiteboard: boolean
+}
+
+// ConversationRecord はサーバーが送る会話履歴の記録。
 export type ConversationRecord = {
   id: string
-  // 差分配信時の表示判定。会話履歴には出し、ホワイトボードには出さない。
-  user_already_knows?: boolean
+  routing?: ConversationRouting
   role: string
   text: string
   images?: { id: string; media_type: string; size: number }[] | null

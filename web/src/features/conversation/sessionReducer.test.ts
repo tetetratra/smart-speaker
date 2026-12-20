@@ -25,7 +25,7 @@ const expiry = (state: SessionState): SessionEvent => ({
 const message = (value: any): SessionEvent => ({ type: 'message', message: value })
 const run = (...events: SessionEvent[]) => events.reduce(sessionReducer, initialSessionState())
 const record = (id: string, role: string, text: string, generation = 0): ConversationRecord =>
-  ({ id, role, text, source: role === 'user' ? 'user' : 'set_whiteboard', generation_id: generation, created_at: '2026-11-22T00:00:00Z' })
+  ({ id, role, text, source: role === 'user' ? 'user' : 'set_whiteboard', routing: { realtime_context: false, brain_response: false, whiteboard: role !== 'user' }, generation_id: generation, created_at: '2026-11-22T00:00:00Z' })
 const userRecords = (...items: [string, number][]) =>
   message({ type: 'conversation_records', records: items.map(([text, generation], i) => record(`u${i}-${text}`, 'user', text, generation)) })
 const progress = (generation: number, text?: string, end = false) =>
@@ -126,7 +126,7 @@ test('接続の出来事ごとに、消すものと残すものを分ける', ()
 })
 
 test('届いた記録を、吹き出しに出すユーザーの発話と、ホワイトボードに出すそれ以外に分ける', () => {
-  const item = (id: string, role: string, generation_id?: number): ConversationRecord => ({ id, role, text: `本文${id}`, source: 'realtime', generation_id, created_at: '2026-11-18T00:00:00.000Z' })
+  const item = (id: string, role: string, generation_id?: number): ConversationRecord => ({ id, role, text: `本文${id}`, source: 'realtime', generation_id, routing: { realtime_context: false, brain_response: false, whiteboard: role !== 'user' }, created_at: '2026-11-18T00:00:00.000Z' })
   const { utterances, others } = splitRecords([item('1', 'user', 3), item('2', 'tool', 3), item('3', 'user', 0), item('4', 'background')])
   assert.deepEqual(utterances, [{ text: '本文1', generationId: 3 }, { text: '本文3', generationId: undefined }])
   assert.deepEqual(others.map(r => r.id), ['2', '4'])
@@ -271,9 +271,9 @@ test('返答待ち中に音声の検出・終了が重なっても、確定し�
 test('既知の発話や通知も全履歴に保持し、ホワイトボードと吹き出しには追加しない', () => {
   const before = run(userRecords(['質問', 2]), progress(2, '返答'))
   const records = [
-    { ...record('agent', 'agent', '返答', 2), user_already_knows: true },
-    { ...record('quiet-user', 'user', '', 2), user_already_knows: true },
-    { ...record('notice', 'system', '音声が遮られた', 2), user_already_knows: true },
+    { ...record('agent', 'agent', '返答', 2), routing: { realtime_context: false, brain_response: false, whiteboard: false } },
+    { ...record('quiet-user', 'user', '', 2), routing: { realtime_context: false, brain_response: false, whiteboard: false } },
+    { ...record('notice', 'system', '音声が遮られた', 2), routing: { realtime_context: false, brain_response: false, whiteboard: false } },
   ]
   const next = sessionReducer(before, message({ type: 'conversation_records', records }))
   assert.equal(next.records.size, 4)
@@ -362,4 +362,12 @@ test('本文のない再生通知だけでは再生中にならず、AIの本文
   assert.equal(bubbleOf(state).user, '')
   assert.equal(bubbleOf(state).assistant, 'AIの発話')
   assert.equal(run(progress(1, undefined)).speaking, false)
+})
+
+test('未計測の旧記録は履歴に残るが、ホワイトボードへ出す根拠にしない', () => {
+  const old = { ...record('legacy', 'background', '旧履歴'), routing: undefined }
+  const visible = { ...record('signal', 'system', '表示を許可した記録') }
+  const state = run(message({type: 'conversation_records', records: [old, visible]}))
+  assert.deepEqual(splitRecords([...state.records.values()]).others.map(r => r.id), ['signal'])
+  assert.equal(historyEntries(state.records.values()).find(entry => entry.id === 'legacy')?.routing, undefined)
 })

@@ -24,7 +24,7 @@ func testStage(t *testing.T) *stage {
 func TestKnownRecordsAreSavedThenForwardedToFlow(t *testing.T) {
 	s := testStage(t)
 	for _, id := range []string{"speech", "reply"} {
-		s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleUser, Text: id}, ModelAlreadyKnows: true, UserAlreadyKnows: true}})
+		s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleUser, Text: id}, ModelAlreadyKnows: true}})
 	}
 	// 記録は足すだけで、届いた順に並ぶ。
 	records := s.history.Snapshot()
@@ -52,7 +52,7 @@ func TestInputIsSavedBeforeForwardingAndDeliveryIsNotStored(t *testing.T) {
 		s.handle(context.Background(), e)
 		forwarded := nextForwarded(s)
 		records := s.history.Snapshot()
-		if !types.Is[types.EventConversationInput](forwarded) || forwarded.(types.EventConversationInput).ConversationInput.ModelShouldRespond == quiet || len(records) != 1 || records[0].Text != "検索結果" {
+		if !types.Is[types.EventConversationInput](forwarded) || forwarded.(types.EventConversationInput).ConversationInput.Record.RequestsBrain() == quiet || len(records) != 1 || records[0].Text != "検索結果" {
 			t.Fatal(forwarded, records)
 		}
 		metadata := records[0].Metadata["context"].(string)
@@ -83,10 +83,10 @@ func nextForwarded(s *stage) types.Event {
 func TestAllRecordsAndVisibilityAreSentToScreen(t *testing.T) {
 	s := testStage(t)
 	for _, input := range []types.ConversationInput{
-		{Record: types.ConversationRecord{ID: "user", Role: types.RoleUser, Text: "こんにちは"}, UserAlreadyKnows: true},
-		{Record: types.ConversationRecord{ID: "agent", Role: types.RoleAgent, Text: "はい"}, UserAlreadyKnows: true},
-		{Record: types.ConversationRecord{ID: "interrupted", Role: types.RoleSystem, Text: "遮られた"}, UserAlreadyKnows: true},
-		{Record: types.ConversationRecord{ID: "tool", Role: types.RoleTool, Source: "set_whiteboard", CallID: "c1"}},
+		{Record: types.ConversationRecord{ID: "user", Role: types.RoleUser, Text: "こんにちは", Routing: &types.ConversationRouting{}}},
+		{Record: types.ConversationRecord{ID: "agent", Role: types.RoleAgent, Text: "はい", Routing: &types.ConversationRouting{}}},
+		{Record: types.ConversationRecord{ID: "interrupted", Role: types.RoleSystem, Text: "遮られた", Routing: &types.ConversationRouting{}}},
+		{Record: types.ConversationRecord{ID: "tool", Role: types.RoleTool, Source: "set_whiteboard", CallID: "c1", Routing: &types.ConversationRouting{Whiteboard: true}}},
 	} {
 		input.ModelAlreadyKnows = true
 		s.handle(context.Background(), types.EventConversationInput{ConversationInput: input})
@@ -95,7 +95,7 @@ func TestAllRecordsAndVisibilityAreSentToScreen(t *testing.T) {
 	for len(s.node.Downstream) > 0 {
 		if e, ok := (<-s.node.Downstream).(types.EventConversationRecordAdded); ok {
 			sent = append(sent, e.ConversationRecord.ID)
-			if e.UserAlreadyKnows != (e.ID != "tool") {
+			if e.ConversationRecord.ShowsOnWhiteboard() != (e.ID == "tool") {
 				t.Fatal("表示判定が失われました", e)
 			}
 		}

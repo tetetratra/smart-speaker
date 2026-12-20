@@ -53,7 +53,7 @@ func TestScriptExamplesRunWithDocumentedToolResults(t *testing.T) {
 				output, _ := json.Marshal(result)
 				return types.ToolResultRecord{Output: output}
 			}, func(_ context.Context, message types.ConversationInput) error {
-				if message.ModelShouldRespond {
+				if message.Record.RequestsBrain() {
 					reminders++
 				}
 				return nil

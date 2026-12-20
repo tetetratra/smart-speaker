@@ -68,6 +68,7 @@ func motionWebhookHandler(deliver func(context.Context, types.ConversationInput)
 				Metadata:  metadata,
 				CreatedAt: now(),
 				External:  true,
+				Routing:   &types.ConversationRouting{Whiteboard: true},
 			},
 			Subscribable: true,
 		}

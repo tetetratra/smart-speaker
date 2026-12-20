@@ -1,4 +1,4 @@
-import type { ConversationRecord } from '../conversation/protocol.ts'
+import type { ConversationRecord, ConversationRouting } from '../conversation/protocol.ts'
 
 type ToolEntry = {
   kind: 'tool'
@@ -23,7 +23,7 @@ type InboundEntry = {
   error?: string
   started_at: string
 }
-export type HistoryEntry = ToolEntry | InboundEntry
+export type HistoryEntry = (ToolEntry | InboundEntry) & { routing?: ConversationRouting }
 
 // historyEntries は記録から表示用の履歴を組み立てる。
 // ツールの記録（tool）は呼び出しと結果を1件で持つので、引数と出力を出す。
@@ -32,11 +32,11 @@ export type HistoryEntry = ToolEntry | InboundEntry
 // 名前付きのHTTP入力と返答は、折りたたんだまま相手を識別できるよう見出しに添える。
 export function historyEntries(records: Iterable<ConversationRecord>): HistoryEntry[] {
   return [...records].map((record): HistoryEntry => record.role === 'tool' ? {
-    kind: 'tool', id: record.id, role: record.role, call_id: record.call_id ?? '', name: record.source,
+    kind: 'tool', id: record.id, role: record.role, routing: record.routing, call_id: record.call_id ?? '', name: record.source,
     title: record.title, arguments: record.arguments ?? '', output: record.output ?? '',
     error: record.error || undefined, started_at: record.started_at ?? record.created_at,
   } : {
-    kind: 'inbound', id: record.id, role: record.role, name: record.source,
+    kind: 'inbound', id: record.id, role: record.role, routing: record.routing, name: record.source,
     title: conversationTitle(record), text: record.text, images: record.images, error: record.error || undefined, started_at: record.created_at,
   })
 }

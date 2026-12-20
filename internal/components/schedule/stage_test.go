@@ -68,13 +68,13 @@ func TestDeliverEmitsNonSubscribableInput(t *testing.T) {
 	}
 	s := New(service)
 	go s.Stage().Run(ctx)
-	if err := s.Deliver(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: "r"}, Subscribable: true, ModelShouldRespond: true}); err != nil {
+	if err := s.Deliver(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: "r", Routing: &types.ConversationRouting{BrainResponse: true, Whiteboard: true}}, Subscribable: true}); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case e := <-s.Stage().Downstream:
 		input, ok := e.(types.EventConversationInput)
-		if !ok || input.Record.ID != "r" || input.Subscribable || !input.ModelShouldRespond {
+		if !ok || input.Record.ID != "r" || input.Subscribable || !input.Record.RequestsBrain() {
 			t.Fatalf("流れたイベントが不正: %#v", e)
 		}
 	case <-ctx.Done():

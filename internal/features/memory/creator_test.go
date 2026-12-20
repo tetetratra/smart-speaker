@@ -500,7 +500,7 @@ func TestMemorizeOldNotifiesAfterExtractingOldChunks(t *testing.T) {
 	if ids := historyIDs(history); !slices.Equal(ids, []string{"b1", "b2", "c1"}) {
 		t.Fatalf("history = %v", ids)
 	}
-	if !input.ModelAlreadyKnows || input.UserAlreadyKnows || input.ModelShouldRespond || input.Subscribable {
+	if !input.ModelAlreadyKnows || !input.Record.ShowsOnWhiteboard() || input.Record.RequestsBrain() || input.Subscribable {
 		t.Fatalf("input = %#v", input)
 	}
 	notice := input.Record
@@ -594,7 +594,7 @@ func TestMemorizeOldKeepsRecordsWhenExtractionFails(t *testing.T) {
 	hook.MemorizeOld(context.Background(), history)
 	<-done
 	input := hook.waitNotice(t)
-	if input.Record.Error != "抽出失敗" || input.UserAlreadyKnows || !input.ModelAlreadyKnows {
+	if input.Record.Error != "抽出失敗" || !input.Record.ShowsOnWhiteboard() || !input.ModelAlreadyKnows {
 		t.Fatal(input)
 	}
 	waitHistory(t, history, "old", "recent")

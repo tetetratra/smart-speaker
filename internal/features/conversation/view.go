@@ -20,6 +20,9 @@ func RecordMessage(record types.ConversationRecord) map[string]any {
 		"error":         record.Error,
 		"created_at":    record.CreatedAt,
 	}
+	if record.Routing != nil {
+		message["routing"] = record.Routing
+	}
 	if !record.StartedAt.IsZero() {
 		message["started_at"] = record.StartedAt
 	}

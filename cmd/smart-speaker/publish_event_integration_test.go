@@ -121,14 +121,14 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 					case types.BrainSource:
 						answerSaved = true
 					case events.Source:
-						if !input.Subscribable || input.ModelShouldRespond != respond || input.Record.Title != "定例会議" ||
+						if !input.Subscribable || input.Record.RequestsBrain() != respond || input.Record.Title != "定例会議" ||
 							input.Record.Text != "定例会議の開始5分前です。" || input.Record.Metadata["kind"] != "meeting_before_start" ||
 							input.Record.ID == "" || input.Record.CreatedAt.IsZero() {
 							t.Fatalf("発行した入力が不正: %#v", input)
 						}
 						eventSeen = true
 					case "publish_event":
-						if input.Subscribable || input.ModelShouldRespond || input.Record.Role != types.RoleTool {
+						if input.Subscribable || input.Record.RequestsBrain() || input.Record.Role != types.RoleTool {
 							t.Fatalf("ツールの実行結果が購読または応答対象になりました: %#v", input)
 						}
 						toolSeen = true

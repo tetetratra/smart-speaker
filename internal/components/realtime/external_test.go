@@ -11,7 +11,7 @@ import (
 )
 
 func testInput(id, text string) types.ConversationInput {
-	return types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleUserPost, Source: types.TextInputSource, Text: text}}
+	return types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleUserPost, Source: types.TextInputSource, Text: text, Routing: &types.ConversationRouting{RealtimeContext: true, Whiteboard: true}}}
 }
 
 func TestContextAdditionDoesNotStartOrInterruptResponse(t *testing.T) {

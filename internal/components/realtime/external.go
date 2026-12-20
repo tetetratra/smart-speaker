@@ -1,15 +1,13 @@
 package realtime
 
 import (
-	"strings"
-
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-// addContext は、応答を求めない記録のうち本人のテキスト投稿だけを会話の参考にする。
+// addContext は、作成元が共有を許可した記録の本文だけを会話AIに渡す。
 // ほかの記録は履歴に残るので、情報が必要な質問には頭脳AIが答えられる。
 func (s *stage) addContext(input types.ConversationInput) {
-	if input.Record.Role != types.RoleUserPost || input.Record.Source != types.TextInputSource || strings.TrimSpace(input.Record.Text) == "" {
+	if !input.Record.SharesWithRealtime() {
 		return
 	}
 	if s.externalRecords == nil {

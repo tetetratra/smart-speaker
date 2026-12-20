@@ -54,7 +54,7 @@ func TestAPIErrorEventsAreRecorded(t *testing.T) {
 					t.Fatal("応答の個別失敗で接続を破棄しました", s.epoch)
 				}
 				input := (<-s.response.Downstream).(types.EventConversationInput)
-				if !strings.Contains(input.Record.Error, "Original API error") || !strings.Contains(input.Record.Error, code) || input.UserAlreadyKnows {
+				if !strings.Contains(input.Record.Error, "Original API error") || !strings.Contains(input.Record.Error, code) || !input.Record.ShowsOnWhiteboard() {
 					t.Fatal(input)
 				}
 			})

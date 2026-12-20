@@ -87,6 +87,10 @@ func (s *Store) snapshotLocked() []types.ConversationRecord {
 }
 
 func cloneRecord(record types.ConversationRecord) types.ConversationRecord {
+	if record.Routing != nil {
+		routing := *record.Routing
+		record.Routing = &routing
+	}
 	record.Images = append([]types.ConversationImage(nil), record.Images...)
 	if record.Metadata != nil {
 		metadata := make(map[string]any, len(record.Metadata))

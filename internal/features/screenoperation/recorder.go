@@ -22,7 +22,7 @@ func New(deliver func(context.Context, types.ConversationInput) error) Recorder 
 	return func(ctx context.Context, title, text string) {
 		// 応答・割り込みを起こさず、履歴を保存して次の会話の判断材料にする。
 		input := types.ConversationInput{Record: types.ConversationRecord{
-			Role: types.RoleSystem, Source: Source, Title: title, Text: "画面操作で" + text, CreatedAt: time.Now(),
+			Role: types.RoleSystem, Source: Source, Title: title, Text: "画面操作で" + text, CreatedAt: time.Now(), Routing: &types.ConversationRouting{Whiteboard: true},
 		}}
 		if err := deliver(ctx, input); err != nil {
 			log.Printf("画面操作: 記録を届けられません: %v", err)

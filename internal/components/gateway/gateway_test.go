@@ -23,7 +23,7 @@ func TestDeliverFlowsAsEventsInOrder(t *testing.T) {
 		select {
 		case e := <-g.Stage().Downstream:
 			input, ok := e.(types.EventConversationInput)
-			if !ok || input.Record.ID != want || input.ModelShouldRespond {
+			if !ok || input.Record.ID != want || input.Record.RequestsBrain() {
 				t.Fatal(e)
 			}
 		case <-ctx.Done():
