@@ -13,6 +13,7 @@ import { screenFromMessage, useScreen } from './routes'
 import { LiveScreen } from './LiveScreen'
 import { ConversationHistoryScreen } from '../features/conversation/ConversationHistoryScreen'
 import { SettingsScreen } from './SettingsScreen'
+import { ShellInspectorScreen } from '../plugins/shell/ShellInspectorScreen'
 
 // App は画面をまたいで生きる状態（音声接続・まどろみ・テーマ・再生音量）を持ち、機能どうしをつなぐ。
 // 再生音量を音声接続の音量へ、受信メッセージを画面の切り替えへつなぐ。
@@ -35,6 +36,7 @@ export function App() {
       </div>
       {screen === 'history' && <ConversationHistoryScreen records={voice.state.records} connection={voice.state.connection} onBack={goLive} />}
       {screen === 'usage' && <UsageScreen onBack={goLive} />}
+      {screen === 'shell' && <ShellInspectorScreen onBack={goLive} />}
       {screen === 'memory' && <MemoryScreen onBack={goLive} />}
       {screen === 'actions' && <ActionScreen onBack={goLive} />}
       {screen === 'schedules' && <ScheduleScreen onBack={goLive} />}
@@ -55,6 +57,7 @@ export function App() {
           onRenameDisplay={voice.setDisplayName}
           playbackVolumeLevel={playbackVolumeLevel}
           onPlaybackVolumeChange={setPlaybackVolumeLevel}
+          onOpenShell={() => navigate('shell')}
           onBack={goLive}
         />
       )}
