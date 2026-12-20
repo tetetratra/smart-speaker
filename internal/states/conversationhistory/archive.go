@@ -36,6 +36,9 @@ func (s *Store) ArchivePrefix(old []types.ConversationRecord) error {
 	}
 	s.records, s.version = next, archivedVersion
 	s.advanceFirstActive()
+	if s.currentStart < s.firstActive {
+		s.currentStart = s.firstActive
+	}
 	return nil
 }
 

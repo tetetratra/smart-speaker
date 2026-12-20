@@ -83,11 +83,17 @@ func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespon
 }
 
 func (s *Service) Since(since time.Time) []types.ConversationRecord {
+	result, _ := s.SinceWithBoundary(since)
+	return result
+}
+
+func (s *Service) SinceWithBoundary(since time.Time) ([]types.ConversationRecord, string) {
 	result := []types.ConversationRecord{}
-	for _, record := range s.History.Snapshot() {
+	records, _, startID := s.History.ConversationSnapshot()
+	for _, record := range records {
 		if !record.CreatedAt.Before(since) {
 			result = append(result, record)
 		}
 	}
-	return result
+	return result, startID
 }

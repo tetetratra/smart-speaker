@@ -24,6 +24,7 @@ export type ConversationRecord = {
   arguments?: string
   output?: string
   error?: string
+  omit_from_past_history?: boolean
   created_at: string
 }
 
@@ -48,7 +49,7 @@ export type VADWaitingMessage = { type: 'vad_waiting'; waiting: boolean }
 
 export type SpeechStartMessage = { type: 'speech_start' }
 export type SpeechEndMessage = { type: 'speech_end' }
-export type ConversationRecordsMessage = { type: 'conversation_records'; records: ConversationRecord[] }
+export type ConversationRecordsMessage = { type: 'conversation_records'; records: ConversationRecord[]; current_conversation_start_id?: string }
 
 // Display は /ws/chat に接続中の端末。active は会話の音声（マイク入力と読み上げ）を受け持っている端末、self はこの端末。
 export type Display = { name: string; active: boolean; self: boolean }

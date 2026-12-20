@@ -14,6 +14,8 @@ type Tool struct {
 	Operation string
 }
 
+func (t *Tool) OmitFromPastHistory() bool { return t.Operation == "list_actions" }
+
 func (t *Tool) Name() string { return t.Operation }
 func (t *Tool) Definition() map[string]any {
 	properties := map[string]any{}

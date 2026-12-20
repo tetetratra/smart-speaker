@@ -262,7 +262,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			// ツールの実行はユーザーがまだ知らないので、画面に出す。
 			s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool, Text: c.Name + ": " + arguments + " → " + output,
 				GenerationID: req.GenerationID, Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)),
-				CallID: c.CallID, StartedAt: result.StartedAt, Arguments: arguments, Output: output, Error: types.OutputError(output)}, false)
+				CallID: c.CallID, StartedAt: result.StartedAt, OmitFromPastHistory: result.OmitFromPastHistory, Arguments: arguments, Output: output, Error: types.OutputError(output)}, false)
 			if readAloud != "" && types.OutputError(output) == "" {
 				// すでに音読する本文があるので、モデルに答えを作らせ直さない。
 				s.reply(ctx, req, readAloud, "", sender, "", followUp)
@@ -340,7 +340,8 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.RawMessage, checkpointCandidate, error) {
 	order, previous := s.checkpoint.snapshot()
 	candidate := checkpointCandidate{order: order}
-	records, imageURLs, err := s.cfg.History.SnapshotWithImages()
+	records, pastCount, _ := s.cfg.History.ConversationSnapshot()
+	imageURLs, err := s.cfg.History.ImageURLs(records)
 	if err != nil {
 		return nil, candidate, err
 	}
@@ -377,20 +378,33 @@ func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.Ra
 			}
 			ends = append(ends, len(content))
 		}
-		candidate.value, err = makeCheckpoint(s.cfg.Endpoint, settings, records, content)
+		candidate.value.historyCheckpoint, err = makeCheckpoint(s.cfg.Endpoint, settings, records, content)
 		if err != nil {
 			return nil, candidate, err
 		}
-		// 一致した前回の末尾と今回の末尾にだけ境目を置く。添付がある記録は最後の画像まで含める。
-		if previous.Count > 0 && previous.Count < len(records) {
-			end := ends[previous.Count-1]
-			prefix, err := makeCheckpoint(s.cfg.Endpoint, settings, records[:previous.Count], content[:end])
+		if pastCount > 0 {
+			candidate.value.Finalized, err = makeCheckpoint(s.cfg.Endpoint, settings, records[:pastCount], content[:ends[pastCount-1]])
 			if err != nil {
 				return nil, candidate, err
 			}
-			if prefix == previous {
-				content[end-1].(map[string]any)["prompt_cache_breakpoint"] = map[string]any{"mode": "explicit"}
+		}
+		// 長期メモリ・履歴末尾・確定末尾のほかに置ける境目は1個。切り替え直後は前の確定末尾を優先する。
+		for _, checkpoint := range []historyCheckpoint{previous.Finalized, previous.historyCheckpoint} {
+			if checkpoint.Count <= 0 || checkpoint.Count >= len(records) || checkpoint.Count == pastCount {
+				continue
 			}
+			end := ends[checkpoint.Count-1]
+			prefix, err := makeCheckpoint(s.cfg.Endpoint, settings, records[:checkpoint.Count], content[:end])
+			if err != nil {
+				return nil, candidate, err
+			}
+			if prefix == checkpoint {
+				content[end-1].(map[string]any)["prompt_cache_breakpoint"] = map[string]any{"mode": "explicit"}
+				break
+			}
+		}
+		if pastCount > 0 {
+			content[ends[pastCount-1]-1].(map[string]any)["prompt_cache_breakpoint"] = map[string]any{"mode": "explicit"}
 		}
 		content[len(content)-1].(map[string]any)["prompt_cache_breakpoint"] = map[string]any{"mode": "explicit"}
 	}

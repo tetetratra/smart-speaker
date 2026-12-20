@@ -96,7 +96,7 @@ func TestBuildConfigDefaults(t *testing.T) {
 	if cfg.ConversationQuietAfter != 5*time.Minute {
 		t.Errorf("ConversationQuietAfter = %s", cfg.ConversationQuietAfter)
 	}
-	if cfg.Memory.HistoryMaxBytes != 1_500_000 || cfg.Memory.HistoryRetainBytes != 500_000 {
+	if cfg.Memory.HistoryMaxBytes != 500_000 || cfg.Memory.HistoryRetainBytes != 200_000 {
 		t.Errorf("Memory = %+v", cfg.Memory)
 	}
 	if len(cfg.RTCIceAdvertiseIPs) != 0 {
@@ -197,9 +197,9 @@ func TestBuildConfigHistoryLimitOmitsHysteresisOnlyForPositiveOverride(t *testin
 		high int
 		low  int
 	}{
-		{"", 1_500_000, 500_000},
-		{"memory:\n  history_max_bytes: 0\n", 1_500_000, 500_000},
-		{"memory:\n  history_max_bytes: -1\n", 1_500_000, 500_000},
+		{"", 500_000, 200_000},
+		{"memory:\n  history_max_bytes: 0\n", 500_000, 200_000},
+		{"memory:\n  history_max_bytes: -1\n", 500_000, 200_000},
 		{"memory:\n  history_max_bytes: 1500000\n", 1_500_000, 1_500_000},
 	} {
 		cfg := mustLoadFromYAML(t, tc.yaml, minimalEnv)

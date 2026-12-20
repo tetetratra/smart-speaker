@@ -174,8 +174,8 @@ func TestOlderCompletionDoesNotReplaceCheckpoint(t *testing.T) {
 	s.load(path)
 	old, _ := s.snapshot()
 	recent, _ := s.snapshot()
-	s.commit(checkpointCandidate{order: recent, value: historyCheckpoint{Count: 2, Digest: strings.Repeat("b", 64)}})
-	s.commit(checkpointCandidate{order: old, value: historyCheckpoint{Count: 1, Digest: strings.Repeat("a", 64)}})
+	s.commit(checkpointCandidate{order: recent, value: checkpointFile{historyCheckpoint: historyCheckpoint{Count: 2, Digest: strings.Repeat("b", 64)}}})
+	s.commit(checkpointCandidate{order: old, value: checkpointFile{historyCheckpoint: historyCheckpoint{Count: 1, Digest: strings.Repeat("a", 64)}}})
 	reopened := &checkpointStore{}
 	reopened.load(path)
 	if _, got := reopened.snapshot(); got.Count != 2 || got.Digest != strings.Repeat("b", 64) {
@@ -191,7 +191,7 @@ func TestCheckpointRetriesAfterWriteDirectoryRecovers(t *testing.T) {
 	path := filepath.Join(dir, "brain-history-prefix.json")
 	s := &checkpointStore{}
 	s.load(path)
-	value := historyCheckpoint{Count: 1, Digest: strings.Repeat("a", 64)}
+	value := checkpointFile{historyCheckpoint: historyCheckpoint{Count: 1, Digest: strings.Repeat("a", 64)}}
 	first, _ := s.snapshot()
 	s.commit(checkpointCandidate{order: first, value: value})
 	next, got := s.snapshot()
@@ -207,4 +207,102 @@ func TestCheckpointRetriesAfterWriteDirectoryRecovers(t *testing.T) {
 	if _, got := reopened.snapshot(); got != value {
 		t.Fatalf("同じ境目でも保存を再試行する: %v", got)
 	}
+}
+
+func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
+	cfg := testStage(t, &fakeAPI{}, &lightTool{}).cfg
+	dir := t.TempDir()
+	path := filepath.Join(dir, "history.json")
+	cfg.HistoryCheckpointPath = filepath.Join(dir, "prefix.json")
+	var err error
+	cfg.History, err = conversationhistory.NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Unix(2, 0)
+	for _, r := range []types.ConversationRecord{
+		{ID: "one", Role: types.RoleUser, Text: "残す内容", CreatedAt: start},
+		{ID: "temp", Role: types.RoleTool, Text: "取り除く応答", CreatedAt: start.Add(time.Second), OmitFromPastHistory: true},
+	} {
+		if err := cfg.History.Append(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	makeStage := func() *stage {
+		t.Helper()
+		s := &stage{cfg: cfg}
+		s.checkpoint.load(cfg.HistoryCheckpointPath)
+		return s
+	}
+	s := makeStage()
+	settings := s.requestSettings(nil)
+	if _, checkpoint, err := s.prompt(types.BrainRequest{}, settings); err != nil {
+		t.Fatal(err)
+	} else {
+		s.checkpoint.commit(checkpoint)
+	}
+	second := start.Add(conversationhistory.ChunkGap)
+	if err := cfg.History.Append(types.ConversationRecord{ID: "two", Role: types.RoleUser, Text: "現在の話題", CreatedAt: second}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.History.Append(types.ConversationRecord{ID: "late", Role: types.RoleBackground, Text: "遅れて来た全文", StartedAt: start.Add(time.Second), CreatedAt: second.Add(time.Second), OmitFromPastHistory: true}); err != nil {
+		t.Fatal(err)
+	}
+	toParts := func(raw json.RawMessage) []map[string]any {
+		t.Helper()
+		var x struct{ Content []map[string]any }
+		if err := json.Unmarshal(raw, &x); err != nil {
+			t.Fatal(err)
+		}
+		return x.Content
+	}
+	raw, checkpoint, err := s.prompt(types.BrainRequest{}, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "取り除く応答") || strings.Contains(string(raw), "遅れて来た全文") {
+		t.Fatal(string(raw))
+	}
+	s.checkpoint.commit(checkpoint)
+	first := toParts(raw)
+	if first[2]["prompt_cache_breakpoint"] == nil {
+		t.Fatal(first)
+	}
+	cfg.History, err = conversationhistory.NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.History.Append(types.ConversationRecord{ID: "three", Role: types.RoleUser, Text: "現在の続き", CreatedAt: second.Add(2 * time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	fresh := makeStage()
+	restarted, thirdCheckpoint, err := fresh.prompt(types.BrainRequest{Input: &types.ConversationRecord{Text: "遅れて来た全文"}}, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumed := toParts(restarted)
+	if !reflect.DeepEqual(first[:3], resumed[:3]) || resumed[3]["prompt_cache_breakpoint"] == nil || !strings.Contains(resumed[len(resumed)-1]["text"].(string), "遅れて来た全文") {
+		t.Fatal(resumed)
+	}
+	fresh.checkpoint.commit(thirdCheckpoint)
+	if err := cfg.History.Append(types.ConversationRecord{ID: "temp2", Role: types.RoleTool, Text: "二度目に取り除く結果", CreatedAt: second.Add(3 * time.Second), OmitFromPastHistory: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, beforeThird, err := fresh.prompt(types.BrainRequest{}, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh.checkpoint.commit(beforeThird)
+	if err := cfg.History.Append(types.ConversationRecord{ID: "four", Role: types.RoleUser, Text: "次の話題", CreatedAt: second.Add(conversationhistory.ChunkGap + 2*time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	third, _, err := makeStage().prompt(types.BrainRequest{}, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rollover := toParts(third)
+	if !reflect.DeepEqual(first[:3], rollover[:3]) || rollover[4]["prompt_cache_breakpoint"] == nil || strings.Contains(string(third), "二度目に取り除く結果") {
+		t.Fatal(rollover)
+	}
+
 }

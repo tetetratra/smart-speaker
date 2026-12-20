@@ -377,3 +377,17 @@ test('発話検知の待機をサーバーから受け取り、接続エラー�
   assert.equal(sessionReducer(state, { type: 'closed' }).vadWaiting, false)
   assert.equal(sessionReducer(state, { type: 'connecting' }).vadWaiting, false)
 })
+
+test('サーバーが新しい会話を始めたら過去の対象だけを取り除く', () => {
+  const state = run(message({ type: 'conversation_records', current_conversation_start_id: 'first', records: [
+    record('first','user','前の会話',1),
+    { ...record('temporary','tool','いまだけ',1), omit_from_past_history: true },
+    record('ordinary','tool','残す結果',1),
+  ] }))
+  const next = sessionReducer(state, message({ type: 'conversation_records', current_conversation_start_id: 'next', records: [
+    record('next','user','今回の会話',2),
+    { ...record('current-tool','tool','まだ表示する',2), omit_from_past_history: true },
+  ] }))
+  assert.deepEqual([...next.records.keys()], ['first', 'ordinary', 'next', 'current-tool'])
+  assert.equal(next.currentConversationStartId, 'next')
+})

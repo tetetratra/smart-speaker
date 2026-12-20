@@ -31,6 +31,8 @@ type Tool struct {
 	Operation string
 }
 
+func (t *Tool) OmitFromPastHistory() bool { return t.Operation == "list_memories" }
+
 func (t *Tool) Name() string { return t.Operation }
 
 func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, error) {

@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
+	"time"
 
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -14,21 +16,25 @@ import (
 const (
 	initialVersion  = 1
 	archivedVersion = 2
+	// ChunkGap は新しい会話と、メモリ化する会話の塊を分ける同じ境目。
+	ChunkGap = 30 * time.Minute
 )
 
 // Store は会話履歴の正本です。記録係（conversationrecorder）が記録し、再接続時の文脈の復元と古い履歴のメモリ化に使います。
 // 原本は一つのファイルに残し、通常の応答・画面・メモリ化には未アーカイブの記録だけを渡します。
 type Store struct {
-	mu          sync.RWMutex
-	path        string
-	version     int
-	records     []storedRecord
-	firstActive int // 先頭のアーカイブ済み記録を通常の読み出しで走査しないための位置。
+	mu           sync.RWMutex
+	path         string
+	version      int
+	records      []storedRecord
+	currentStart int // 今の会話の先頭位置。保存するのは位置ではなく記録ID。
+	firstActive  int // 先頭のアーカイブ済み記録を通常の読み出しで走査しないための位置。
 }
 
 type filePayload struct {
-	Version int            `json:"version"`
-	Records []storedRecord `json:"records"`
+	Version        int            `json:"version"`
+	Records        []storedRecord `json:"records"`
+	CurrentStartID string         `json:"current_conversation_start_id,omitempty"`
 }
 
 type storedRecord struct {
@@ -60,6 +66,17 @@ func NewStore(path string) (*Store, error) {
 	}
 	store := &Store{path: path, version: disk.Version, records: disk.Records}
 	store.advanceFirstActive()
+	store.currentStart = store.firstActive
+	for i := store.firstActive; i < len(store.records); i++ {
+		if disk.CurrentStartID != "" {
+			if store.records[i].ID == disk.CurrentStartID {
+				store.currentStart = i
+				break
+			}
+		} else if i > store.firstActive && store.records[i].CreatedAt.Sub(store.records[i-1].CreatedAt) >= ChunkGap {
+			store.currentStart = i
+		}
+	}
 	return store, nil
 }
 
@@ -111,17 +128,70 @@ func cloneFlag(flag *bool) *bool {
 	return &value
 }
 
-// Append は記録を末尾に足す。記録は足すだけで、あとから書き換えない。
+// ConversationSnapshot は過去と今回を同じ読み出し時点から返す。
+func (s *Store) ConversationSnapshot() (records []types.ConversationRecord, pastCount int, currentStartID string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	records = s.snapshotLocked()
+	for i := s.firstActive; i < s.currentStart; i++ {
+		if !s.records[i].Archived {
+			pastCount++
+		}
+	}
+	if s.currentStart < len(s.records) {
+		currentStartID = s.records[s.currentStart].ID
+	}
+	return
+}
+
+// Append は記録を末尾に足す。
 func (s *Store) Append(record types.ConversationRecord) error {
+	_, _, err := s.AppendToConversation(record)
+	return err
+}
+
+// AppendToConversation は次の会話が始まったときだけ、前の会話を確定する。
+// 後から届く一時的なツール結果は呼び出した会話に属する。記録しなくても、呼び出し元への入力は流す。
+func (s *Store) AppendToConversation(record types.ConversationRecord) (visible bool, currentStartID string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.currentStart < len(s.records) {
+		current := s.records[s.currentStart]
+		currentStartID = current.ID
+		if record.OmitFromPastHistory && !record.StartedAt.IsZero() && record.StartedAt.Before(current.CreatedAt) {
+			return false, currentStartID, nil
+		}
+		if !record.OmitFromPastHistory {
+			for i := len(s.records) - 1; i >= s.currentStart; i-- {
+				previous := s.records[i]
+				if previous.OmitFromPastHistory {
+					continue
+				}
+				if record.CreatedAt.Sub(previous.CreatedAt) >= ChunkGap {
+					kept := slices.DeleteFunc(slices.Clone(s.records[s.currentStart:]), func(old storedRecord) bool {
+						return old.OmitFromPastHistory
+					})
+					s.records = append(slices.Clone(s.records[:s.currentStart]), kept...)
+					s.currentStart = len(s.records)
+					currentStartID = record.ID
+				}
+				break
+			}
+		}
+	} else {
+		currentStartID = record.ID
+	}
 	s.records = append(s.records, storedRecord{ConversationRecord: cloneRecord(record)})
-	return s.saveLocked(s.records, s.version)
+	return true, currentStartID, s.saveLocked(s.records, s.version)
 }
 
 // saveLocked は画像の実体を除く全記録を、アーカイブ状態と一緒に置き換える。
 func (s *Store) saveLocked(records []storedRecord, version int) error {
-	raw, err := json.Marshal(filePayload{Version: version, Records: records})
+	startID := ""
+	if s.currentStart < len(records) && !records[s.currentStart].Archived {
+		startID = records[s.currentStart].ID
+	}
+	raw, err := json.Marshal(filePayload{Version: version, Records: records, CurrentStartID: startID})
 	if err != nil {
 		return err
 	}

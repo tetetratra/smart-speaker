@@ -31,6 +31,9 @@ func RecordMessage(record types.ConversationRecord) map[string]any {
 			message[key] = *value
 		}
 	}
+	if record.OmitFromPastHistory {
+		message["omit_from_past_history"] = true
+	}
 	if !record.StartedAt.IsZero() {
 		message["started_at"] = record.StartedAt
 	}
