@@ -91,15 +91,14 @@ func TestConversationGroupingAndKnownUsage(t *testing.T) {
 	add(12, event{Kind: "close"})
 	add(13, event{Kind: "input", ID: "outside", Images: 1})
 	add(13, event{Kind: "start_call", ID: "m1", Source: "memory", Call: &Call{ID: "m1", AI: Memory, Status: "pending"}})
-	location := time.FixedZone("JST", 9*60*60)
-	window := s.snapshot(start.Add(-time.Minute), start.Add(time.Hour), location, "")
-	if len(window.Rows) != 4 || window.Day["2026-12-20"].Calls != 1 || window.Day["2026-12-21"].Calls != 4 {
+	window := s.snapshot("")
+	if len(window.Rows) != 4 {
 		t.Fatalf("%+v", window)
 	}
 	mux := http.NewServeMux()
 	RegisterHTTP(mux, s)
 	response := httptest.NewRecorder()
-	mux.ServeHTTP(response, httptest.NewRequest("GET", "/api/ai-usage?id=g1&from=2026-12-20T14:00:00Z&to=2026-12-20T16:00:00Z", nil))
+	mux.ServeHTTP(response, httptest.NewRequest("GET", "/api/ai-usage?id=g1", nil))
 	var report Report
 	if err := json.NewDecoder(response.Body).Decode(&report); err != nil || len(report.Rows) != 1 {
 		t.Fatalf("HTTP %d %+v: %v", response.Code, report, err)
@@ -142,7 +141,7 @@ func TestJournalReopensWithoutMovingOldAttribution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := again.snapshot(time.Now().Add(-time.Hour), time.Now().Add(time.Hour), time.UTC, "")
+	r := again.snapshot("")
 	if len(r.Rows) != 1 || r.Rows[0].End == nil || r.Rows[0].AI[Brain].Calls != 1 {
 		t.Fatalf("%+v", r)
 	}

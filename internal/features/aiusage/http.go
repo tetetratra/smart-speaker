@@ -70,7 +70,6 @@ type Row struct {
 	Start        time.Time           `json:"start"`
 	End          *time.Time          `json:"end,omitempty"`
 	Source       string              `json:"source"`
-	Sources      map[string]int      `json:"sources,omitempty"`
 	Voice        int                 `json:"voice"`
 	Text         int                 `json:"text"`
 	Images       int                 `json:"images"`
@@ -85,34 +84,25 @@ type Row struct {
 }
 
 type Report struct {
-	Rows     []*Row              `json:"rows"`
-	Day      map[string]*Summary `json:"days"`
-	Dropped  uint64              `json:"dropped"`
-	Degraded bool                `json:"degraded"`
+	Rows     []*Row `json:"rows"`
+	Dropped  uint64 `json:"dropped"`
+	Degraded bool   `json:"degraded"`
 }
 
-func (s *Store) snapshot(from, to time.Time, dayLocation *time.Location, id string) Report {
+func (s *Store) snapshot(id string) Report {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	report := Report{Rows: []*Row{}, Day: map[string]*Summary{}, Dropped: s.dropped.Load(), Degraded: s.failed.Load() || s.limited.Load()}
-	inRange := func(t time.Time) bool { return !t.Before(from) && t.Before(to) }
+	report := Report{Rows: []*Row{}, Dropped: s.dropped.Load(), Degraded: s.failed.Load() || s.limited.Load()}
 	rows := map[string]*Row{}
 	for k, g := range s.groups {
-		if id != "" && id != k || !inRange(g.Start) {
+		if id != "" && id != k {
 			continue
 		}
-		sources := make(map[string]int, len(g.Sources))
-		for a, n := range g.Sources {
-			sources[a] = n
-		}
-		rows[k] = &Row{ID: k, Start: g.Start, End: g.End, Source: g.Source, Sources: sources, AI: map[string]*Summary{}, Voice: sources["voice"]}
+		rows[k] = &Row{ID: k, Start: g.Start, End: g.End, Source: g.Source, AI: map[string]*Summary{}, Voice: g.Voice}
 	}
 	// 集計対象の会話とは別に、帰属が不明な処理も実行日ごとに表示する。
 	other := func(source string, t time.Time) *Row {
-		if !inRange(t) {
-			return nil
-		}
-		key := source + "/" + t.In(dayLocation).Format("2006-01-02")
+		key := source + "/" + t.In(time.Local).Format("2006-01-02")
 		if id != "" && id != key {
 			return nil
 		}
@@ -200,13 +190,6 @@ func (s *Store) snapshot(from, to time.Time, dayLocation *time.Location, id stri
 			r = other(source, e.At)
 		}
 		c := e.Call
-		if inRange(e.At) {
-			day := e.At.In(dayLocation).Format("2006-01-02")
-			if report.Day[day] == nil {
-				report.Day[day] = &Summary{}
-			}
-			report.Day[day].add(c)
-		}
 		if r == nil {
 			continue
 		}
@@ -248,27 +231,7 @@ func RegisterHTTP(mux *http.ServeMux, s *Store) {
 			http.Error(w, errUnavailable.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		q := r.URL.Query()
-		to := time.Now().AddDate(0, 0, 1)
-		from := to.AddDate(0, 0, -8)
-		var err error
-		if val := q.Get("from"); val != "" {
-			from, err = time.Parse(time.RFC3339, val)
-		}
-		if err == nil {
-			if val := q.Get("to"); val != "" {
-				to, err = time.Parse(time.RFC3339, val)
-			}
-		}
-		dayLocation := time.Local
-		if tz := q.Get("time_zone"); tz != "" && err == nil {
-			dayLocation, err = time.LoadLocation(tz)
-		}
-		if err != nil || !from.Before(to) || to.Sub(from) > 32*24*time.Hour {
-			http.Error(w, "32日以内の有効な期間を指定してください", http.StatusBadRequest)
-			return
-		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(s.snapshot(from, to, dayLocation, q.Get("id")))
+		_ = json.NewEncoder(w).Encode(s.snapshot(r.URL.Query().Get("id")))
 	})
 }
