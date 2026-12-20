@@ -54,6 +54,8 @@ type BrainConfig struct {
 	ReasoningEffort string
 	// Endpoint はテスト用の Responses API の接続先。空なら OpenAI の公式エンドポイント。
 	Endpoint string
+	// HistoryCheckpointPath は前回の履歴キャッシュの境目を保存する内部パス。
+	HistoryCheckpointPath string
 }
 
 // DecodePluginConfig は、config.yaml の plugins.<name> の中身を v に読み込む。
@@ -271,9 +273,10 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		RealtimeNoiseReduction: stringOr(file.OpenAI.Realtime.NoiseReduction, "far_field"),
 		RealtimeEndpoint:       strings.TrimSpace(file.OpenAI.Realtime.Endpoint),
 		Brain: BrainConfig{
-			Endpoint:        strings.TrimSpace(file.OpenAI.Brain.Endpoint),
-			Model:           stringOr(file.OpenAI.Brain.Model, "gpt-6.1-terra"),
-			ReasoningEffort: stringOr(file.OpenAI.Brain.ReasoningEffort, "low"),
+			Endpoint:              strings.TrimSpace(file.OpenAI.Brain.Endpoint),
+			Model:                 stringOr(file.OpenAI.Brain.Model, "gpt-6.1-terra"),
+			ReasoningEffort:       stringOr(file.OpenAI.Brain.ReasoningEffort, "low"),
+			HistoryCheckpointPath: filepath.Join(dataDir, "brain-history-prefix.json"),
 		},
 		WakeModeStorePath:       stringOr(file.Wake.StorePath, filepath.Join(dataDir, "wake-mode.json")),
 		ThemeStorePath:          filepath.Join(dataDir, "theme.json"),

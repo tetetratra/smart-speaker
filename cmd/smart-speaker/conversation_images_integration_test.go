@@ -67,7 +67,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 			return
 		}
 		if payload.Instructions != "頭脳AIの指示" || payload.Previous != "" ||
-			!maps.Equal(payload.Cache, map[string]string{"mode": "explicit", "ttl": "30m"}) ||
+			!maps.Equal(payload.Cache, map[string]string{"mode": "explicit", "ttl": "12h"}) ||
 			len(payload.Input) != 1 || payload.Input[0].Role != types.RoleUser {
 			http.Error(w, "request envelope changed", 400)
 			return

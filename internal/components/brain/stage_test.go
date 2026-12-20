@@ -259,10 +259,11 @@ func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 	s := testStage(t, &fakeAPI{}, &lightTool{})
 	parts := func() []map[string]any {
 		var m map[string]any
-		raw, err := s.prompt(types.BrainRequest{})
+		raw, candidate, err := s.prompt(types.BrainRequest{}, s.requestSettings(nil))
 		if err != nil {
 			t.Fatal(err)
 		}
+		s.checkpoint.commit(candidate)
 		_ = json.Unmarshal(raw, &m)
 		var out []map[string]any
 		for _, part := range m["content"].([]any) {
