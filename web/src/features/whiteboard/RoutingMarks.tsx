@@ -16,11 +16,10 @@ function Glyph({ mark }: { mark: Mark }) {
 }
 
 export function RoutingMarks({ entry }: { entry: HistoryEntry }) {
-  const marks = activeRoutingMarks(entry)
-  if (marks.length === 0) return null
   return <span className="history-routing-marks">
-    {marks.map(mark =>
-      <span key={mark.key} role="img" aria-label={mark.label} aria-description={markHelp(mark)} title={markHelp(mark) ?? mark.label}>
+    {activeRoutingMarks(entry).map(mark =>
+      <span key={mark.key} role="img" aria-label={mark.label} aria-description={markHelp(mark)} title={markHelp(mark) ?? mark.label}
+        style={{ gridColumn: routingMarks.indexOf(mark) + 1 }}>
         <Glyph mark={mark} />
       </span>
     )}

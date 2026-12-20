@@ -1,10 +1,12 @@
 .history-routing-marks {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, 13px);
   align-items: center;
   gap: 3px;
   flex: none;
 }
 .history-routing-marks span {
+  grid-row: 1;
   display: inline-flex;
 }
 .history-routing-marks svg, .history-routing-legend svg {
