@@ -23,12 +23,19 @@ export type UsageRow = {
 export type Report = {rows: UsageRow[], days: Record<string, Stats>, dropped: number, degraded: boolean}
 
 const count = new Intl.NumberFormat('ja-JP')
-const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: 4, maximumFractionDigits: 8})
+export const DISPLAY_JPY_PER_USD = 160
+const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2})
+const yen = new Intl.NumberFormat('ja-JP', {maximumFractionDigits: 0})
 
 export const formatTokens = (stat?: NumberStat) =>
   !stat ? '0' : stat.unknown ? (stat.value ? count.format(stat.value) + '＋?' : '不明') : count.format(stat.value)
-export const formatCost = (value: number, unknown: number) =>
-  unknown ? (value ? usd.format(value) + '＋?' : '不明') : usd.format(value)
+export function formatCost(value: number | undefined, unknown: number) {
+  if (value === undefined || unknown > 0 && value === 0) return {usd: '不明'}
+  return {
+    usd: usd.format(value) + (unknown > 0 ? '＋?' : ''),
+    yen: `(${yen.format(value * DISPLAY_JPY_PER_USD)}円)`,
+  }
+}
 export const formatCache = (stats?: Stats) => {
   if (!stats || !stats.input.value && !stats.input.unknown) return '—'
   if (stats.input.unknown || stats.cache.unknown) return '不明'
