@@ -21,7 +21,8 @@ const (
 )
 
 // Store は会話履歴の正本です。記録係（conversationrecorder）が記録し、再接続時の文脈の復元と古い履歴のメモリ化に使います。
-// 原本は一つのファイルに残し、通常の応答・画面・メモリ化には未アーカイブの記録だけを渡します。
+// 次の会話に持ち越さない記録を除き、原本は一つのファイルに残します。
+// 通常の応答・画面・メモリ化には未アーカイブの記録だけを渡します。
 type Store struct {
 	mu           sync.RWMutex
 	path         string
@@ -161,22 +162,13 @@ func (s *Store) AppendToConversation(record types.ConversationRecord) (visible b
 		if record.OmitFromPastHistory && !record.StartedAt.IsZero() && record.StartedAt.Before(current.CreatedAt) {
 			return false, currentStartID, nil
 		}
-		if !record.OmitFromPastHistory {
-			for i := len(s.records) - 1; i >= s.currentStart; i-- {
-				previous := s.records[i]
-				if previous.OmitFromPastHistory {
-					continue
-				}
-				if record.CreatedAt.Sub(previous.CreatedAt) >= ChunkGap {
-					kept := slices.DeleteFunc(slices.Clone(s.records[s.currentStart:]), func(old storedRecord) bool {
-						return old.OmitFromPastHistory
-					})
-					s.records = append(slices.Clone(s.records[:s.currentStart]), kept...)
-					s.currentStart = len(s.records)
-					currentStartID = record.ID
-				}
-				break
-			}
+		if startsConversation(record) && record.CreatedAt.Sub(s.lastConversationActivity()) >= ChunkGap {
+			kept := slices.DeleteFunc(slices.Clone(s.records[s.currentStart:]), func(old storedRecord) bool {
+				return old.OmitFromPastHistory
+			})
+			s.records = append(slices.Clone(s.records[:s.currentStart]), kept...)
+			s.currentStart = len(s.records)
+			currentStartID = record.ID
 		}
 	} else {
 		currentStartID = record.ID

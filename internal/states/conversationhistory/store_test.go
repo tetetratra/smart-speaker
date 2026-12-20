@@ -235,7 +235,7 @@ func TestTemporaryRecordsSurviveRestartUntilNextConversation(t *testing.T) {
 	if len(got) != 3 || !got[2].OmitFromPastHistory || n != 0 || boundary != "one" {
 		t.Fatal(got, n, boundary)
 	}
-	save(types.ConversationRecord{ID: "next", CreatedAt: start.Add(ChunkGap + time.Second)})
+	save(types.ConversationRecord{ID: "next", Role: types.RoleUserPost, CreatedAt: start.Add(ChunkGap + time.Second)})
 	reopen()
 	got, n, boundary = s.ConversationSnapshot()
 	if len(got) != 3 || n != 2 || boundary != "next" || got[1].ID != "unmarked" {
@@ -243,5 +243,30 @@ func TestTemporaryRecordsSurviveRestartUntilNextConversation(t *testing.T) {
 	}
 	if originals := allOriginals(t, s); len(originals) != 3 {
 		t.Fatal(originals)
+	}
+}
+
+func TestPassiveEventsLeaveConversationOpenUntilAnInput(t *testing.T) {
+	s, _ := newTestStore(t)
+	start := time.Unix(10, 0)
+	for _, r := range []types.ConversationRecord{
+		{ID: "first", Role: types.RoleUserPost, CreatedAt: start},
+		{ID: "detail", Role: types.RoleTool, CreatedAt: start.Add(time.Second), OmitFromPastHistory: true},
+		{ID: "notice", Role: types.RoleSystem, CreatedAt: start.Add(ChunkGap + time.Second)},
+	} {
+		if err := s.Append(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, past, boundary := s.ConversationSnapshot(); len(got) != 3 || past != 0 || boundary != "first" {
+		t.Fatal(got, past, boundary)
+	}
+	if err := s.Append(types.ConversationRecord{ID: "next", Role: types.RoleUserPost, CreatedAt: start.Add(ChunkGap + 2*time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, past, boundary := s.ConversationSnapshot(); len(got) != 3 || past != 2 || boundary != "next" || got[1].ID != "notice" {
+		t.Fatal(got, past, boundary)
+	} else if chunks := SplitChunks(got); len(chunks) != 2 || len(chunks[0]) != 2 {
+		t.Fatal(chunks)
 	}
 }
