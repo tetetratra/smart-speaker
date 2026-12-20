@@ -491,6 +491,55 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		return
 	}
 
+	// 画像は先に画面と同じ経路で保存し、その場では発話も頭脳AIの呼び出しもしない。
+	brainBeforeImage := brainCalls.Load()
+	postJSON(http.MethodPost, "/api/conversation/user", `{"images":["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC"],"model_should_respond":false}`, http.StatusAccepted)
+	saved := false
+	for !saved {
+		m := read()
+		if m["type"] != "conversation_records" {
+			continue
+		}
+		for _, record := range m["records"].([]any) {
+			r := record.(map[string]any)
+			if images, _ := r["images"].([]any); r["role"] == "user_post" && len(images) == 1 {
+				saved = true
+			}
+		}
+	}
+	if brainCalls.Load() != brainBeforeImage || backend.VoiceRequests() != wantVoice {
+		t.Fatal("画像の保存だけで応答を要求しました")
+	}
+	// 偽モデルの委譲結果を起点に、元の音声依頼と保存画像を頭脳AIへつなぐ配線を確認する。
+	const imageQuestion = "さっき送った画像について詳しく教えて"
+	if err = backend.Say(imageQuestion); err != nil {
+		t.Fatal(err)
+	}
+	var questionSaved, checking, imageReply bool
+	for !questionSaved || !imageReply {
+		m := read()
+		switch m["type"] {
+		case "conversation_records":
+			for _, record := range m["records"].([]any) {
+				r := record.(map[string]any)
+				questionSaved = questionSaved || r["role"] == "user" && r["text"] == imageQuestion
+			}
+		case "playback_progress":
+			text, _ := m["text"].(string)
+			checking = checking || strings.Contains(text, "確認してみるね")
+			if strings.Contains(text, "画像1枚を受け取りました") {
+				if !checking {
+					t.Fatal("一次応答より先に画像を使った回答を読み上げました")
+				}
+				imageReply = true
+			}
+		}
+	}
+	if backend.VoiceRequests() != wantVoice+1 || brainCalls.Load() != brainBeforeImage+1 {
+		t.Fatal("画像についての発話を1回のRealtime応答から1回だけ頭脳AIに引き継ぐ必要があります")
+	}
+	t.Log("先に保存した画像についての発話を引き継ぎ、一次応答の後に保存画像を受け取った頭脳AIの回答を確認（偽API）")
+
 	sendText.Store(true)
 	postJSON(http.MethodPost, "/api/conversation/user", `{"text":"音読してください"}`, http.StatusAccepted)
 	var audioSegment string

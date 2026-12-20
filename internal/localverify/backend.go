@@ -152,6 +152,9 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 			if delegate {
 				reply = "ちょっと見てみるね。"
 			}
+			if transcript == "さっき送った画像について詳しく教えて" {
+				delegate, reply = true, "確認してみるね。"
+			}
 			if strings.HasPrefix(transcript, backchannelPrefix) {
 				b.mu.Unlock()
 				select {
