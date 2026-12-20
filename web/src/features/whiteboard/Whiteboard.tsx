@@ -90,11 +90,11 @@ export function Whiteboard({ tools, speech, history = false }: { tools: HistoryE
               if (event.currentTarget.open) follow.current = false
             }}>
               <summary className={`live-tool-toast ${tone}`}>
-                {history && <RoutingMarks entry={entry} />}
                 <span className="live-tool-toast-tool">
                   <span className="live-tool-entry-name">{name}{title && ': '}</span>
                   {title && <span className="live-tool-entry-title" title={title}>{title}</span>}
                 </span>
+                {history && <RoutingMarks entry={entry} />}
                 <span className="live-tool-entry-status">▾</span>
               </summary>
               <div className="live-tool-entry-body">
