@@ -104,7 +104,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionNode, transcription, response := rt.Session, rt.Transcription, rt.Response
+	sessionNode, input, response := rt.Session, rt.Input, rt.Response
 	// テストからは1つの入口に送り、イベントの種類で文字起こし側か応答生成側へ振り分ける。
 	node := &graph.Stage{Upstream: make(chan types.Event)}
 	r.node = node
@@ -114,7 +114,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 			case <-ctx.Done():
 				return
 			case e := <-node.Upstream:
-				to := transcription
+				to := input
 				switch e.(type) {
 				case types.EventResponseRequest, types.EventConversationInput, types.EventAudioSent, types.EventGenerationChanged:
 					to = response
@@ -182,9 +182,9 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 		}
 	}()
 	go sessionNode.Run(ctx)
-	go transcription.Run(ctx)
+	go input.Run(ctx)
 	go response.Run(ctx)
-	for _, out := range []*graph.Stage{sessionNode, transcription, response} {
+	for _, out := range []*graph.Stage{sessionNode, input, response} {
 		go func(out *graph.Stage) {
 			for {
 				select {
@@ -269,7 +269,7 @@ func (r *rig) waitResponse() (map[string]any, string) {
 			if isNotice(m) {
 				notice = noticeText(m)
 			}
-			if m["type"] == "response.create" && !isTranscription(m) {
+			if m["type"] == "response.create" {
 				return m["response"].(map[string]any), notice
 			}
 		case <-r.ctx.Done():
@@ -284,7 +284,7 @@ func (r *rig) wait(kind string) map[string]any {
 	for {
 		select {
 		case m := <-r.commands:
-			if m["type"] == kind && !isTranscription(m) {
+			if m["type"] == kind {
 				return m
 			}
 		case <-r.ctx.Done():
@@ -310,42 +310,33 @@ func (r *rig) event(want types.Event) types.Event {
 	}
 }
 
-// utterance はユーザーが1回話したことにし、会話の流れが「Realtime がそのまま返す」と判定したときと同じく、
-// 世代を進めて知らせてから、応答依頼を送る。
+// utterance は、Realtimeがユーザーの発話を確定したときのイベントを送る。
 func (r *rig) utterance(id string) {
-	before := r.gen.Current()
 	r.send(map[string]any{"type": "input_audio_buffer.speech_started", "item_id": id})
 	r.send(map[string]any{"type": "input_audio_buffer.speech_stopped", "item_id": id})
 	r.send(map[string]any{"type": "input_audio_buffer.committed", "item_id": id})
-	r.node.Upstream <- types.EventGenerationChanged{GenerationChanged: types.GenerationChanged{GenerationID: r.gen.Next()}}
-	r.respond(before, "")
 }
 
-// respond は、世代が before から進むのを待ってから、今の世代への応答依頼を送る。
-func (r *rig) respond(before types.GenerationID, notice string) {
-	r.t.Helper()
-	deadline := time.Now().Add(time.Second)
-	for r.gen.Current() == before && time.Now().Before(deadline) {
-		time.Sleep(2 * time.Millisecond)
+func (r *rig) voiceReply(id, text, reply string, metadata any) {
+	r.send(voiceWireEvent("response.created", id, "in_progress", metadata))
+	r.send(voiceWireEvent("response.done", id, "completed", metadata, voiceFunctionBody(text, reply, false)))
+}
+
+func (r *rig) waitVoiceInput() types.ConversationInput {
+	for {
+		input := r.event(types.EventConversationInput{}).(types.EventConversationInput).ConversationInput
+		if input.VoiceReply != nil {
+			return input
+		}
 	}
-	r.node.Upstream <- types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: r.gen.Current(), Notice: notice}}
 }
 
-// transcript は、書き起こしの応答（会話の外の応答）が text を返したことにする。
-func (r *rig) transcript(itemID, text string) {
-	r.send(map[string]any{"type": "response.created", "response": map[string]any{"id": "transcript/" + itemID, "metadata": map[string]any{transcriptMetadataKey: itemID}}})
-	r.send(map[string]any{"type": "response.done", "response": map[string]any{"id": "transcript/" + itemID, "status": "completed", "metadata": map[string]any{transcriptMetadataKey: itemID},
-		"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": text}}}}}})
+func (r *rig) speak(text string) types.ResponseText {
+	r.node.Upstream <- types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: r.gen.Next(), Text: text}}
+	return r.event(types.EventResponseText{}).(types.EventResponseText).ResponseText
 }
 
-func (r *rig) response(id, item, text string, metadata any) {
-	r.send(map[string]any{"type": "response.created", "response": map[string]any{"id": id, "metadata": metadata}})
-	r.send(map[string]any{"type": "conversation.item.added", "previous_item_id": "user1", "item": map[string]any{"id": item}})
-	r.send(map[string]any{"type": "response.output_text.delta", "response_id": id, "item_id": item, "delta": text})
-	r.send(map[string]any{"type": "response.output_text.done", "response_id": id, "item_id": item, "text": text})
-	r.send(map[string]any{"type": "response.done", "response": map[string]any{"id": id, "status": "completed"}})
-}
-func TestAudioInputAndLateTranscriptPreserveResponseGeneration(t *testing.T) {
+func TestAudioInputAndVoiceReplyAreRecordedBeforeSpeech(t *testing.T) {
 	r := newRig(t)
 	r.node.Upstream <- types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}}
 	audio := r.wait("input_audio_buffer.append")
@@ -354,22 +345,14 @@ func TestAudioInputAndLateTranscriptPreserveResponseGeneration(t *testing.T) {
 		t.Fatal(len(pcm), err)
 	}
 	r.utterance("user1")
-	request := r.wait("response.create")
-	meta := request["response"].(map[string]any)["metadata"]
-	r.response("response1", "assistant1", "こんにちは。", meta)
-	text := r.event(types.EventResponseText{}).(types.EventResponseText).ResponseText
-	if text.GenerationID != 1 || text.Text != "こんにちは。" {
-		t.Fatal(text)
+	request, _ := r.waitResponse()
+	r.voiceReply("response1", "おはよう", "こんにちは。", request["metadata"])
+	voice := r.waitVoiceInput()
+	if voice.Record.Text != "おはよう" || voice.VoiceReply.Text != "こんにちは。" || voice.UserAlreadyKnows {
+		t.Fatal(voice)
 	}
-	r.transcript("user1", "おはよう")
-	for {
-		input := r.event(types.EventConversationInput{}).(types.EventConversationInput)
-		if input.Record.Role == types.RoleUser {
-			break
-		}
-	}
-	// 応答は読み上げの区切りを送り終えたときに記録するので、文字起こしの後ろに並ぶ。
-	r.node.Upstream <- types.EventAudioSent{AudioFrame: types.AudioFrame{GenerationID: 1, ItemID: "assistant1", SegmentID: "s1", Final: true, Text: "こんにちは。"}}
+	spoken := r.speak(voice.VoiceReply.Text)
+	r.node.Upstream <- types.EventAudioSent{AudioFrame: types.AudioFrame{GenerationID: spoken.GenerationID, ItemID: spoken.ItemID, SegmentID: "s1", Final: true, Text: spoken.Text}}
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		records := r.records()
@@ -383,12 +366,13 @@ func TestAudioInputAndLateTranscriptPreserveResponseGeneration(t *testing.T) {
 	}
 	t.Fatal("記録が揃いません", r.records())
 }
+
 func TestAPIErrorLeavesPendingStateAndStopsOldPlayback(t *testing.T) {
 	r := newRig(t)
 	r.utterance("user1")
 	r.wait("response.create")
 	r.send(map[string]any{"type": "error", "error": map[string]any{"code": "invalid_request_error", "message": "生成要求が拒否された"}})
-	// 接続状態は realtime-session、世代は realtime-transcription の出口から出るので、届く順は決まらない。
+	// 接続状態は realtime-session、世代は realtime-input の出口から出るので、届く順は決まらない。
 	var reported, advanced bool
 	for !reported || !advanced {
 		select {
@@ -397,7 +381,7 @@ func TestAPIErrorLeavesPendingStateAndStopsOldPlayback(t *testing.T) {
 			case types.EventRealtimeStatus:
 				reported = reported || e.Status == "error"
 			case types.EventGenerationChanged:
-				advanced = advanced || e.GenerationID == 2
+				advanced = advanced || e.GenerationID == 1
 			}
 		case <-r.ctx.Done():
 			t.Fatal("エラーの通知か世代の変更が届かない", reported, advanced)
@@ -433,9 +417,9 @@ func TestQueuedOldConnectionEventsAreIgnoredImmediatelyAfterDisconnect(t *testin
 	defer cancel()
 	gen := generation.NewStore()
 	gen.Next()
-	s := &stage{cfg: Config{Generation: gen, Pause: playbackpause.NewStore()}, controller: generation.NewController(gen), queue: eventqueue.New[incoming](nil), epoch: 1, ready: true, peers: map[string]bool{}, responses: map[string]*response{"old": {generation: 1}}, items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}}
+	s := &stage{cfg: Config{Generation: gen, Pause: playbackpause.NewStore()}, controller: generation.NewController(gen), queue: eventqueue.New[incoming](nil), epoch: 1, ready: true, peers: map[string]bool{}, items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}}
 	s.session = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
-	s.transcription = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
+	s.input = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
 	s.response = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event, 10)}
 	s.queue.Push(incoming{epoch: 1, err: fmt.Errorf("接続切断")})
 	s.queue.Push(incoming{epoch: 1, data: []byte(`{"type":"response.output_text.delta","response_id":"old","item_id":"late","delta":"旧接続の後着"}`)})
@@ -454,7 +438,7 @@ func TestQueuedOldConnectionEventsAreIgnoredImmediatelyAfterDisconnect(t *testin
 	// タイマーイベントを後続に入れ、旧データをすべて処理した後に終了する。
 	s.queue.Push(incoming{event: time.Now()})
 	select {
-	case e := <-s.transcription.Downstream:
+	case e := <-s.input.Downstream:
 		if !types.Is[types.EventGenerationChanged](e) {
 			t.Fatal(e)
 		}
@@ -469,17 +453,15 @@ func TestQueuedOldConnectionEventsAreIgnoredImmediatelyAfterDisconnect(t *testin
 }
 func TestFullySentParagraphsDoNotTriggerInterruptionRepair(t *testing.T) {
 	r := newRig(t)
-	r.utterance("user1")
-	req := r.wait("response.create")
-	r.response("r1", "a1", "こんにちは。\n次の文章です。", req["response"].(map[string]any)["metadata"])
-	r.event(types.EventResponseText{})
-	r.node.Upstream <- types.EventAudioSent{AudioFrame: types.AudioFrame{GenerationID: 1, ItemID: "a1", Final: true, Text: "こんにちは。次の文章です。"}}
+	spoken := r.speak("こんにちは。\n次の文章です。")
+	r.wait("conversation.item.create")
+	r.node.Upstream <- types.EventAudioSent{AudioFrame: types.AudioFrame{GenerationID: spoken.GenerationID, ItemID: spoken.ItemID, Final: true, Text: "こんにちは。次の文章です。"}}
 	r.utterance("user2")
 	// delete/createを待ち飛ばさず、日時の知らせの次のコマンドが直接response.createであることを確認する。
 	for {
 		select {
 		case cmd := <-r.commands:
-			if isNotice(cmd) || isTranscription(cmd) {
+			if isNotice(cmd) {
 				continue
 			}
 			if cmd["type"] != "response.create" {
@@ -495,8 +477,8 @@ func TestFullySentParagraphsDoNotTriggerInterruptionRepair(t *testing.T) {
 func TestReconnectDoesNotRestoreHistoryAndAcceptsNextTurn(t *testing.T) {
 	r := newRig(t, func(cfg *Config) { cfg.Instructions = "元のシステム指示" })
 	r.utterance("user1")
-	r.wait("response.create")
-	r.transcript("user1", "前の会話を覚えて")
+	request1, _ := r.waitResponse()
+	r.voiceReply("r1", "前の会話を覚えて", "", request1["metadata"])
 	for {
 		input := r.event(types.EventConversationInput{}).(types.EventConversationInput)
 		if input.Record.Role == types.RoleUser {
@@ -523,32 +505,29 @@ func TestReconnectDoesNotRestoreHistoryAndAcceptsNextTurn(t *testing.T) {
 			if item, _ := cmd["item"].(map[string]any); item != nil && strings.Contains(fmt.Sprint(item), "前の会話を覚えて") {
 				t.Fatal("前のセッションの会話を復元しました", cmd)
 			}
-			if cmd["type"] == "response.create" && !isTranscription(cmd) {
+			if cmd["type"] == "response.create" {
 				request = cmd
 			}
 		case <-r.ctx.Done():
 			t.Fatal("response.create が届かない")
 		}
 	}
-	if request["response"].(map[string]any)["metadata"].(map[string]any)["generation"] != "3" {
+	if request["response"].(map[string]any)["metadata"].(map[string]any)["voice_item"] != "user2" {
 		t.Fatal(request)
 	}
-	if _, ok := request["response"].(map[string]any)["instructions"]; ok {
-		t.Fatalf("応答ごとに指示を変えています: %v", request)
+	if request["response"].(map[string]any)["instructions"] != request1["instructions"] {
+		t.Fatal("接続ごとに音声応答の指示を変えています")
 	}
 }
 func TestRotationWaitsForAudioSendCompletion(t *testing.T) {
 	r := newRig(t, func(cfg *Config) { cfg.RotateAfter = time.Millisecond })
-	r.utterance("user1")
-	req := r.wait("response.create")
-	r.response("r1", "a1", "まだ音声送信中。", req["response"].(map[string]any)["metadata"])
-	r.event(types.EventResponseText{})
+	spoken := r.speak("まだ音声送信中。")
 	select {
 	case <-r.connections:
 		t.Fatal("音声送信中に接続更新された")
 	case <-time.After(1100 * time.Millisecond):
 	}
-	r.node.Upstream <- types.EventAudioSent{AudioFrame: types.AudioFrame{ItemID: "a1", GenerationID: 1, End: true}}
+	r.node.Upstream <- types.EventAudioSent{AudioFrame: types.AudioFrame{ItemID: spoken.ItemID, GenerationID: spoken.GenerationID, End: true}}
 	select {
 	case r.conn = <-r.connections:
 	case <-r.ctx.Done():
@@ -600,31 +579,4 @@ func (r *rig) records() []types.ConversationRecord {
 	}
 	r.t.Fatal("履歴の保存を待てない")
 	return nil
-}
-
-// ユーザーの発話は、記録係から画面に送られる（チャット欄に出す）よう UserAlreadyKnows を立てない。
-// 文字起こしが空の発話は見せる中身がないので立てる。
-func TestUserUtteranceRecordsAreShownOnScreen(t *testing.T) {
-	userInput := func(r *rig) types.ConversationInput {
-		for {
-			input := r.event(types.EventConversationInput{}).(types.EventConversationInput).ConversationInput
-			if input.Record.Role == types.RoleUser {
-				return input
-			}
-		}
-	}
-	r := newRig(t)
-	r.utterance("user1")
-	r.wait("response.create")
-	r.transcript("user1", "おはよう")
-	if input := userInput(r); input.Record.Text != "おはよう" || input.UserAlreadyKnows {
-		t.Fatal("発話が画面に出ません", input)
-	}
-	r = newRig(t)
-	r.utterance("user2")
-	r.wait("response.create")
-	r.transcript("user2", "")
-	if input := userInput(r); input.Record.Text != "" || !input.UserAlreadyKnows {
-		t.Fatal("空の発話が画面に出ます", input)
-	}
 }

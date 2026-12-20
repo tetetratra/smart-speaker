@@ -15,14 +15,10 @@ func (s *stage) addContext(input types.ConversationInput) {
 	if s.externalRecords == nil {
 		s.externalRecords = map[string]types.ConversationRecord{}
 	}
-	if s.externalPending == nil {
-		s.externalPending = map[string]bool{}
-	}
 	if _, exists := s.externalRecords[input.Record.ID]; !exists {
 		s.externalOrder = append(s.externalOrder, input.Record.ID)
 	}
 	s.externalRecords[input.Record.ID] = input.Record
-	s.externalPending[input.Record.ID] = true
 	if s.ready && s.transport != nil {
 		s.sendContext(input.Record)
 	}

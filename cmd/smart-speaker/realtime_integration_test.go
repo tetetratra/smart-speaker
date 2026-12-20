@@ -50,8 +50,11 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	var ttsTexts []string
 	audioText := uuid.NewString() + " **原文** https://example.invalid/"
 	var sendText atomic.Bool
-	var audioCalls atomic.Int32
+	var audioCalls, brainCalls atomic.Int32
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/responses" {
+			brainCalls.Add(1)
+		}
 		if r.URL.Path == "/responses" && sendText.Load() {
 			var payload struct{ Tools []struct{ Name string } }
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -94,7 +97,6 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	}))
 	defer fake.Close()
 	cfg := app.Config{APIKey: "local", RealtimeEndpoint: strings.Replace(fake.URL, "http", "ws", 1) + "/realtime", Memory: app.MemoryConfig{Model: "local"},
-		DecisionsEndpoint:       fake.URL + "/decisions",
 		Brain:                   app.BrainConfig{Endpoint: fake.URL + "/responses", Model: "local"},
 		ConversationHistoryPath: filepath.Join(t.TempDir(), "conversation-history.json")}
 	memoryStore, err := memory.NewStore(filepath.Join(t.TempDir(), "memory.json"))
@@ -354,6 +356,8 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		}
 		t.Log("画面と同じAPIでスケジュールを登録・即時実行し、半覚醒のWebSocket通知とWebRTC音声を確認")
 	}
+	brainBeforeVoice := brainCalls.Load()
+	started := time.Now()
 	if err = backend.Say("最初の会話"); err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +396,31 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		t.Fatalf("音声が一括送信された: %v", last.Sub(first))
 	}
 	t.Logf("WebRTCのOpus音声を復号し、10パケットの到着間隔 %v を確認", last.Sub(first))
-	t.Logf("最初の発話→文章分割→VOICEVOX互換API→世代%vの音声送信を確認", firstGeneration)
+	if n := backend.VoiceRequests(); n != 1 || brainCalls.Load() != brainBeforeVoice {
+		t.Fatalf("通常応答でRealtime %d回、頭脳AI %d回", n, brainCalls.Load()-brainBeforeVoice)
+	}
+	t.Logf("最初の発話→文章分割→VOICEVOX互換API→世代%vの音声送信を確認（偽APIで開始から%v）", firstGeneration, first.Sub(started).Round(time.Millisecond))
+	if !reminder {
+		if err = backend.Say("相槌: うん"); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for !found {
+			m := read()
+			if m["type"] == "playback_stop" && m["generation_id"] != firstGeneration {
+				t.Fatal("相槌が進行中の返答を取り消した")
+			}
+			if m["type"] == "conversation_records" {
+				for _, record := range m["records"].([]any) {
+					r := record.(map[string]any)
+					found = found || r["role"] == "user" && r["text"] == "相槌: うん"
+				}
+			}
+		}
+		if n := backend.VoiceRequests(); n != 2 || brainCalls.Load() != brainBeforeVoice {
+			t.Fatal("相槌に追加のモデル呼び出しが発生した")
+		}
+	}
 	if err = backend.Say("割り込み後の会話"); err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +445,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	}
 	t.Logf("割り込み→世代更新・再生停止→履歴補正→世代%vの音声送信を確認", firstGeneration+1)
 
-	// 頭脳AIに任せる依頼は、先に作っておいた一次応答の候補を話してから、頭脳AIがツールを呼んで用意した内容を伝える。
+	// 頭脳AIに任せる依頼は、会話AIの一次応答に続けて、頭脳AIがツールを呼んで用意した内容を伝える。
 	if err = backend.Say("ホワイトボード: 買い物メモ"); err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +465,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 			}
 			if strings.Contains(fmt.Sprint(m["text"]), "ホワイトボードに書いたよ") {
 				if !firstSpoken {
-					t.Fatal("一次応答の候補より先に答えを読み上げた")
+					t.Fatal("一次応答より先に答えを読み上げた")
 				}
 				answered = true
 			}
@@ -449,7 +477,14 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	if !strings.Contains(synthesized, "ホワイトボードに書いたよ。") || strings.Contains(synthesized, "会話AIだけが参照する補足") {
 		t.Fatalf("頭脳AIの本文だけをTTSへ渡す必要があります: %q", synthesized)
 	}
-	t.Log("発話の確定→候補の作成→振り分け→一次応答の候補の読み上げ→頭脳AIのツール呼び出し（set_whiteboard）→話す内容の読み上げを確認")
+	wantVoice := 3
+	if !reminder {
+		wantVoice++ // 通常応答、相槌、割り込み、委譲の4発話。
+	}
+	if n := backend.VoiceRequests(); n != wantVoice || brainCalls.Load()-brainBeforeVoice != 2 {
+		t.Fatalf("音声の発話%d回にRealtime %d回、頭脳AI %d回。頭脳AIは委譲後のツール前後の2呼び出しだけ", wantVoice, n, brainCalls.Load()-brainBeforeVoice)
+	}
+	t.Logf("音声の発話%d回にRealtime %d回。通常応答と相槌は委譲せず、1件の委譲先がset_whiteboardを実行し一次応答のあとに結果を伝えた", wantVoice, wantVoice)
 	if reminder {
 		readWake(false)
 		t.Log("リマインダーの後の発話を受け付け、会話が途切れるとまどろみに戻る通知を確認")

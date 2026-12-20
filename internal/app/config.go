@@ -31,11 +31,8 @@ type Config struct {
 	RealtimeVAD             string
 	RealtimeNoiseReduction  string
 	RealtimeEndpoint        string
-	// DecisionsModel は、発話の振り分けに使う Decisions API のモデル。DecisionsEndpoint はテスト用の接続先。
-	DecisionsModel    string
-	DecisionsEndpoint string
-	Brain             BrainConfig
-	Memory            MemoryConfig
+	Brain                   BrainConfig
+	Memory                  MemoryConfig
 	// SystemPrompt は Realtime（ユーザーと話す音声のモデル）へ、BrainSystemPrompt は頭脳AIへ渡すシステムプロンプト。
 	SystemPrompt            string
 	BrainSystemPrompt       string
@@ -177,10 +174,6 @@ type configFile struct {
 			NoiseReduction string `yaml:"noise_reduction"`
 			Endpoint       string `yaml:"endpoint"`
 		} `yaml:"realtime"`
-		Decisions struct {
-			Model    string `yaml:"model"`
-			Endpoint string `yaml:"endpoint"`
-		} `yaml:"decisions"`
 		Brain struct {
 			Model           string `yaml:"model"`
 			ReasoningEffort string `yaml:"reasoning_effort"`
@@ -277,8 +270,6 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		RealtimeVAD:            stringOr(file.OpenAI.Realtime.VAD, "semantic_vad"),
 		RealtimeNoiseReduction: stringOr(file.OpenAI.Realtime.NoiseReduction, "far_field"),
 		RealtimeEndpoint:       strings.TrimSpace(file.OpenAI.Realtime.Endpoint),
-		DecisionsModel:         stringOr(file.OpenAI.Decisions.Model, "gpt-6-luna"),
-		DecisionsEndpoint:      strings.TrimSpace(file.OpenAI.Decisions.Endpoint),
 		Brain: BrainConfig{
 			Endpoint:        strings.TrimSpace(file.OpenAI.Brain.Endpoint),
 			Model:           stringOr(file.OpenAI.Brain.Model, "gpt-6.1-terra"),

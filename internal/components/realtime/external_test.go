@@ -3,7 +3,6 @@ package realtime
 import (
 	"context"
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +16,7 @@ func testInput(id, text string) types.ConversationInput {
 
 func TestContextAdditionDoesNotStartOrInterruptResponse(t *testing.T) {
 	s := newTestStage(t)
-	s.active = "existing-response"
+	s.speaking = true
 	before := s.cfg.Generation.Current()
 	s.addContext(testInput("one", "実行済み"))
 	s.addContext(testInput("one", "再送"))
@@ -26,7 +25,7 @@ func TestContextAdditionDoesNotStartOrInterruptResponse(t *testing.T) {
 		t.Fatal(item)
 	}
 	noCommand(t, s)
-	if s.active != "existing-response" || len(s.pendingRequests) > 0 || s.cfg.Generation.Current() != before {
+	if !s.speaking || len(s.pendingRequests) > 0 || s.cfg.Generation.Current() != before {
 		t.Fatal("情報追加だけで会話状態が変わりました")
 	}
 	s.transport = nil
@@ -40,14 +39,12 @@ func TestExternalRecordsAreUsedOnlyByAcknowledgedResponse(t *testing.T) {
 	s := newTestStage(t)
 	s.addContext(testInput("before", "ライトをONにした"))
 	popCommand(t, s, "conversation.item.create")
-	s.pendingRequests = []types.ResponseRequest{{GenerationID: s.cfg.Generation.Current()}}
-	s.maybeRespond(context.Background())
-	request := popCommand(t, s, "response.create")["response"].(map[string]any)
+	request, _ := startVoice(t, s, "u")
 	s.addContext(testInput("after", "新しい結果"))
 	popCommand(t, s, "conversation.item.create")
 	serverEventForTest(s, map[string]any{"type": "response.created", "response": map[string]any{"id": "response", "metadata": request["metadata"]}})
-	if s.externalPending["before"] || !s.externalPending["after"] {
-		t.Fatal(s.externalPending)
+	if len(s.externalRecords) != 1 || s.externalRecords["after"].ID != "after" {
+		t.Fatal(s.externalRecords)
 	}
 }
 
@@ -56,18 +53,16 @@ func TestContextAdditionPrecedesOutOfTurnResponse(t *testing.T) {
 	s := newTestStage(t)
 	before := s.cfg.Generation.Current()
 	s.addContext(testInput("result", "処理結果"))
-	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Notice: "結果を伝えて", NewGeneration: true}})
+	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Text: "結果を伝えて", NewGeneration: true}})
 	item := popCommand(t, s, "conversation.item.create")["item"].(map[string]any)
 	if !strings.Contains(item["content"].([]any)[0].(map[string]any)["text"].(string), "処理結果") {
 		t.Fatal(item)
 	}
-	response, notice := popResponse(t, s)
-	if !strings.Contains(notice, "結果を伝えて") || s.cfg.Generation.Current() == before {
-		t.Fatal("新しい世代で依頼の知らせを付けて応答していません", notice)
+	reply := popCommand(t, s, "conversation.item.create")["item"].(map[string]any)
+	if reply["role"] != "assistant" || !strings.Contains(reply["content"].([]any)[0].(map[string]any)["text"].(string), "結果を伝えて") || s.cfg.Generation.Current() == before {
+		t.Fatal(reply)
 	}
-	if response["metadata"].(map[string]string)["generation"] != fmt.Sprint(s.cfg.Generation.Current()) {
-		t.Fatal(response)
-	}
+	noCommand(t, s)
 }
 
 // 端末がつながっていなくても、応答依頼が届いたら接続し、履歴を復元してから応答する。
@@ -80,7 +75,7 @@ func TestDisconnectedAdditionIsRestoredAndRequestRunsWithoutPeer(t *testing.T) {
 		t.Fatal("情報追加だけで接続しました")
 	case <-time.After(50 * time.Millisecond):
 	}
-	r.node.Upstream <- types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Notice: "今の場所を伝えて", NewGeneration: true}}
+	r.node.Upstream <- types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Text: "今の場所を伝えて", NewGeneration: true}}
 	select {
 	case r.conn = <-r.connections:
 	case <-r.ctx.Done():
@@ -92,13 +87,13 @@ func TestDisconnectedAdditionIsRestoredAndRequestRunsWithoutPeer(t *testing.T) {
 	if text := restored["content"].([]any)[0].(map[string]any)["text"].(string); !strings.Contains(text, "外出した") {
 		t.Fatal(text)
 	}
-	if _, notice := r.waitResponse(); !strings.Contains(notice, "今の場所を伝えて") {
-		t.Fatal(notice)
+	if e := r.event(types.EventResponseText{}).(types.EventResponseText); e.Text != "今の場所を伝えて" {
+		t.Fatal(e)
 	}
 }
 
 // 同じ合成音声を、センサー通知の有無だけを変えて流す。履歴保存と Realtime 宛ての通信を分けて確かめる。
-func TestSensorIsSavedWithoutChangingTranscriptionInput(t *testing.T) {
+func TestSensorIsSavedWithoutLeakingIntoVoiceInput(t *testing.T) {
 	for _, withSensor := range []bool{false, true} {
 		t.Run(fmt.Sprintf("sensor=%t", withSensor), func(t *testing.T) {
 			inbound := make(chan types.ConversationInput, 2)
@@ -123,13 +118,9 @@ func TestSensorIsSavedWithoutChangingTranscriptionInput(t *testing.T) {
 			for _, event := range []string{"speech_started", "speech_stopped", "committed"} {
 				r.send(map[string]any{"type": "input_audio_buffer." + event, "item_id": "voice"})
 			}
-			select {
-			case cmd := <-r.commands:
-				if !isTranscription(cmd) || !reflect.DeepEqual(cmd["response"].(map[string]any)["input"], []any{map[string]any{"type": "item_reference", "id": "voice"}}) {
-					t.Fatal(cmd)
-				}
-			case <-r.ctx.Done():
-				t.Fatal("音声の書き起こしが始まりません")
+			request, _ := r.waitResponse()
+			if request["metadata"].(map[string]any)["voice_item"] != "voice" || request["input"] != nil {
+				t.Fatal(request)
 			}
 		})
 	}

@@ -1,7 +1,6 @@
 package conversationflow
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -9,29 +8,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
-
-func TestRealtimeExecutionHandoffUsesChosenResponseOnce(t *testing.T) {
-	s := testStage()
-	ctx := context.Background()
-	id := "utterance"
-	user := types.ConversationRecord{ID: id, Role: types.RoleUser, Source: types.RealtimeSource, Text: "音読してください", GenerationID: s.cfg.Generation.Current()}
-	s.committed(ctx, types.UtteranceCommitted{UtteranceID: id, GenerationID: user.GenerationID})
-	s.next(t)
-	s.candidateReady(ctx, types.ResponseCandidateResult{UtteranceID: id, Kind: types.CandidateRespond, Text: "続けます。", OK: true, Handoff: true})
-	s.none(t)
-	s.startTurn(ctx, user)
-	decision := s.next(t).(types.EventDecisionRequest)
-	s.judge(t, decision, types.DecisionRespond)
-	if spoken := s.next(t).(types.EventResponseRequest); spoken.Text != "続けます。" || spoken.PlaybackReplyID != "" {
-		t.Fatal(spoken)
-	}
-	request := s.next(t).(types.EventBrainRequest)
-	if request.Input == nil || request.Input.ID != id || request.RealtimeHandoff == nil || request.RealtimeHandoff.SpokenReply != "続けます。" {
-		t.Fatal(request)
-	}
-	s.candidateReady(ctx, types.ResponseCandidateResult{UtteranceID: id, Kind: types.CandidateRespond, Text: "重複", OK: true, Handoff: true})
-	s.none(t)
-}
 
 func beginSilenceTest(t *testing.T) (*stage, types.EventPlaybackAcknowledged) {
 	t.Helper()

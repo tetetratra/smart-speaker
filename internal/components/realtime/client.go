@@ -99,7 +99,7 @@ func (t *transport) close() {
 }
 
 func sessionUpdate(cfg Config, instructions string) map[string]any {
-	// 話し始めても応答を取り消させない。相槌なら読み上げを続けるので、割り込みかどうかは振り分けの結果で決める。
+	// 話し始めても既存の読み上げを破棄しない。相槌なら、音声応答の結果を受けて止めた位置から続ける。
 	turnDetection := map[string]any{"type": cfg.TurnDetection, "create_response": false, "interrupt_response": false}
 	if cfg.TurnDetection == "server_vad" {
 		turnDetection["silence_duration_ms"] = 800

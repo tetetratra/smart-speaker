@@ -18,16 +18,14 @@ func newTestStage(t *testing.T) *stage {
 	gen := generation.NewStore()
 	gen.Next()
 	return &stage{
-		cfg:           Config{Generation: gen, Pause: playbackpause.NewStore()},
-		session:       &graph.Stage{Downstream: make(chan types.Event, 100)},
-		transcription: &graph.Stage{Downstream: make(chan types.Event, 100)},
-		response:      &graph.Stage{Downstream: make(chan types.Event, 100)},
-		transport:     &transport{commands: eventqueue.New[any](nil)},
-		controller:    generation.NewController(gen), epoch: 1, ready: true,
-		started:   time.Now(),
-		responses: map[string]*response{}, userGenerations: map[string]types.GenerationID{}, pausedSpeech: map[string]bool{},
-		items: map[string]*assistantItem{}, pendingOutput: map[string]bool{}, repairs: map[string]bool{}, commentary: map[string]bool{},
-		candidatesInFlight: map[string]types.ResponseCandidateResult{}, previous: map[string]string{},
+		cfg:        Config{Generation: gen, Pause: playbackpause.NewStore(), QuietAfter: quietFor},
+		session:    &graph.Stage{Downstream: make(chan types.Event, 100)},
+		input:      &graph.Stage{Downstream: make(chan types.Event, 100)},
+		response:   &graph.Stage{Downstream: make(chan types.Event, 100)},
+		transport:  &transport{commands: eventqueue.New[any](nil)},
+		controller: generation.NewController(gen), epoch: 1, ready: true,
+		started: time.Now(),
+		items:   map[string]*assistantItem{}, pendingOutput: map[string]bool{}, repairs: map[string]bool{}, previous: map[string]string{},
 	}
 }
 
@@ -67,12 +65,6 @@ func noCommand(t *testing.T, s *stage) {
 	}
 }
 
-// isTranscription は、cmd が書き起こしの応答（会話の外の応答）の依頼か。
-func isTranscription(cmd map[string]any) bool {
-	response, _ := cmd["response"].(map[string]any)
-	return cmd["type"] == "response.create" && response != nil && response["conversation"] == "none"
-}
-
 func isNotice(cmd map[string]any) bool {
 	item, _ := cmd["item"].(map[string]any)
 	return cmd["type"] == "conversation.item.create" && item != nil && item["role"] == "system"
@@ -85,4 +77,21 @@ func noticeText(cmd map[string]any) string {
 func serverEventForTest(s *stage, event any) {
 	raw, _ := json.Marshal(event)
 	s.serverEvent(context.Background(), raw)
+}
+
+func startVoice(t *testing.T, s *stage, id string) (map[string]any, string) {
+	t.Helper()
+	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_started", "item_id": id})
+	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_stopped", "item_id": id})
+	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.committed", "item_id": id})
+	return popResponse(t, s)
+}
+
+func voiceWireEvent(kind, id, status string, meta any, outputs ...map[string]any) map[string]any {
+	return map[string]any{"type": kind, "response": map[string]any{"id": id, "status": status, "metadata": meta, "output": outputs}}
+}
+
+func voiceFunctionBody(transcript, reply string, delegate bool) map[string]any {
+	args, _ := json.Marshal(map[string]any{"transcript": transcript, "reply": reply, "delegate_to_brain": delegate})
+	return map[string]any{"name": voiceResultFunction, "type": "function_call", "arguments": string(args)}
 }
