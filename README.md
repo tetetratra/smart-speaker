@@ -256,7 +256,7 @@ flowchart LR
     rtSession -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>会話AIの文脈が変わる目印"| recorder
     clock -->|"IdleAction<br/>会話が途切れたら、古い会話をメモリ化させる"| memoryCreator
     chat -->|"EventPlaybackAcknowledged<br/>会話する端末からの再生完了確認"| flow
-    flow -->|"EventBrainRequest<br/>会話AIが追加の回答や処理を任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応<br/>再生完了後の無音"| brain
+    flow -->|"EventBrainRequest<br/>会話AIが追加の回答や処理を任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応<br/>頭脳AIが続きを希望した返答の再生完了後の無音"| brain
     brain -->|"ツール呼び出し"| toolset
     flow -->|"EventGenerationChanged<br/>割り込みと判定して世代を進めた（遮られた記録を足させる）"| rtOut
     flow -->|"EventResponseRequest<br/>読み上げる文（会話AIまたは頭脳AIの返答）<br/>EventVoiceTurnSettled<br/>その発話への対応を終えた<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
