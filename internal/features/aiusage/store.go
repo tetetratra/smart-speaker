@@ -146,8 +146,8 @@ func (s *Store) Activate(source, id string) {
 	s.record(event{Kind: "active", ID: uuid.NewString(), Origin: id, Source: source})
 }
 
-// After と Run で既存の conversationclock.QuietAction として集計の区切りだけを登録する。
-func (*Store) After() time.Duration  { return 5 * time.Minute }
+// After と Run で、最後の会話の合図から30分後に集計の行だけを閉じる。
+func (*Store) After() time.Duration  { return 30 * time.Minute }
 func (s *Store) Run(context.Context) { s.record(event{Kind: "close"}) }
 
 func (s *Store) Input(id string, text bool, images int, at time.Time) {
