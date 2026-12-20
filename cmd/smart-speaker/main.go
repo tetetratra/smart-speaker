@@ -238,7 +238,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 			return services.Participants.Names()
 		},
 		Tools: toolRegistry.Definitions, Executor: execution.NewDynamic(toolRegistry.AIHandlers),
-		History: historyStore, Memory: memoryStore, Generation: generationStore,
+		History: historyStore, Memory: memoryStore, Generation: generationStore, HistoryCheckpointPath: cfg.Brain.HistoryCheckpointPath,
 	})
 	if err != nil {
 		return appStages{}, err

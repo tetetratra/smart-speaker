@@ -48,6 +48,8 @@ type Config struct {
 	History    *conversationhistory.Store
 	Memory     *memory.Store
 	Generation *generation.Store
+	// HistoryCheckpointPath は履歴キャッシュの境目の保存先。空なら起動中だけ使う。
+	HistoryCheckpointPath string
 	// Client はテストで差し替える。nil なら時間切れを付けたものを使う。
 	Client *http.Client
 }
@@ -56,17 +58,10 @@ type Config struct {
 const maxSteps = 10
 
 type stage struct {
-	node  *graph.Stage
-	cfg   Config
-	tasks sync.WaitGroup
-	// previous は前回の履歴の境目を次の依頼に引き継ぐために使う。
-	mu       sync.Mutex
-	previous historyPrefix
-}
-
-type historyPrefix struct {
-	memory string
-	ids    []string
+	node       *graph.Stage
+	cfg        Config
+	tasks      sync.WaitGroup
+	checkpoint checkpointStore
 }
 
 func NewStage(cfg Config) (*graph.Stage, error) {
@@ -86,6 +81,7 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 		cfg.Client = &http.Client{Timeout: 90 * time.Second}
 	}
 	s := &stage{cfg: cfg}
+	s.checkpoint.load(cfg.HistoryCheckpointPath)
 	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s.node, nil
 }
@@ -153,9 +149,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 	if s.cfg.Recipients != nil {
 		recipients = s.cfg.Recipients()
 	}
-	prompt, err := s.prompt(req)
+	settings := s.requestSettings(recipients)
+	prompt, checkpoint, err := s.prompt(req, settings)
 	if err != nil {
-		log.Printf("brain: 添付画像の読み込みに失敗しました: %v", err)
+		log.Printf("brain: 依頼の入力を準備できませんでした: %v", err)
 		s.say(ctx, req, failedText, req.ReplyTo())
 		return
 	}
@@ -179,8 +176,11 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			s.say(ctx, req, abortedText, req.ReplyTo())
 			return
 		}
+		if step != 0 {
+			settings = s.requestSettings(recipients)
+		}
 		metric := s.measureRequest(req, step)
-		out, err := s.call(ctx, input, previous, recipients, metric)
+		out, err := s.call(ctx, input, previous, settings, metric)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -188,6 +188,9 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
 			s.reply(ctx, req, failedText, "", req.ReplyTo(), err.Error(), false)
 			return
+		}
+		if step == 0 {
+			s.checkpoint.commit(checkpoint)
 		}
 		previous, input = out.id, nil
 		if len(out.calls) == 0 {
@@ -334,10 +337,12 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 
 // prompt は、長期メモリ、記録ごとの本文と添付画像、今回の依頼を順に1件の入力へ入れる。
 // 会話が増えても前回の並びが変わらないよう、添付画像はその記録の直後に置く。
-func (s *stage) prompt(req types.BrainRequest) (json.RawMessage, error) {
+func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.RawMessage, checkpointCandidate, error) {
+	order, previous := s.checkpoint.snapshot()
+	candidate := checkpointCandidate{order: order}
 	records, imageURLs, err := s.cfg.History.SnapshotWithImages()
 	if err != nil {
-		return nil, err
+		return nil, candidate, err
 	}
 	var memories []string
 	if s.cfg.Memory != nil {
@@ -355,26 +360,39 @@ func (s *stage) prompt(req types.BrainRequest) (json.RawMessage, error) {
 			"prompt_cache_breakpoint": map[string]any{"mode": "explicit", "ttl": "12h"},
 		})
 	}
-	priorEnd := s.previousHistoryEnd(memory, records)
 	if len(records) > 0 {
+		ends := make([]int, 0, len(records))
 		heading := conversation.ContextHistoryHeading
 		if memory != "" {
 			heading = "\n" + heading
 		}
 		content = append(content, map[string]any{"type": "input_text", "text": heading})
-		for i, record := range records {
-			part := map[string]any{"type": "input_text", "text": conversation.ContextRecord(record) + "\n"}
-			content = append(content, part)
+		for _, record := range records {
+			content = append(content, map[string]any{"type": "input_text", "text": conversation.ContextRecord(record) + "\n"})
 			for _, image := range record.Images {
-				content = append(content, map[string]any{"type": "input_text", "text": "添付画像: " + image.ID})
-				part = map[string]any{"type": "input_image", "image_url": imageURLs[image.ID]}
-				content = append(content, part)
+				content = append(content,
+					map[string]any{"type": "input_text", "text": "添付画像: " + image.ID},
+					map[string]any{"type": "input_image", "image_url": imageURLs[image.ID]},
+				)
 			}
-			// 最新と前回の履歴の末尾にだけ12時間の境目を置く。画像がある記録は最後の画像までを含める。
-			if i+1 == priorEnd || i+1 == len(records) {
-				part["prompt_cache_breakpoint"] = map[string]any{"mode": "explicit"}
+			ends = append(ends, len(content))
+		}
+		candidate.value, err = makeCheckpoint(s.cfg.Endpoint, settings, records, content)
+		if err != nil {
+			return nil, candidate, err
+		}
+		// 一致した前回の末尾と今回の末尾にだけ境目を置く。添付がある記録は最後の画像まで含める。
+		if previous.Count > 0 && previous.Count < len(records) {
+			end := ends[previous.Count-1]
+			prefix, err := makeCheckpoint(s.cfg.Endpoint, settings, records[:previous.Count], content[:end])
+			if err != nil {
+				return nil, candidate, err
+			}
+			if prefix == previous {
+				content[end-1].(map[string]any)["prompt_cache_breakpoint"] = map[string]any{"mode": "explicit"}
 			}
 		}
+		content[len(content)-1].(map[string]any)["prompt_cache_breakpoint"] = map[string]any{"mode": "explicit"}
 	}
 	// 今回の応答対象と現在時刻は毎回変わるため、キャッシュの境目より後ろに置く。
 	target := ""
@@ -398,24 +416,7 @@ func (s *stage) prompt(req types.BrainRequest) (json.RawMessage, error) {
 	tail := "\n" + requestInstructions + target + "\n\n" + strings.TrimSpace(conversation.WithCurrentTime("", time.Now()))
 	content = append(content, map[string]any{"type": "input_text", "text": tail})
 	raw, _ := json.Marshal(map[string]any{"role": "user", "content": content})
-	return raw, nil
-}
-
-// previousHistoryEnd は、長期メモリが変わらず、前回の履歴が現在の先頭と一致する場合に、前回の件数を返す。
-// それ以外は前回の位置に境目を作らない。キャッシュの照合そのものはAPIが行う。
-func (s *stage) previousHistoryEnd(memory string, records []types.ConversationRecord) int {
-	ids := make([]string, len(records))
-	for i, record := range records {
-		ids[i] = record.ID
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	previous := s.previous
-	s.previous = historyPrefix{memory: memory, ids: ids}
-	if previous.memory == memory && len(previous.ids) < len(ids) && slices.Equal(ids[:len(previous.ids)], previous.ids) {
-		return len(previous.ids)
-	}
-	return 0
+	return raw, candidate, nil
 }
 
 const requestInstructions = `## 依頼
@@ -460,22 +461,26 @@ type output struct {
 	text  string
 }
 
-func (s *stage) call(ctx context.Context, input []json.RawMessage, previous string, recipients []string, metric aiusage.Call) (output, error) {
+func (s *stage) requestSettings(recipients []string) map[string]any {
 	payload := map[string]any{
 		"model":        s.cfg.Model,
 		"instructions": s.cfg.Instructions,
-		"input":        input,
 		"tools":        append(s.tools(), map[string]any{"type": "web_search"}),
 		// 依頼をまたぐ会話の状態は持たせず、依頼ごとに履歴をすべて渡す。依頼の中の続きは previous_response_id でつなぐので、応答は保存する。
 		"store":                true,
 		"text":                 map[string]any{"format": replyFormat(recipients)},
 		"prompt_cache_options": map[string]any{"mode": "explicit", "ttl": "12h"},
 	}
-	if previous != "" {
-		payload["previous_response_id"] = previous
-	}
 	if s.cfg.ReasoningEffort != "" {
 		payload["reasoning"] = map[string]any{"effort": s.cfg.ReasoningEffort}
+	}
+	return payload
+}
+
+func (s *stage) call(ctx context.Context, input []json.RawMessage, previous string, payload map[string]any, metric aiusage.Call) (output, error) {
+	payload["input"] = input
+	if previous != "" {
+		payload["previous_response_id"] = previous
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {

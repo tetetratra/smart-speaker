@@ -183,6 +183,9 @@ wake:
 
 func TestBuildConfigDerivesStorePathsFromMemoryStorePath(t *testing.T) {
 	cfg := mustLoadFromYAML(t, "memory:\n  store_path: /app/data/memories.json\n", minimalEnv)
+	if cfg.Brain.HistoryCheckpointPath != "/app/data/brain-history-prefix.json" {
+		t.Fatalf("brain history checkpoint path = %q", cfg.Brain.HistoryCheckpointPath)
+	}
 	if cfg.WakeModeStorePath != "/app/data/wake-mode.json" || cfg.ScheduleStorePath != "/app/data/schedules.json" {
 		t.Fatalf("store paths = %q, %q", cfg.WakeModeStorePath, cfg.ScheduleStorePath)
 	}
