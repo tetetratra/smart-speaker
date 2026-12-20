@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/conversation"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/sendtext"
@@ -30,6 +31,7 @@ import (
 )
 
 type Config struct {
+	Usage    *aiusage.Store
 	APIKey   string
 	Endpoint string
 	Model    string
@@ -177,7 +179,8 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			s.say(ctx, req, abortedText, req.ReplyTo())
 			return
 		}
-		out, err := s.call(ctx, input, previous, recipients)
+		metric := s.measureRequest(req, step)
+		out, err := s.call(ctx, input, previous, recipients, metric)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -297,6 +300,15 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 		return
 	}
 	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
+	id := "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano())
+	if s.cfg.Usage != nil {
+		origin, source := measureOrigin(req)
+		s.cfg.Usage.Alias(id, origin)
+		if source != "" {
+			metadata[types.UsageOriginMetadataKey] = origin
+			metadata[types.UsageSourceMetadataKey] = source
+		}
+	}
 	if followUp && recipient == "" && text != "" && responseError == "" {
 		metadata[types.FollowUpOnSilenceKey] = true
 	}
@@ -316,7 +328,7 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 		}
 	}
 	log.Printf("brain: 依頼 %s 応答 %q", req.RequestID, text)
-	s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano()), Role: types.RoleBackground, Text: text, Reference: reference, Error: responseError,
+	s.emit(ctx, types.ConversationRecord{ID: id, Role: types.RoleBackground, Text: text, Reference: reference, Error: responseError,
 		Sender: types.BrainSource, Recipient: recipient, GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, false)
 }
 
@@ -448,7 +460,7 @@ type output struct {
 	text  string
 }
 
-func (s *stage) call(ctx context.Context, input []json.RawMessage, previous string, recipients []string) (output, error) {
+func (s *stage) call(ctx context.Context, input []json.RawMessage, previous string, recipients []string, metric aiusage.Call) (output, error) {
 	payload := map[string]any{
 		"model":        s.cfg.Model,
 		"instructions": s.cfg.Instructions,
@@ -475,6 +487,17 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+s.cfg.APIKey)
+	if metric.ID != "" {
+		metric.Started = time.Now().UTC()
+		s.cfg.Usage.Start(metric)
+		defer func() {
+			if ctx.Err() != nil && metric.Status == "failed" {
+				metric.Status = "cancelled"
+			}
+			s.cfg.Usage.Finish(metric)
+		}()
+		metric.Status = "failed"
+	}
 	resp, err := s.cfg.Client.Do(httpReq)
 	if err != nil {
 		return output{}, err
@@ -485,26 +508,35 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 		return output{}, openaiapi.ResponseError(resp.Status, msg)
 	}
 	var decoded struct {
-		ID     string            `json:"id"`
-		Error  *openaiapi.Error  `json:"error"`
-		Output []json.RawMessage `json:"output"`
-		Usage  struct {
-			InputTokens        int `json:"input_tokens"`
-			InputTokensDetails struct {
-				CachedTokens     int `json:"cached_tokens"`
-				CacheWriteTokens int `json:"cache_write_tokens"`
-			} `json:"input_tokens_details"`
-			OutputTokens int `json:"output_tokens"`
-		} `json:"usage"`
+		ID          string            `json:"id"`
+		Error       *openaiapi.Error  `json:"error"`
+		Output      []json.RawMessage `json:"output"`
+		Usage       *aiusage.Usage    `json:"usage"`
+		Model       string            `json:"model"`
+		Status      string            `json:"status"`
+		ServiceTier string            `json:"service_tier"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
 		return output{}, fmt.Errorf("応答の読み取り: %w", err)
 	}
+	metric.Usage, metric.ProviderID = decoded.Usage, decoded.ID
+	if decoded.Model != "" {
+		metric.Model = decoded.Model
+	}
+	if decoded.ServiceTier != "" && decoded.ServiceTier != "default" && decoded.ServiceTier != "standard" {
+		metric.Standard = false
+	}
 	if decoded.Error != nil {
 		return output{}, decoded.Error
 	}
-	log.Printf("brain: 使用量 入力=%d（キャッシュ=%d、書き込み=%d） 出力=%d", decoded.Usage.InputTokens, decoded.Usage.InputTokensDetails.CachedTokens,
-		decoded.Usage.InputTokensDetails.CacheWriteTokens, decoded.Usage.OutputTokens)
+	if decoded.Usage != nil {
+		u := decoded.Usage
+		var writes *int64
+		if u.ResponsesInput != nil {
+			writes = u.ResponsesInput.CacheWrites
+		}
+		log.Printf("brain: 使用量 入力=%v（キャッシュ=%v、書き込み=%v） 出力=%v", usageNumber(u.Input), usageNumber(u.Cached()), usageNumber(writes), usageNumber(u.Output))
+	}
 	out := output{id: decoded.ID}
 	var text strings.Builder
 	for _, raw := range decoded.Output {
@@ -521,6 +553,8 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 		}
 		out.items = append(out.items, raw)
 		switch item.Type {
+		case "web_search_call":
+			metric.WebSearch = true
 		case "function_call":
 			out.calls = append(out.calls, item.functionCall)
 		case "message":
@@ -532,6 +566,9 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 		}
 	}
 	out.text = text.String()
+	if metric.ID != "" {
+		finishMeasurement(&metric, out, decoded.Status)
+	}
 	return out, nil
 }
 

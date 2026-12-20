@@ -123,7 +123,7 @@ plugins:
     # url: "http://100.x.y.z:8787"
 
   # MCP サーバー。登録したサーバーのツールを「<サーバー名>__<ツール名>」として会話から使えます。
-  # 設定の変更はサーバーの再起動で反映します。文字列の ${VAR} は環境変数で展開するので、秘密の値は環境変数で渡します。
+  # 設定の変更はサーバーの再起動で反映します。URLやヘッダーなどの ${VAR} は環境変数で展開するので、秘密の値は環境変数で渡します。
   mcp:
     # OAuth のコールバックURL。認可サーバーのリダイレクト URI に登録します。
     # 本番では、画面を開いている HTTPS の住所のものを書きます。既定（localhost）は手元で開発するとき用です。
@@ -172,6 +172,13 @@ plugins:
     #     url: "https://mcp.example.com/mcp"
     #     headers:
     #       Authorization: "Bearer ${EXAMPLE_MCP_TOKEN}"
+    #     # 任意。MCPサーバー上のツール名ごとに、呼び出してよい引数をJavaScriptで指定します。
+    #     # args は読み取り専用。true のときだけ元の引数で実行します。未設定のツールは従来どおりです。
+    #     # false・boolean以外・エラー・実行期限超過は拒否します。${VAR} は展開せず、外部機能は呼べません。
+    #     # allowed_tools 等で公開されない名前を指定した場合は、そのサーバーのツールを読み込みません。
+    #     tool_allow_hooks:
+    #       search_documents: |
+    #         return args.collection === "manuals";
     #
     #   # stdio のローカル MCP サーバー。コマンドはサーバー（本番は Docker コンテナ）の中で動きます。
     #   local:

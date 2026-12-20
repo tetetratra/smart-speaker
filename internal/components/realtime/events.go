@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/openaiapi"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -32,6 +33,7 @@ type serverEvent struct {
 			Content                       []struct{ Type string }
 		}
 		Usage *usage
+		Model string
 	} `json:"response"`
 	Error openaiapi.Error `json:"error"`
 }
@@ -40,6 +42,9 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 	var e serverEvent
 	if json.Unmarshal(data, &e) != nil {
 		return
+	}
+	if e.Type == "response.done" && s.cfg.Usage != nil {
+		s.observeResponse(e)
 	}
 	if s.refreshWakeMode(ctx) {
 		return
@@ -133,9 +138,10 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 
 // speak は、渡された文章（先に作っておいた候補）を assistant の item として会話に足し、その item の ID で読み上げへ流す。
 // 読み上げ済みの記録や、遮られたときの修復は、ふつうの応答と同じくこの ID で扱える。
-func (s *stage) speak(ctx context.Context, gen types.GenerationID, text, playbackReplyID string) {
+func (s *stage) speak(ctx context.Context, gen types.GenerationID, req types.ResponseRequest) {
+	text := req.Text
 	id := s.addAssistantText(text)
-	s.items[id] = &assistantItem{generation: gen, generated: text, playbackReplyID: playbackReplyID}
+	s.items[id] = &assistantItem{generation: gen, generated: text, playbackReplyID: req.PlaybackReplyID, usageOrigin: req.UsageReplyID, usageFollowup: req.UsageFollowup}
 	s.itemOrder = append(s.itemOrder, id)
 	s.pendingOutput[id] = true
 	s.emit(ctx, types.EventResponseText{ResponseText: types.ResponseText{GenerationID: gen, ResponseID: id, ItemID: id, Text: text}})
@@ -176,6 +182,10 @@ func (s *stage) sent(ctx context.Context, frame types.AudioFrame) {
 	if item == nil || frame.GenerationID != item.generation {
 		return
 	}
+	if !item.usageSent {
+		item.usageSent = true
+		s.cfg.Usage.Output(frame.ItemID, item.usageOrigin, item.usageFollowup)
+	}
 	if frame.Final {
 		item.sent += frame.Text
 		record := types.ConversationRecord{ID: fmt.Sprintf("%d/%s", s.epoch, frame.SegmentID), Role: types.RoleAgent, Text: frame.Text, GenerationID: item.generation, Source: types.RealtimeSource, CreatedAt: time.Now()}
@@ -215,7 +225,7 @@ func (s *stage) maybeRespond(ctx context.Context) {
 		// リマインダーへの返事を受け付ける。待機中に期限が切れないよう、発話を始めるここで起こす。
 		// 既に半覚醒でも、今回の話しかけから継続時間を数え直す。
 		s.awake = true
-		s.emit(ctx, types.EventConversationActive{})
+		s.emit(ctx, types.EventConversationActive{Source: req.UsageSource, RecordID: req.UsageInputID})
 	}
 	s.pendingRequests = slices.Delete(s.pendingRequests, index, index+1)
 	gen := req.GenerationID
@@ -228,7 +238,7 @@ func (s *stage) maybeRespond(ctx context.Context) {
 		// 補足はユーザーの新しい入力ではなく、今の会話だけで使う。
 		s.addAssistantText("補足（読み上げない）: " + req.Reference)
 	}
-	s.speak(ctx, gen, req.Text, req.PlaybackReplyID)
+	s.speak(ctx, gen, req)
 	s.maybeRespond(ctx)
 }
 
@@ -315,4 +325,47 @@ func unreadText(generated, sent string) string {
 		rest = rest[size:]
 	}
 	return strings.TrimLeftFunc(rest, unicode.IsSpace)
+}
+
+func (s *stage) observeResponse(e serverEvent) {
+	id := e.Response.Metadata["voice_request"]
+	if id == "" || e.Response.ID == "" {
+		return
+	}
+	// 話すかどうかで捨てた生成も、APIが使用量を返したなら集計する。
+	status, class := "failed", aiusage.Mixed
+	switch e.Response.Status {
+	case "cancelled", "incomplete":
+		status = e.Response.Status
+	case "completed":
+		v, err := voiceResult(e)
+		if err != nil {
+			status = "invalid"
+		} else {
+			class = aiusage.Ordinary
+			switch {
+			case v.transcript == "":
+				status = "empty"
+			case v.delegate:
+				status = "delegated"
+			case v.reply == "":
+				status = "no_reply"
+			default:
+				status = "completed"
+			}
+		}
+	}
+	var u *aiusage.Usage
+	if e.Response.Usage != nil {
+		u = &e.Response.Usage.Usage
+	}
+	endpoint := s.cfg.Endpoint
+	if endpoint == "" {
+		endpoint = "wss://api.openai.com/v1/realtime"
+	}
+	model := e.Response.Model
+	if model == "" {
+		model = s.cfg.Model
+	}
+	s.cfg.Usage.Finish(aiusage.Call{ID: id, ProviderID: e.Response.ID, Model: model, Class: class, Status: status, Usage: u, Standard: aiusage.StandardEndpoint(endpoint)})
 }

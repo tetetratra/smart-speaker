@@ -168,6 +168,7 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 			arguments, _ := json.Marshal(map[string]any{"transcript": transcript, "reply": reply, "delegate_to_brain": delegate})
 			if err = b.send(map[string]any{"type": "response.created", "response": map[string]any{"id": id, "metadata": metadata}}); err == nil {
 				err = b.send(map[string]any{"type": "response.done", "response": map[string]any{"id": id, "status": "completed", "metadata": metadata,
+					"usage":  map[string]any{"input_tokens": 1260, "output_tokens": 85, "input_token_details": map[string]any{"text_tokens": 1000, "audio_tokens": 260, "cached_tokens": 860, "cached_tokens_details": map[string]any{"text_tokens": 860}}, "output_token_details": map[string]any{"text_tokens": 85}},
 					"output": []any{map[string]any{"type": "function_call", "name": "return_voice_turn", "arguments": string(arguments)}}}})
 			}
 		}
@@ -216,7 +217,7 @@ func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
 		output = []any{map[string]any{"type": "function_call", "call_id": fmt.Sprintf("call_%d", time.Now().UnixNano()), "name": "set_whiteboard", "arguments": string(arguments)}}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"output": output})
+	json.NewEncoder(w).Encode(map[string]any{"id": fmt.Sprintf("fixture_resp_%d", time.Now().UnixNano()), "status": "completed", "usage": map[string]any{"input_tokens": 12080, "output_tokens": 160, "input_tokens_details": map[string]any{"cached_tokens": 10420, "cache_write_tokens": 0}}, "output": output})
 }
 
 func toneWAV() []byte {

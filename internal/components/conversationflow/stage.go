@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
@@ -16,6 +17,7 @@ import (
 )
 
 type Config struct {
+	Usage      *aiusage.Store
 	Generation *generation.Store
 	Pause      *playbackpause.Store
 	Display    *display.Store
@@ -141,10 +143,10 @@ func (s *stage) voiceReplied(ctx context.Context, input types.ConversationRecord
 	s.turn = nil
 	s.emit(ctx, types.EventGenerationChanged{GenerationChanged: types.GenerationChanged{GenerationID: gen}})
 	s.cfg.Pause.Resume()
-	s.emit(ctx, types.EventConversationActive{})
+	s.emit(ctx, types.EventConversationActive{Source: "voice", RecordID: input.ID})
 
 	if reply.Text != "" {
-		s.emit(ctx, types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: gen, Text: reply.Text}})
+		s.emit(ctx, types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: gen, Text: reply.Text, UsageReplyID: input.ID}})
 	}
 	if !reply.DelegateToBrain {
 		s.release(ctx)
@@ -185,7 +187,7 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 			s.endTurn(ctx)
 			return
 		}
-		answer := types.ResponseRequest{GenerationID: t.generation, Text: record.Text, Reference: record.Reference,
+		answer := types.ResponseRequest{UsageReplyID: record.ID, GenerationID: t.generation, Text: record.Text, Reference: record.Reference,
 			PlaybackReplyID: s.trackPlayback(requestID, record)}
 		s.emit(ctx, types.EventResponseRequest{ResponseRequest: answer})
 		s.endTurn(ctx)
@@ -197,7 +199,9 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 	}
 	// ターンの外の発話（後から届いた結果への対応など）は、ユーザーが話しても捨てない。頭脳AIの返答待ちなら、終わるまでためておく。
 	wake, _ := record.Metadata[types.WakeMetadataKey].(bool)
-	req := types.ResponseRequest{Text: record.Text, Reference: record.Reference, NewGeneration: true, Wake: wake,
+	origin, _ := record.Metadata[types.UsageOriginMetadataKey].(string)
+	source, _ := record.Metadata[types.UsageSourceMetadataKey].(string)
+	req := types.ResponseRequest{UsageReplyID: record.ID, UsageInputID: origin, UsageSource: source, Text: record.Text, Reference: record.Reference, NewGeneration: true, Wake: wake,
 		PlaybackReplyID: s.trackPlayback(requestID, record)}
 	if s.turn != nil {
 		s.held = append(s.held, req)

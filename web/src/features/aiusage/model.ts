@@ -1,0 +1,58 @@
+export type NumberStat = {value: number, unknown: number}
+export type Flow = {input: NumberStat, output: NumberStat}
+export type Stats = {
+  calls: number, input: NumberStat, output: NumberStat, cache: NumberStat,
+  cost: number, unknown_cost: number, by_class?: Record<string, Flow>,
+}
+type Tokens = {text_tokens?: number, audio_tokens?: number, image_tokens?: number}
+type InputDetails = Tokens & {cached_tokens?: number, cache_write_tokens?: number, cached_tokens_details?: Tokens,
+  cache_write_tokens_details?: {ttl_30m_tokens?: number, ttl_12h_tokens?: number}}
+type Usage = {
+  input_tokens?: number, output_tokens?: number, input_token_details?: InputDetails, input_tokens_details?: InputDetails,
+  output_token_details?: Tokens, output_tokens_details?: {reasoning_tokens?: number}
+}
+export type Call = {
+  id: string, ai: string, model: string, purpose: string, status: string, class: string, started_at: string,
+  elapsed_ms?: number, usage?: Usage, cost_usd?: number, web_search?: boolean, rate_version?: string,
+}
+export type UsageRow = {
+  id: string, start: string, end?: string, source: string,
+  voice: number, text: number, images: number, answers: number, followups: number, cost: number, unknown_cost: number,
+  ai: Record<string, Stats>, calls?: Call[], silence?: Record<string, number>, first_audio_ms?: number,
+}
+export type Report = {rows: UsageRow[], dropped: number, degraded: boolean}
+
+const count = new Intl.NumberFormat('ja-JP')
+export const DISPLAY_JPY_PER_USD = 160
+const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2})
+const yen = new Intl.NumberFormat('ja-JP', {maximumFractionDigits: 0})
+
+export const formatTokens = (stat?: NumberStat) =>
+  !stat ? '0' : stat.unknown ? (stat.value ? count.format(stat.value) + '＋?' : '不明') : count.format(stat.value)
+export function formatCost(value: number | undefined, unknown: number) {
+  if (value === undefined || unknown > 0 && value === 0) return {usd: '不明'}
+  return {
+    usd: usd.format(value) + (unknown > 0 ? '＋?' : ''),
+    yen: `(${yen.format(value * DISPLAY_JPY_PER_USD)}円)`,
+  }
+}
+export const formatCache = (stats?: Stats) => {
+  if (!stats || !stats.input.value && !stats.input.unknown) return '—'
+  if (stats.input.unknown || stats.cache.unknown) return '不明'
+  return (100 * stats.cache.value / stats.input.value).toFixed(1) + '%'
+}
+export const formatFlow = (flow?: Flow) => flow ? formatTokens(flow.input) + ' / ' + formatTokens(flow.output) : '0 / 0'
+
+export const aiNames: Record<string, string> = {realtime: '会話AI', brain: '頭脳AI', memory: '自動メモリ化'}
+export const sourceNames: Record<string, string> = {
+  voice: '音声', text: '文字入力', tap: '半覚醒', reminder: 'リマインダー', outside: '会話外', unattributed: '紐付け不明', memory: '自動メモリ化',
+}
+export const classNames: Record<string, string> = {ordinary: '通常', tool: 'ツール処理', mixed: '混在・不明'}
+export const statusNames: Record<string, string> = {
+  pending: '結果未受信', completed: '完了', delegated: '委譲', empty: '書き起こしなし', no_reply: '無応答',
+  failed: '失敗', incomplete: '未完了', cancelled: '取消', invalid: '形式不正', refusal: '拒否', send_error: '送信失敗', tool_call: 'ツール選択',
+}
+export const purposeNames: Record<string, string> = {
+  voice: '音声応答', answer: '返答', tool_step: 'ツール後の生成', reminder: 'リマインダー', silence: '無音通知',
+  background: '後続・背景処理', memory: '記憶の整理',
+}

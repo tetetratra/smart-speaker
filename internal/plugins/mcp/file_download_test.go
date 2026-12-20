@@ -51,7 +51,7 @@ func TestFileDownloadRequiresExplicitOAuthConfiguration(t *testing.T) {
 
 func TestFileDownloadOnlyAcceptsOpaqueIDAndOneTransfer(t *testing.T) {
 	// Invalid arguments and concurrent requests must stop before token retrieval.
-	h := &fileDownloadTool{active: make(chan struct{}, 1)}
+	h := &fileDownloadTool{server: &server{}, active: make(chan struct{}, 1)}
 	h.active <- struct{}{}
 	for _, args := range []map[string]any{
 		{"file_id": "https://files.example.com/id"},

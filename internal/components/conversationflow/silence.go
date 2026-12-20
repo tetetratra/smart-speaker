@@ -46,6 +46,7 @@ func (s *stage) trackPlayback(requestID string, record types.ConversationRecord)
 		return ""
 	}
 	s.silence.reply = record
+	s.cfg.Usage.Silence("opt_in", record.ID)
 	return record.ID
 }
 
@@ -56,6 +57,7 @@ func (s *stage) playbackAcknowledged(e types.EventPlaybackAcknowledged) {
 	}
 	p.peerID, p.generation, p.selectionRevision = e.PeerID, e.GenerationID, e.SelectionRevision
 	p.deadline = time.Now().Add(silenceAfterPlayback)
+	s.cfg.Usage.Silence("playback", e.ReplyID)
 }
 
 func (s *stage) silenceElapsed(ctx context.Context) {
@@ -70,6 +72,7 @@ func (s *stage) silenceElapsed(ctx context.Context) {
 	}
 	followupCtx, cancel := context.WithCancel(ctx)
 	p.cancel, p.requestID = cancel, uuid.NewString()
+	s.cfg.Usage.Silence("notice", p.reply.ID)
 	s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: p.requestID, GenerationID: p.generation,
 		Silence: &types.SilenceFollowup{Number: p.followups + 1, Reply: p.reply, Context: followupCtx}}})
 }
@@ -80,11 +83,12 @@ func (s *stage) finishSilence(ctx context.Context, record types.ConversationReco
 	if noReply || record.Recipient != "" || record.Error != "" || strings.TrimSpace(record.Text) == "" || !s.currentPlaybackSelection(p.peerID, p.selectionRevision) || !s.cfg.Generation.IsCurrent(p.generation) {
 		return
 	}
-	req := types.ResponseRequest{GenerationID: p.generation, Text: record.Text, Reference: record.Reference}
+	req := types.ResponseRequest{UsageReplyID: record.ID, UsageFollowup: true, GenerationID: p.generation, Text: record.Text, Reference: record.Reference}
 	if record.Metadata[types.FollowUpOnSilenceKey] == true {
 		s.silence.reply = record
 		s.silence.followups = p.followups + 1
 		req.PlaybackReplyID = record.ID
+		s.cfg.Usage.Silence("opt_in", record.ID)
 	}
 	s.emit(ctx, types.EventResponseRequest{ResponseRequest: req})
 }

@@ -38,7 +38,10 @@ type EventConversationInput struct{ ConversationInput }
 
 // EventConversationActive は、相手に向けた合図があったことを会話の時計（conversationclock）へ知らせる。
 // 会話AIが応答するか頭脳AIに任せた発話と、タップなどで半覚醒になったときに流す。
-type EventConversationActive struct{}
+type EventConversationActive struct {
+	// 計測上の由来。会話の時計を進める条件は変えない。
+	Source, RecordID string
+}
 
 // EventConversationRecordAdded は、記録係（conversationrecorder）が保存した記録を画面へ知らせる。
 // 世代を持たないので、世代フィルタに捨てられない（世代判定の破棄対象に加えないこと）。

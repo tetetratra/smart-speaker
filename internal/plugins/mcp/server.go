@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -29,6 +32,8 @@ type server struct {
 	fileDownload *fileDownloadTool
 	oauth        *oauthManager
 	client       *sdk.Client
+	// hookTargetsMissing は再読み込みでフック対象が消えたとき、古いハンドラーからの実行も止める。
+	hookTargetsMissing atomic.Bool
 
 	mu      sync.Mutex
 	session *sdk.ClientSession
@@ -58,6 +63,7 @@ func (s *server) listTools(ctx context.Context) ([]tools.Handler, error) {
 	}
 	var handlers []tools.Handler
 	seen := map[string]bool{}
+	unboundHooks := maps.Clone(s.cfg.ToolAllowHooks)
 	for t, err := range session.Tools(ctx, nil) {
 		if err != nil {
 			s.reset(session)
@@ -77,6 +83,7 @@ func (s *server) listTools(ctx context.Context) ([]tools.Handler, error) {
 		}
 		// 変換後に同名になるツールも登録へ渡し、共通実行器で両方の実行を拒否する。
 		handlers = append(handlers, h)
+		delete(unboundHooks, t.Name)
 	}
 	for _, toolName := range s.cfg.AllowedTools {
 		if !seen[toolName] {
@@ -85,6 +92,11 @@ func (s *server) listTools(ctx context.Context) ([]tools.Handler, error) {
 	}
 	if s.fileDownload != nil {
 		handlers = append(handlers, s.fileDownload)
+		delete(unboundHooks, fileDownloadName)
+	}
+	s.hookTargetsMissing.Store(len(unboundHooks) > 0)
+	if len(unboundHooks) > 0 {
+		return nil, fmt.Errorf("tool_allow_hooks で指定したツール %q を公開できません（名前と allowed_tools を確認してください）", slices.Sorted(maps.Keys(unboundHooks)))
 	}
 	return handlers, nil
 }
@@ -92,6 +104,9 @@ func (s *server) listTools(ctx context.Context) ([]tools.Handler, error) {
 // callTool はツールを呼ぶ。通信やプロトコルの失敗では接続を捨て、次の呼び出しで張り直す。
 // 書き込みのツールを二重に実行しないよう、失敗した呼び出しはやり直さない。
 func (s *server) callTool(ctx context.Context, toolName string, args map[string]any) (*sdk.CallToolResult, error) {
+	if err := s.allowToolCall(ctx, toolName, args); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	session, err := s.currentSession(ctx)
