@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { PageLayout } from '../../shared/ui/PageLayout'
 import { requestJSON } from '../../shared/backend'
-import { aiNames, classNames, formatCache, formatCost, formatFlow, formatTokens, purposeNames, sourceNames, statusNames } from './model'
+import { DISPLAY_JPY_PER_USD, aiNames, classNames, formatCache, formatCost, formatFlow, formatTokens, purposeNames, sourceNames, statusNames } from './model'
 import type { Call, Report, Stats, UsageRow } from './model'
 import './usage.css'
 
@@ -14,10 +14,15 @@ function localDate(date: Date) {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
 }
 
+function CostDisplay({value, unknown = 0}: {value?: number, unknown?: number}) {
+  const cost = formatCost(value, unknown)
+  return <>{cost.usd}{cost.yen && <span className="usage-muted">{cost.yen}</span>}</>
+}
+
 function statsCells(value?: Stats) {
   return [
     value?.calls ?? 0, formatTokens(value?.input), formatTokens(value?.cache), formatCache(value), formatTokens(value?.output),
-    formatCost(value?.cost ?? 0, value?.unknown_cost ?? 0), formatFlow(value?.by_class?.ordinary),
+    <CostDisplay value={value?.cost ?? 0} unknown={value?.unknown_cost} />, formatFlow(value?.by_class?.ordinary),
     formatFlow(value?.by_class?.tool), formatFlow(value?.by_class?.mixed),
   ]
 }
@@ -57,7 +62,7 @@ function UsageDetails({ row, onClose }: {row: UsageRow, onClose: () => void}) {
         <td>{statusNames[call.status] ?? '不明'}</td>
         <td><CallUsage call={call} /></td>
         <td>{call.elapsed_ms === undefined ? '不明' : (call.elapsed_ms / 1000).toFixed(2) + '秒'}</td>
-        <td>{call.cost_usd === undefined ? '不明' : formatCost(call.cost_usd, 0)}</td>
+        <td><CostDisplay value={call.cost_usd} /></td>
       </tr>)}</tbody>
     </table></div>}
   </section>
@@ -118,19 +123,19 @@ export function UsageScreen({onBack}: {onBack: () => void}) {
         <tbody>{rows.map(row => <tr key={row.id}>
           <td><button className="usage-link" onClick={() => void show(row.id)}>{stamp.format(new Date(row.start))}</button>
             <span className="usage-muted">{sourceNames[row.source] ?? '会話'}</span></td>
-          <td title={row.unknown_cost ? `金額不明：${row.unknown_cost}件` : undefined}>{formatCost(row.cost, row.unknown_cost)}</td>
+          <td title={row.unknown_cost ? `金額不明：${row.unknown_cost}件` : undefined}><CostDisplay value={row.cost} unknown={row.unknown_cost} /></td>
           {[row.voice, row.text, row.images, row.answers, row.followups].map((n, i) => <td key={i}>{n}</td>)}
           {groups.flatMap(ai => statsCells(row.ai[ai]).map((x, i) => <td key={ai + i} className={i === 0 ? 'usage-group-edge' : ''}>{x}</td>))}
         </tr>)}</tbody>
       </table></div>
       {report && rows.length === 0 && <p className="usage-muted">この期間に計測された会話はありません。計測前の履歴は表示しません。</p>}
-      <p className="usage-muted">「＋?」は一部未計測。金額は公式API標準単価のモデル利用分の推定で、検索の別料金・音声合成・外部サービスは含みません。用途別トークンは呼び出し全体を分類しています。</p>
+      <p className="usage-muted">「＋?」は一部未計測。金額は公式API標準単価のモデル利用分の推定で、検索の別料金・音声合成・外部サービスは含みません。円は 1 USD = {DISPLAY_JPY_PER_USD} 円での参考換算です。用途別トークンは呼び出し全体を分類しています。</p>
       {detail && <UsageDetails row={detail} onClose={() => setDetail(null)} />}
       {report && Object.keys(report.days).length > 0 && <details className="usage-details">
         <summary>API実行日ごとの推定額（由来の絞り込みは適用しない）</summary>
         <table className="usage-table"><thead><tr><th>日付</th><th>API回数</th><th>推定USD</th></tr></thead>
           <tbody>{Object.entries(report.days).sort(([a], [b]) => b.localeCompare(a)).map(([day, v]) =>
-            <tr key={day}><td>{day}</td><td>{v.calls}</td><td>{formatCost(v.cost, v.unknown_cost)}</td></tr>)}</tbody>
+            <tr key={day}><td>{day}</td><td>{v.calls}</td><td><CostDisplay value={v.cost} unknown={v.unknown_cost} /></td></tr>)}</tbody>
         </table>
       </details>}
     </main>
