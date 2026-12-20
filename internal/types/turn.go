@@ -1,6 +1,9 @@
 package types
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+)
 
 // 会話の流れ（conversationflow）と、振り分け（decision）・頭脳AI（brain）・応答生成（realtime-response）のやりとり。
 
@@ -47,6 +50,22 @@ type BrainRequest struct {
 	// GenerationID は、ユーザーの発話から任せたとき、その発話の世代。後から届いた記録への対応なら0。
 	// 0でなければ、世代が進んだ時点で頭脳AIは考えるのをやめる。
 	GenerationID GenerationID
+}
+
+// ReplyTo は直接の送信者か、後から届く通知に引き継がれた依頼元を返す。
+func (req BrainRequest) ReplyTo() string {
+	if req.Input == nil {
+		return ""
+	}
+	if req.Input.Sender != "" {
+		return req.Input.Sender
+	}
+	contextText, _ := req.Input.Metadata["context"].(string)
+	var context struct {
+		ReplyTo string `json:"reply_to"`
+	}
+	_ = json.Unmarshal([]byte(contextText), &context)
+	return context.ReplyTo
 }
 
 type SilenceFollowup struct {

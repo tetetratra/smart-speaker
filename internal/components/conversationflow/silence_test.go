@@ -149,3 +149,55 @@ func TestSilenceDoesNotCarryAcrossAudioDeviceSwitch(t *testing.T) {
 	s.silenceElapsed(t.Context())
 	s.none(t)
 }
+
+func TestNamedConversationDoesNotCancelUserPlaybackFollowup(t *testing.T) {
+	const sender = "検証AI"
+	for _, tc := range []struct {
+		name  string
+		input types.ConversationInput
+	}{
+		{"直接の依頼", types.ConversationInput{Record: types.ConversationRecord{External: true, Sender: sender, Role: types.RoleUserPost}, ModelShouldRespond: true}},
+		{"非同期通知", types.ExternalInput(types.ConversationRecord{Role: types.RoleBackground, Source: "shell"}, []byte(`{"reply_to":"検証AI"}`))},
+	} {
+		for _, beforeAck := range []bool{true, false} {
+			t.Run(tc.name+map[bool]string{true: "/再生完了前", false: "/再生完了後"}[beforeAck], func(t *testing.T) {
+				s, ack := beginSilenceTest(t)
+				if !beforeAck {
+					s.playbackAcknowledged(ack)
+				}
+				deadline := s.silence.deadline
+				s.record(t.Context(), tc.input)
+				req := s.next(t).(types.EventBrainRequest)
+				if req.ReplyTo() != sender {
+					t.Fatal(req)
+				}
+				s.brainSaid(t.Context(), types.ConversationRecord{ID: "named-answer", Text: "外部への返答", Recipient: sender,
+					Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID}})
+				s.none(t)
+				if s.silence.deadline != deadline {
+					t.Fatal("名前付き依頼が無音待ちを変更した")
+				}
+				if beforeAck {
+					s.playbackAcknowledged(ack)
+				}
+				s.silenceElapsed(t.Context())
+				followup := s.next(t).(types.EventBrainRequest)
+				if followup.Silence == nil || followup.Silence.Reply.ID != ack.ReplyID {
+					t.Fatal(followup)
+				}
+			})
+		}
+	}
+}
+
+func TestSilenceFailureDoesNotSpeakOrRearm(t *testing.T) {
+	s, ack := beginSilenceTest(t)
+	s.playbackAcknowledged(ack)
+	s.silenceElapsed(t.Context())
+	req := s.next(t).(types.EventBrainRequest)
+	s.brainSaid(t.Context(), types.ConversationRecord{ID: "error", Text: "エラーのため答えを用意できませんでした。", Error: "無音への応答に読み上げる本文がありません", GenerationID: req.GenerationID,
+		Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID}})
+	s.playbackAcknowledged(ack)
+	s.silenceElapsed(t.Context())
+	s.none(t)
+}
