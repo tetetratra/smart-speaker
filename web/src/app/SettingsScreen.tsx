@@ -34,9 +34,10 @@ export function SettingsScreen(props: {
   onRenameDisplay: (name: string) => void
   playbackVolumeLevel: PlaybackVolumeLevel
   onPlaybackVolumeChange: (level: PlaybackVolumeLevel) => void
+  onOpenShell: () => void
   onBack: () => void
 }) {
-  const { connection, onToggleConnection, mic, recognition, wakeMode, theme, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
+  const { connection, onToggleConnection, mic, recognition, wakeMode, theme, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onOpenShell, onBack } = props
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
@@ -86,6 +87,9 @@ export function SettingsScreen(props: {
         </SettingsSection>
         <SettingsSection title="MCPサーバー">
           <MCPServerList />
+        </SettingsSection>
+        <SettingsSection title="シェル実行環境">
+          <button className="live-control-btn" onClick={onOpenShell}>設定とフォルダを見る</button>
         </SettingsSection>
       </div>
     </PageLayout>

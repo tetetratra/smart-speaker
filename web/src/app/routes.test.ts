@@ -37,6 +37,7 @@ test('?ui= の値から画面を決める', () => {
   assert.equal(screenFromLocation('?ui=schedules', '/'), 'schedules')
   assert.equal(screenFromLocation('?ui=settings', '/'), 'settings')
   assert.equal(screenFromLocation('?ui=history', '/'), 'history')
+  assert.equal(screenFromLocation('?ui=shell', '/'), 'shell')
   assert.equal(screenFromLocation('?ui=participants', '/'), 'live')
   assert.equal(screenFromLocation('', '/'), 'live')
   assert.equal(screenFromLocation('?ui=actions', '/'), 'actions')
@@ -51,6 +52,7 @@ test('古いパスで開いた場合も受け付ける', () => {
 test('画面の URL を作るとき ui 以外のクエリを残す', () => {
   assert.equal(screenURL('actions', ''), '/?ui=actions')
   assert.equal(screenURL('history', ''), '/?ui=history')
+  assert.equal(screenURL('shell', ''), '/?ui=shell')
   assert.equal(screenURL('memory', ''), '/?ui=memory')
   assert.equal(screenURL('memory', '?debug=1&ui=schedules'), '/?debug=1&ui=memory')
   assert.equal(screenURL('live', '?ui=schedules'), '/')
