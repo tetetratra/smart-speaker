@@ -2,6 +2,7 @@ package conversationflow
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -37,6 +38,7 @@ func beginSilenceTest(t *testing.T) (*stage, types.EventPlaybackAcknowledged) {
 	s := testStage()
 	s.cfg.Display = display.NewStore()
 	s.cfg.Display.Join("first", "スピーカー")
+	s.cfg.Generation.Next()
 	s.record(t.Context(), types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "読んで"}, ModelShouldRespond: true})
 	req := s.next(t).(types.EventBrainRequest)
 	s.brainSaid(t.Context(), types.ConversationRecord{ID: "first-reply", Text: "前の段落", Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID}})
@@ -80,7 +82,7 @@ func TestSilenceWaitsForOneCurrentPlaybackAndCanContinue(t *testing.T) {
 	s.silenceElapsed(ctx)
 	s.none(t)
 	s.brainSaid(ctx, types.ConversationRecord{ID: "second-reply", Text: "次の段落", GenerationID: followup.GenerationID,
-		Metadata: map[string]any{types.BrainRequestMetadataKey: followup.RequestID, types.BrainReadAloudMetadataKey: true}})
+		Metadata: map[string]any{types.BrainRequestMetadataKey: followup.RequestID}})
 	if got := s.next(t).(types.EventResponseRequest); got.PlaybackReplyID != "second-reply" || got.Text != "次の段落" {
 		t.Fatal(got)
 	}
@@ -116,27 +118,65 @@ func TestSilenceCancelsForInputAndDisconnection(t *testing.T) {
 	}
 }
 
-func TestSilenceOrdinaryFollowupDoesNotChainAndLateReplyIgnored(t *testing.T) {
-	for _, cancel := range []bool{false, true} {
-		s, ack := beginSilenceTest(t)
+func TestSilenceStopsAfterThreeFollowupsAndResetsOnNewInput(t *testing.T) {
+	s, ack := beginSilenceTest(t)
+	ctx := t.Context()
+	for n := 1; n <= 3; n++ {
 		s.playbackAcknowledged(ack)
-		s.silenceElapsed(t.Context())
-		req := s.next(t).(types.EventBrainRequest)
-		if cancel {
-			s.handle(t.Context(), types.EventSpeechStart{})
-			if req.Silence.Context.Err() == nil {
-				t.Fatal("処理中の依頼が取り消されていない")
-			}
+		s.silenceElapsed(ctx)
+		request := s.next(t).(types.EventBrainRequest)
+		if request.Silence == nil || request.Silence.Reply.ID != ack.ReplyID {
+			t.Fatal(request)
 		}
-		s.brainSaid(t.Context(), types.ConversationRecord{ID: "question", Text: "補足は必要？", GenerationID: req.GenerationID,
-			Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID}})
-		if !cancel {
-			if got := s.next(t).(types.EventResponseRequest); got.PlaybackReplyID != "" {
-				t.Fatal(got)
-			}
+		record := types.ConversationRecord{ID: fmt.Sprintf("followup-%d", n), Text: fmt.Sprintf("続き%d。", n), GenerationID: request.GenerationID,
+			Metadata: map[string]any{types.BrainRequestMetadataKey: request.RequestID}}
+		s.brainSaid(ctx, record)
+		got := s.next(t).(types.EventResponseRequest)
+		wantID := record.ID
+		if n == 3 {
+			wantID = ""
 		}
+		if got.Text != record.Text || got.PlaybackReplyID != wantID {
+			t.Fatalf("%d回目: %+v", n, got)
+		}
+		// 同じ応答や前の再生完了が届き直しても、別の発話や無音待ちを始めない。
+		s.brainSaid(ctx, record)
+		s.playbackAcknowledged(ack)
+		s.silenceElapsed(ctx)
 		s.none(t)
+		ack.ReplyID = record.ID
 	}
+	s.playbackAcknowledged(ack)
+	s.silenceElapsed(ctx)
+	s.none(t)
+
+	s.record(ctx, types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "続けて"}, ModelShouldRespond: true})
+	req := s.next(t).(types.EventBrainRequest)
+	s.brainSaid(ctx, types.ConversationRecord{ID: "new-reply", Text: "新しい返答", Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID}})
+	got := s.next(t).(types.EventResponseRequest)
+	ack.ReplyID = got.PlaybackReplyID
+	s.playbackAcknowledged(ack)
+	s.silenceElapsed(ctx)
+	next := s.next(t).(types.EventBrainRequest)
+	s.brainSaid(ctx, types.ConversationRecord{ID: "next-followup", Text: "新しい追い発話", GenerationID: next.GenerationID,
+		Metadata: map[string]any{types.BrainRequestMetadataKey: next.RequestID}})
+	if got = s.next(t).(types.EventResponseRequest); got.PlaybackReplyID != "next-followup" {
+		t.Fatalf("ユーザーの入力後には上限を数え直す: %+v", got)
+	}
+}
+
+func TestSilenceInterruptedFollowupDoesNotSpeak(t *testing.T) {
+	s, ack := beginSilenceTest(t)
+	s.playbackAcknowledged(ack)
+	s.silenceElapsed(t.Context())
+	req := s.next(t).(types.EventBrainRequest)
+	s.handle(t.Context(), types.EventSpeechStart{})
+	if req.Silence.Context.Err() == nil {
+		t.Fatal("処理中の依頼が取り消されていない")
+	}
+	s.brainSaid(t.Context(), types.ConversationRecord{ID: "question", Text: "補足は必要？", GenerationID: req.GenerationID,
+		Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID}})
+	s.none(t)
 }
 
 func TestSilenceDoesNotCarryAcrossAudioDeviceSwitch(t *testing.T) {

@@ -166,9 +166,6 @@ const BrainRequestMetadataKey = "brain_request"
 // BrainNoReplyMetadataKey は、頭脳AIが明示的に無応答を選んだことを示す。
 const BrainNoReplyMetadataKey = "brain_no_reply"
 
-// BrainReadAloudMetadataKey は、頭脳AIが続きの音読を返したときだけ次の無音を待つための印。
-const BrainReadAloudMetadataKey = "brain_read_aloud"
-
 // WakeMetadataKey は、頭脳AIの答えを話すときに半覚醒にすることを伝える Metadata のキー。値は true。
 const WakeMetadataKey = "wake"
 

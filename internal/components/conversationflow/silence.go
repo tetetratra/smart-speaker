@@ -9,7 +9,10 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-const silenceAfterPlayback = 5 * time.Second
+const (
+	silenceAfterPlayback = 5 * time.Second
+	maxSilenceFollowups  = 3
+)
 
 // silenceState は、最新の頭脳AIの返答だけについて再生とユーザーの返事を待つ。
 // 後続通知には別のIDを付け、ユーザーの入力後に届いた古い応答は読み上げない。
@@ -18,6 +21,7 @@ type silenceState struct {
 	reply                       types.ConversationRecord
 	generation                  types.GenerationID
 	selectionRevision           uint64
+	followups                   int
 	deadline                    time.Time
 	cancel                      context.CancelFunc
 }
@@ -73,13 +77,14 @@ func (s *stage) silenceElapsed(ctx context.Context) {
 func (s *stage) finishSilence(ctx context.Context, record types.ConversationRecord, noReply bool) {
 	p := s.silence
 	s.cancelSilence()
-	if noReply || record.Recipient != "" || record.Error != "" || !s.currentPlaybackSelection(p.peerID, p.selectionRevision) || !s.cfg.Generation.IsCurrent(p.generation) {
+	if noReply || record.Recipient != "" || record.Error != "" || strings.TrimSpace(record.Text) == "" || !s.currentPlaybackSelection(p.peerID, p.selectionRevision) || !s.cfg.Generation.IsCurrent(p.generation) {
 		return
 	}
 	req := types.ResponseRequest{GenerationID: p.generation, Text: record.Text, Reference: record.Reference}
-	// 普通の追い発話は一度だけ。続く区間を音読したときだけ、もう一度返事を待つ。
-	if readAloud, _ := record.Metadata[types.BrainReadAloudMetadataKey].(bool); readAloud {
+	// 最初の返答は含めず、読み上げに渡す追い発話だけを数える。3回目の後は次の再生完了を待たない。
+	if count := p.followups + 1; count < maxSilenceFollowups {
 		s.silence.reply = record
+		s.silence.followups = count
 		req.PlaybackReplyID = record.ID
 	}
 	s.emit(ctx, types.EventResponseRequest{ResponseRequest: req})
