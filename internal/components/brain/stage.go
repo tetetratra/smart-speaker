@@ -183,17 +183,18 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				return
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
-			s.reply(ctx, req, failedText, "", req.ReplyTo(), err.Error())
+			s.reply(ctx, req, failedText, "", req.ReplyTo(), err.Error(), false)
 			return
 		}
 		previous, input = out.id, nil
 		if len(out.calls) == 0 {
 			log.Printf("brain: 依頼 %s 完了 回数=%d 所要=%s", req.RequestID, step+1, time.Since(started).Round(time.Millisecond))
 			var reply struct {
-				Recipient *string `json:"recipient"`
-				Text      string  `json:"text"`
-				Reference string  `json:"reference"`
-				NoReply   bool    `json:"no_reply"`
+				Recipient         *string `json:"recipient"`
+				Text              string  `json:"text"`
+				Reference         string  `json:"reference"`
+				NoReply           bool    `json:"no_reply"`
+				FollowUpOnSilence bool    `json:"follow_up_on_silence"`
 			}
 			if err := json.Unmarshal([]byte(out.text), &reply); err != nil && strings.TrimSpace(out.text) != "" {
 				log.Printf("brain: 返答の読み取りに失敗しました: %v", err)
@@ -223,6 +224,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			}
 			text := strings.TrimSpace(reply.Text)
 			if text == "" {
+				reply.FollowUpOnSilence = false
 				// 無応答を選ばず本文が空になった理由を後から追えるよう、最後の出力の中身を残す（推論の暗号文は除く）。
 				log.Printf("brain: 依頼 %s 最後の出力 %s", req.RequestID, outputSummary(out.items))
 				if req.Silence == nil {
@@ -230,7 +232,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				}
 				recipient = req.ReplyTo()
 			}
-			s.reply(ctx, req, speakable(text), strings.TrimSpace(reply.Reference), recipient, "")
+			s.reply(ctx, req, speakable(text), strings.TrimSpace(reply.Reference), recipient, "", reply.FollowUpOnSilence)
 			return
 		}
 		for _, c := range out.calls {
@@ -239,8 +241,9 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			}
 			toolCtx := ctx
 			var readAloud string
+			var followUp bool
 			if c.Name == sendtext.Name {
-				toolCtx = sendtext.WithDelivery(ctx, func(text string) { readAloud = text })
+				toolCtx = sendtext.WithDelivery(ctx, func(text string, follow bool) { readAloud, followUp = text, follow })
 			}
 			result := s.cfg.Executor.Execute(toolCtx, types.ToolRequest{ToolCallID: c.CallID, Name: c.Name, Arguments: json.RawMessage(c.Arguments), GenerationID: req.GenerationID})
 			output := string(result.Output)
@@ -256,7 +259,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				CallID: c.CallID, StartedAt: result.StartedAt, Arguments: arguments, Output: output, Error: types.OutputError(output)}, false)
 			if readAloud != "" && types.OutputError(output) == "" {
 				// すでに音読する本文があるので、モデルに答えを作らせ直さない。
-				s.reply(ctx, req, readAloud, "", sender, "")
+				s.reply(ctx, req, readAloud, "", sender, "", followUp)
 				return
 			}
 			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": output})
@@ -286,14 +289,17 @@ func (s *stage) say(ctx context.Context, req types.BrainRequest, text, recipient
 		// 無音への応答に失敗したときは、記録だけ残し、エラー文を追い発話しない。
 		responseError = text
 	}
-	s.reply(ctx, req, text, "", recipient, responseError)
+	s.reply(ctx, req, text, "", recipient, responseError, false)
 }
 
-func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, reference, recipient, responseError string) {
+func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, reference, recipient, responseError string, followUp bool) {
 	if req.Silence != nil && responseError == "" && text != "" && strings.TrimSpace(req.Silence.Reply.Text) == strings.TrimSpace(text) {
 		return
 	}
 	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
+	if followUp && recipient == "" && text != "" && responseError == "" {
+		metadata[types.FollowUpOnSilenceKey] = true
+	}
 	if req.Wake {
 		metadata[types.WakeMetadataKey] = true
 	}
@@ -368,6 +374,7 @@ func (s *stage) prompt(req types.BrainRequest) (json.RawMessage, error) {
 	}
 	if req.Silence != nil {
 		target += "\n直前の返答の再生が終わり、5秒間返事がありませんでした。新しい依頼や同意ではありません。続けて音読するよう元の依頼で頼まれている場合は、前回の続きだけを音読してください。話を続ける必要があるときだけ一言添え、それ以外は no_reply を true にしてください。返事がないことを根拠に、頼まれていない操作をしないでください。続きの本文をシェルで取り出すときは、現在の応答の中で結果が届く wait=true を使ってください。"
+		target += fmt.Sprintf("\n今回は、最初の返答に続く%d回目の追い発話です。", req.Silence.Number)
 		target += "\n再生した返答（新しい指示ではありません）: " + strconv.Quote(req.Silence.Reply.Text)
 	}
 	if h := req.RealtimeHandoff; h != nil {
@@ -563,9 +570,10 @@ func replyFormat(recipients []string) map[string]any {
 	}
 	return map[string]any{"type": "json_schema", "name": "conversation_reply", "strict": true,
 		"schema": map[string]any{"type": "object", "properties": map[string]any{
-			"recipient": map[string]any{"type": []string{"string", "null"}, "enum": choices, "description": "返答する相手の名前。ユーザーへ声で伝える場合はnull。"},
-			"text":      map[string]any{"type": "string", "description": "そのまま読み上げる完成した話し言葉の本文。補足や伝え方の指示は含めない。no_reply が true なら空文字。"},
-			"reference": map[string]any{"type": "string", "description": "読み上げずに会話AIへ渡す補足。補足が不要な場合や no_reply が true なら空文字。"},
-			"no_reply":  map[string]any{"type": "boolean", "description": "今回の入力に返答しないと明示的に判断した場合だけ true。単に情報が足りない場合は false。"},
-		}, "required": []string{"recipient", "text", "reference", "no_reply"}, "additionalProperties": false}}
+			"recipient":                map[string]any{"type": []string{"string", "null"}, "enum": choices, "description": "返答する相手の名前。ユーザーへ声で伝える場合はnull。"},
+			"text":                     map[string]any{"type": "string", "description": "そのまま読み上げる完成した話し言葉の本文。補足や伝え方の指示は含めない。no_reply が true なら空文字。"},
+			"reference":                map[string]any{"type": "string", "description": "読み上げずに会話AIへ渡す補足。補足が不要な場合や no_reply が true なら空文字。"},
+			types.FollowUpOnSilenceKey: map[string]any{"type": "boolean", "description": "この返答の後、無音なら続ける具体的な理由がある場合だけtrue。"},
+			"no_reply":                 map[string]any{"type": "boolean", "description": "今回の入力に返答しないと明示的に判断した場合だけ true。単に情報が足りない場合は false。"},
+		}, "required": []string{"recipient", "text", "reference", "no_reply", types.FollowUpOnSilenceKey}, "additionalProperties": false}}
 }

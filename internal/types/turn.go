@@ -69,6 +69,7 @@ func (req BrainRequest) ReplyTo() string {
 }
 
 type SilenceFollowup struct {
+	Number  int // 最初の返答を除き、今回が何回目の追い発話か。
 	Reply   ConversationRecord
 	Context context.Context
 }
@@ -165,6 +166,9 @@ const BrainRequestMetadataKey = "brain_request"
 
 // BrainNoReplyMetadataKey は、頭脳AIが明示的に無応答を選んだことを示す。
 const BrainNoReplyMetadataKey = "brain_no_reply"
+
+// FollowUpOnSilenceKey は頭脳AIが今回の返答について無音の通知を希望したことを示す。
+const FollowUpOnSilenceKey = "follow_up_on_silence"
 
 // WakeMetadataKey は、頭脳AIの答えを話すときに半覚醒にすることを伝える Metadata のキー。値は true。
 const WakeMetadataKey = "wake"
