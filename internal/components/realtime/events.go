@@ -50,6 +50,10 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		return
 	}
 	s.refreshWakeConversation()
+	// 選択変更と次の音声フレームの間にも、旧端末のRealtime通知が届く。
+	if s.vad != nil && s.cfg.Display != nil {
+		s.selectInput(ctx)
+	}
 	if e.Type == "input_audio_buffer.cleared" {
 		if s.clearing > 0 {
 			s.clearing--
@@ -72,9 +76,6 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 	case "session.updated":
 		if s.ready {
 			return
-		}
-		if s.vad != nil && s.cfg.Display != nil {
-			s.selectInput(ctx)
 		}
 		s.ready = true
 		s.started = time.Now()

@@ -73,7 +73,7 @@ func (s *stage) expireVAD(ctx context.Context, now time.Time) {
 	unfinished := s.speaking || s.awaitingInputCommit != ""
 	// 会話を確定した通知が届く直前なら、会話の時計が窓を延ばす時間を残す。
 	busy := unfinished || s.voiceCurrent() && !s.voice.done || s.voiceDelivery != ""
-	if !s.vad.Expire(now, busy) {
+	if !s.vad.Expire(now, busy, s.ready) {
 		return
 	}
 	if unfinished {

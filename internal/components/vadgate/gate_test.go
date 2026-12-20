@@ -57,18 +57,22 @@ func TestWindowInitialRefreshAndTailBound(t *testing.T) {
 		t.Fatal("発話を検知していないのに開きました")
 	}
 	g.Input(make([]byte, 3072), start, window)
-	if g.Waiting() || g.Expire(start.Add(window-time.Nanosecond), false) {
+	if g.Waiting() || g.Expire(start.Add(window-time.Nanosecond), false, true) {
 		t.Fatal("検知だけで初回の3分を開いていません")
 	}
 	g.Extend(start.Add(time.Minute), window)
-	if g.Expire(start.Add(window), false) {
+	if g.Expire(start.Add(window), false, true) {
 		t.Fatal("既存の会話の合図で時間が延びていません")
 	}
 	end := start.Add(window + time.Minute)
-	if g.Expire(end, true) || g.Expire(end.Add(maxDrain-time.Nanosecond), true) {
+	if g.Expire(end, false, true) || g.Expire(end.Add(startGrace-time.Nanosecond), false, true) {
+		t.Fatal("期限ぎりぎりの発話開始を受け取る前に切断しました")
+	}
+	// 受け取り猶予中に後段が発話開始を返した後は、終了の判定を待つ。
+	if g.Expire(end.Add(startGrace), true, true) || g.Expire(end.Add(maxDrain-time.Nanosecond), true, true) {
 		t.Fatal("確定しないうちに語尾を切りました")
 	}
-	if !g.Expire(end.Add(maxDrain), true) || !g.Waiting() {
+	if !g.Expire(end.Add(maxDrain), true, true) || !g.Waiting() {
 		t.Fatal("確定が届かない場合の猶予に上限がありません")
 	}
 }
