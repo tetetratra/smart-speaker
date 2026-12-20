@@ -30,6 +30,7 @@ type Config struct {
 	RealtimeModel           string
 	RealtimeVAD             string
 	RealtimeNoiseReduction  string
+	RealtimeLocalVAD        bool
 	RealtimeEndpoint        string
 	Brain                   BrainConfig
 	Memory                  MemoryConfig
@@ -172,6 +173,7 @@ type configFile struct {
 			Model          string `yaml:"model"`
 			VAD            string `yaml:"vad"`
 			NoiseReduction string `yaml:"noise_reduction"`
+			LocalVAD       bool   `yaml:"local_vad"`
 			Endpoint       string `yaml:"endpoint"`
 		} `yaml:"realtime"`
 		Brain struct {
@@ -269,6 +271,7 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		RealtimeModel:          stringOr(file.OpenAI.Realtime.Model, "gpt-realtime-2.1"),
 		RealtimeVAD:            stringOr(file.OpenAI.Realtime.VAD, "semantic_vad"),
 		RealtimeNoiseReduction: stringOr(file.OpenAI.Realtime.NoiseReduction, "far_field"),
+		RealtimeLocalVAD:       file.OpenAI.Realtime.LocalVAD,
 		RealtimeEndpoint:       strings.TrimSpace(file.OpenAI.Realtime.Endpoint),
 		Brain: BrainConfig{
 			Endpoint:        strings.TrimSpace(file.OpenAI.Brain.Endpoint),

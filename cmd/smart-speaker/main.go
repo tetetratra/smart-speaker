@@ -221,7 +221,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	rt, err := realtime.NewStages(realtime.Config{
 		WakeMode: services.WakeMode, Display: services.Displays, Usage: services.Usage,
 		APIKey: cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint,
-		TurnDetection: cfg.RealtimeVAD, NoiseReduction: cfg.RealtimeNoiseReduction,
+		TurnDetection: cfg.RealtimeVAD, NoiseReduction: cfg.RealtimeNoiseReduction, LocalVAD: cfg.RealtimeLocalVAD,
 		Instructions: cfg.SystemPrompt, Generation: generationStore, Pause: pauseStore, QuietAfter: cfg.ConversationQuietAfter,
 	})
 	if err != nil {
@@ -366,7 +366,7 @@ func wireGraph(g *graph.Graph, s appStages) {
 	connect(g, output, chat, types.EventAudioSent{})
 	connect(g, output, response, types.EventAudioSent{})
 	connect(g, input, chat, types.EventGenerationChanged{}, types.EventSpeechStart{}, types.EventSpeechEnd{})
-	connect(g, session, chat, types.EventRealtimeStatus{})
+	connect(g, session, chat, types.EventRealtimeStatus{}, types.EventVADWaiting{})
 }
 
 // buildPlugins は本体に組み込むプラグインを作る。並び順はツールの並び順になる。

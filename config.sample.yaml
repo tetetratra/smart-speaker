@@ -38,6 +38,9 @@ openai:
     # 発話の区切り。"semantic_vad" または "server_vad"。未対応の値は起動時にエラーになります。既定: "semantic_vad"
     # vad: "semantic_vad"
 
+    # 通常モードで、手元の発話検知を待ってから音声を送る。半覚醒では使わない。既定: false
+    # local_vad: false
+
     # 入力音声のノイズ除去。"far_field"（スマートスピーカーのように離れて話す）または "near_field"（ヘッドセットのように口元のマイク）。未対応の値は起動時にエラーになります。既定: "far_field"
     # noise_reduction: "far_field"
 

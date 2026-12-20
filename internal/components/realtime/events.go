@@ -73,6 +73,9 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		if s.ready {
 			return
 		}
+		if s.vad != nil && s.cfg.Display != nil {
+			s.selectInput(ctx)
+		}
 		s.ready = true
 		s.started = time.Now()
 		s.connecting = false
@@ -86,6 +89,7 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		}
 		s.pendingAudio = nil
 		s.status(ctx, "connected", "")
+		s.publishVADWaiting(ctx)
 		s.flushExternal()
 		s.maybeRespond(ctx)
 	case "input_audio_buffer.speech_started":

@@ -76,6 +76,7 @@ docker compose up --build
 │   │   ├── schedule/              # 処理グラフ上のスケジュール実行
 │   │   ├── speechsegment/         # 読み上げ文の区切り
 │   │   ├── tts/                   # 音声合成
+│   │   ├── vadgate/               # 待機中の発話検知と音声送信の開始
 │   │   └── wschat/                # WebSocketによる画面連携
 │   ├── conversation/              # 会話文脈の組み立て
 │   │   └── attachments/           # 添付画像の検証と保存前処理

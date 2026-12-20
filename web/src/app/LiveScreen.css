@@ -49,6 +49,7 @@
 }
 /* 設定ボタンで、接続・選択端末・会話の受付状態を示す。 */
 .live-settings-inactive { background: var(--live-status-inactive); color: var(--live-text); }
+.live-settings-vad-waiting { background: #fff; color: #252525; }
 .live-settings-normal { background: var(--live-panel-soft); color: var(--live-text); }
 .live-settings-off { background: var(--live-status-off); color: var(--live-text); }
 .live-settings-awake { background: var(--live-status-awake); color: var(--live-text); }

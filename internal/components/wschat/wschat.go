@@ -171,6 +171,9 @@ func messageForEvent(evt types.Event) (map[string]any, string, bool) {
 	case types.EventGenerationChanged:
 		p := ev.GenerationChanged
 		msg = map[string]any{"type": "playback_stop", "generation_id": uint64(p.GenerationID)}
+	case types.EventVADWaiting:
+		targetID = ev.PeerID
+		msg = map[string]any{"type": "vad_waiting", "waiting": ev.Waiting}
 	case types.EventRealtimeStatus:
 		p := ev.RealtimeStatus
 		msg = map[string]any{"type": "realtime_status", "status": p.Status}

@@ -26,7 +26,7 @@ export function LiveScreen(props: {
   // 未接続、非選択、会話の受付状態の順で設定ボタンの背景を決める。
   const settingsMode = !connected ? 'off'
     : !active ? 'inactive'
-    : !wakeMode.mode?.required ? 'normal'
+    : !wakeMode.mode?.required ? (wakeMode.mode && session.vadWaiting ? 'vad-waiting' : 'normal')
     : wakeMode.mode.awake ? 'awake' : 'dozing'
   const canSelect = connected && self !== undefined && !self.active
   const canWake = offline || (connected && wakeMode.mode?.required === true && !wakeMode.mode.awake)
@@ -44,7 +44,7 @@ export function LiveScreen(props: {
         </div>
         <div className="live-right">
           <div className="live-controls-panel">
-            <button onClick={() => navigate('settings')} className={`live-control-btn live-settings-${settingsMode}`}>設定</button>
+            <button onClick={() => navigate('settings')} className={`live-control-btn live-settings-${settingsMode}`} title={settingsMode === 'vad-waiting' ? '発話検知を待機中' : undefined}>設定</button>
             <TextMessageForm />
           </div>
           <div className="live-character-area">
