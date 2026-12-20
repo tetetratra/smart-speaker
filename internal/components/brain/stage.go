@@ -154,12 +154,12 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 	prompt, err := s.prompt(req)
 	if err != nil {
 		log.Printf("brain: 添付画像の読み込みに失敗しました: %v", err)
-		s.say(ctx, req, failedText, inputSender(req))
+		s.say(ctx, req, failedText, req.ReplyTo())
 		return
 	}
 	input := []json.RawMessage{prompt}
 	// 後から届く通知にも依頼元を渡し、受付後の続報を同じ相手へ返せるようにする。
-	sender := inputSender(req)
+	sender := req.ReplyTo()
 	if sender != "" {
 		raw, _ := json.Marshal(map[string]string{"reply_to": sender})
 		ctx = execution.WithDeliveryContext(ctx, raw)
@@ -174,7 +174,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			// 打ち切ったことを返し、会話の流れがターンを終えられるようにする（ためていた応答依頼もそこで流れる）。
 			// 世代は realtime-response がターンの外で話すときにも進むので、ターンがそのまま残っていることがある。
 			// 古い世代の記録なので、会話の流れはこれを伝えない。
-			s.say(ctx, req, abortedText, inputSender(req))
+			s.say(ctx, req, abortedText, req.ReplyTo())
 			return
 		}
 		out, err := s.call(ctx, input, previous, recipients)
@@ -183,7 +183,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				return
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
-			s.reply(ctx, req, failedText, "", inputSender(req), err.Error(), false)
+			s.reply(ctx, req, failedText, "", req.ReplyTo(), err.Error(), false)
 			return
 		}
 		previous, input = out.id, nil
@@ -197,7 +197,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			}
 			if err := json.Unmarshal([]byte(out.text), &reply); err != nil && strings.TrimSpace(out.text) != "" {
 				log.Printf("brain: 返答の読み取りに失敗しました: %v", err)
-				s.say(ctx, req, failedText, inputSender(req))
+				s.say(ctx, req, failedText, req.ReplyTo())
 				return
 			}
 			if reply.NoReply {
@@ -217,7 +217,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			if reply.Recipient != nil {
 				recipient = *reply.Recipient
 				if !slices.Contains(recipients, recipient) {
-					s.say(ctx, req, failedText, inputSender(req))
+					s.say(ctx, req, failedText, req.ReplyTo())
 					return
 				}
 			}
@@ -225,8 +225,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			if text == "" {
 				// 無応答を選ばず本文が空になった理由を後から追えるよう、最後の出力の中身を残す（推論の暗号文は除く）。
 				log.Printf("brain: 依頼 %s 最後の出力 %s", req.RequestID, outputSummary(out.items))
-				text = nothingToSayText
-				recipient = inputSender(req)
+				if req.Silence == nil {
+					text = nothingToSayText
+				}
+				recipient = req.ReplyTo()
 			}
 			s.reply(ctx, req, speakable(text), strings.TrimSpace(reply.Reference), recipient, "", false)
 			return
@@ -265,7 +267,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		}
 	}
 	log.Printf("brain: 依頼 %s はツール呼び出しが上限の %d 回に達しました", req.RequestID, maxSteps)
-	s.say(ctx, req, failedText, inputSender(req))
+	s.say(ctx, req, failedText, req.ReplyTo())
 }
 
 // failedText は、頭脳AIが答えを用意できなかったときの話す内容。
@@ -282,7 +284,12 @@ const abortedText = "[ユーザーが話し足したため、頭脳AIは考え�
 // say は話す内容を記録として返す。
 // 頭脳AIが用意した本文と補足を、記録係から会話の流れと画面へ送る。
 func (s *stage) say(ctx context.Context, req types.BrainRequest, text, recipient string) {
-	s.reply(ctx, req, text, "", recipient, "", false)
+	responseError := ""
+	if req.Silence != nil {
+		// 無音への応答に失敗したときは、記録だけ残し、エラー文を追い発話しない。
+		responseError = text
+	}
+	s.reply(ctx, req, text, "", recipient, responseError, false)
 }
 
 func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, reference, recipient, responseError string, readAloud bool) {
@@ -301,6 +308,9 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 	if text == "" {
 		// URL や引用記号だけが消えた場合に、空の本文で会話AIの生成を起動しない。
 		text, reference = failedText, ""
+		if req.Silence != nil && responseError == "" {
+			responseError = "無音への応答に読み上げる本文がありません"
+		}
 	}
 	log.Printf("brain: 依頼 %s 応答 %q", req.RequestID, text)
 	s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano()), Role: types.RoleBackground, Text: text, Reference: reference, Error: responseError,
@@ -355,7 +365,7 @@ func (s *stage) prompt(req types.BrainRequest) (json.RawMessage, error) {
 	target := ""
 	if req.Input != nil {
 		target = "\n\n## 今回応答する入力\n" + conversation.RestoreContext([]types.ConversationRecord{*req.Input}, nil)
-		if sender := inputSender(req); sender != "" {
+		if sender := req.ReplyTo(); sender != "" {
 			target += "\nこの依頼元は " + strconv.Quote(sender) + " です。通常の返答先にはこの名前を指定してください。"
 		}
 	}
@@ -561,20 +571,4 @@ func replyFormat(recipients []string) map[string]any {
 			"reference": map[string]any{"type": "string", "description": "読み上げずに会話AIへ渡す補足。補足が不要な場合や no_reply が true なら空文字。"},
 			"no_reply":  map[string]any{"type": "boolean", "description": "今回の入力に返答しないと明示的に判断した場合だけ true。単に情報が足りない場合は false。"},
 		}, "required": []string{"recipient", "text", "reference", "no_reply"}, "additionalProperties": false}}
-}
-
-// inputSenderは直接の送信者か、後から届く通知に引き継がれた依頼元を返す。
-func inputSender(req types.BrainRequest) string {
-	if req.Input == nil {
-		return ""
-	}
-	if req.Input.Sender != "" {
-		return req.Input.Sender
-	}
-	contextText, _ := req.Input.Metadata["context"].(string)
-	var context struct {
-		ReplyTo string `json:"reply_to"`
-	}
-	_ = json.Unmarshal([]byte(contextText), &context)
-	return context.ReplyTo
 }

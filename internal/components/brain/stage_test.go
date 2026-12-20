@@ -110,7 +110,7 @@ func TestFailedReplyStaysWithExternalSender(t *testing.T) {
 
 func TestNotificationFindsOriginalSender(t *testing.T) {
 	input := types.ExternalInput(types.ConversationRecord{Source: "claude_code"}, json.RawMessage(`{"reply_to":"検証AI"}`))
-	if got := inputSender(types.BrainRequest{Input: &input.Record}); got != "検証AI" {
+	if got := (types.BrainRequest{Input: &input.Record}).ReplyTo(); got != "検証AI" {
 		t.Fatal(got)
 	}
 }
@@ -436,5 +436,25 @@ func TestSilenceOriginIsPassedToAsyncTool(t *testing.T) {
 	got := records(s)
 	if len(got) != 2 || got[1].Record.Metadata[types.BrainNoReplyMetadataKey] != true {
 		t.Fatal(got)
+	}
+}
+
+func TestSilenceMalformedReplyIsNotAnExplicitNoReply(t *testing.T) {
+	for name, final := range map[string]string{
+		"本文が空":        `{"recipient":null,"text":"","no_reply":false}`,
+		"音声用に整えた本文が空": `{"recipient":null,"text":"https://example.invalid/","no_reply":false}`,
+		"形式が違う":       `これはJSONではありません`,
+		"登録されていない相手":  `{"recipient":"知らない相手","text":"本文","no_reply":false}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, _ := json.Marshal(map[string]any{"output": []any{map[string]any{"type": "message", "content": []any{map[string]string{"type": "output_text", "text": final}}}}})
+			s := testStage(t, &fakeAPI{replies: []string{string(out)}}, &lightTool{})
+			s.think(t.Context(), types.BrainRequest{RequestID: "silence", GenerationID: s.cfg.Generation.Current(),
+				Silence: &types.SilenceFollowup{Reply: types.ConversationRecord{Text: "前の返答"}, Context: t.Context()}})
+			got := records(s)
+			if len(got) != 1 || got[0].Record.Error == "" || got[0].Record.Metadata[types.BrainNoReplyMetadataKey] == true {
+				t.Fatal(got)
+			}
+		})
 	}
 }

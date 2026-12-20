@@ -172,10 +172,13 @@ func (s *stage) record(ctx context.Context, input types.ConversationInput) {
 	switch {
 	case !input.ModelAlreadyKnows && input.ModelShouldRespond:
 		// 文字入力や、後から届いた結果・知らせへの対応は、頭脳AIが会話の履歴を読んで考える。
-		id := uuid.NewString()
-		s.expectBrainReply(id)
-		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: id, Input: &record,
-			Wake: record.Source == "remind" || record.Source == types.TextInputSource}})
+		request := types.BrainRequest{RequestID: uuid.NewString(), Input: &record,
+			Wake: record.Source == "remind" || record.Source == types.TextInputSource}
+		// 名前付きの相手へ返す依頼は、再生中の会話やその無音待ちを置き換えない。
+		if request.ReplyTo() == "" {
+			s.expectBrainReply(request.RequestID)
+		}
+		s.emit(ctx, types.EventBrainRequest{BrainRequest: request})
 	case !input.ModelAlreadyKnows && record.Source == types.TextInputSource && record.Text == "" && len(record.Images) > 0:
 		// 画像だけの記録は履歴から後で参照する。Realtime に空のテキストを渡さない。
 	case !input.ModelAlreadyKnows:
