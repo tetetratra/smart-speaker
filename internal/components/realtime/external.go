@@ -21,6 +21,18 @@ func (s *stage) addContext(input types.ConversationInput) {
 	s.externalRecords[input.Record.ID] = input.Record
 	if s.ready && s.transport != nil {
 		s.sendContext(input.Record)
+	} else {
+		s.trimOfflineContext()
+	}
+}
+
+func (s *stage) trimOfflineContext() {
+	if extra := len(s.externalOrder) - maxOfflineContextRows; extra > 0 {
+		// 元の投稿は会話履歴に残る。接続できない間に音声AIへの転送待ちを増やし続けない。
+		for _, id := range s.externalOrder[:extra] {
+			delete(s.externalRecords, id)
+		}
+		s.externalOrder = append([]string(nil), s.externalOrder[extra:]...)
 	}
 }
 

@@ -59,6 +59,11 @@ type stage struct {
 	queue                       *eventqueue.Queue[incoming]
 	controller                  *generation.Controller
 	transport                   *transport
+	dialCancel                  context.CancelFunc
+	setupDeadline               time.Time
+	connectionNow               func() time.Time // テストで接続時刻を固定する。
+	reconnect                   reconnectState
+	retryTimer                  *time.Timer
 	epoch                       uint64
 	connecting, ready, speaking bool
 	started                     time.Time
@@ -147,7 +152,7 @@ func newStages(cfg Config, newGate func() (audioGate, error)) (Stages, error) {
 	if err != nil {
 		return Stages{}, fmt.Errorf("ローカルVADの初期化: %w", err)
 	}
-	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](nil), controller: generation.NewController(cfg.Generation), peers: map[string]bool{}, vad: gate}
+	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](boundQueuedAudio), controller: generation.NewController(cfg.Generation), peers: map[string]bool{}, vad: gate}
 	s.session = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	s.input = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
 	s.input.Run = func(ctx context.Context) { s.forward(ctx, s.input) }
@@ -211,6 +216,8 @@ func (s *stage) run(ctx context.Context) {
 	defer close(s.input.Downstream)
 	defer close(s.session.Downstream)
 	defer s.cancelVoice()
+	defer s.cancelDial()
+	defer s.stopRetryTimer()
 	defer func() {
 		if s.transport != nil {
 			s.transport.close()
@@ -248,6 +255,8 @@ func (s *stage) run(ctx context.Context) {
 				s.handle(ctx, e)
 			case time.Time:
 				s.tick(ctx, e)
+			case reconnectDue:
+				s.retryDue(ctx, time.Time(e))
 			case talked:
 				s.lastTalk = time.Time(e)
 				if s.vad != nil {
@@ -267,6 +276,8 @@ func (s *stage) run(ctx context.Context) {
 			continue
 		}
 		if in.conn != nil {
+			s.cancelDial()
+			s.setupDeadline = s.connectionTime().Add(sessionSetupTimeout)
 			s.transport = in.conn
 			s.transport.run(ctx, s.queue)
 			s.pendingOutput = map[string]bool{}
@@ -287,18 +298,27 @@ func (s *stage) run(ctx context.Context) {
 
 // connect は Realtime API に新しいセッションを張る。前のセッションの会話は復元しない。
 // Realtime に持たせるのは今のセッションのやりとりだけで、以前の会話や長期メモリが要る質問は頭脳AIが全履歴を読んで答える。
-func (s *stage) connect(ctx context.Context) {
+func (s *stage) connect(ctx context.Context) bool {
 	if s.connecting || s.transport != nil {
-		return
+		return true
 	}
+	now := s.connectionTime()
+	if ctx.Err() != nil || !s.reconnect.canStart(now) {
+		return false
+	}
+	s.stopRetryTimer()
+	s.reconnect.started()
 	s.connecting = true
+	s.setupDeadline = now.Add(sessionSetupTimeout)
+	dialCtx, cancel := context.WithCancel(ctx)
+	s.dialCancel = cancel
 	s.externalApplied = map[string]bool{}
 	s.epoch++
 	s.status(ctx, "connecting", "")
 	epoch := s.epoch
 	go func() {
-		t, err := dial(ctx, s.cfg, epoch)
-		if ctx.Err() != nil {
+		t, err := dial(dialCtx, s.cfg, epoch)
+		if dialCtx.Err() != nil {
 			if t != nil {
 				t.close()
 			}
@@ -306,12 +326,19 @@ func (s *stage) connect(ctx context.Context) {
 		}
 		s.queue.Push(incoming{epoch: epoch, conn: t, err: err})
 	}()
+	return true
 }
 
 // apiError はAPIの失敗を通常の会話記録で知らせ、接続を切り直す。
 func (s *stage) apiError(ctx context.Context, err error) {
+	s.reconnect.failed(s.connectionTime())
 	s.disconnect(ctx, err)
 	s.recordAPIError(ctx, err)
+	if s.reconnect.exhausted {
+		log.Printf("Realtime: 再接続を%d回試みましたが失敗しました。サービスを再起動するまで再試行しません", maxReconnectAttempts)
+		return
+	}
+	s.armRetry(ctx)
 }
 
 func (s *stage) recordAPIError(ctx context.Context, err error) {
@@ -323,6 +350,8 @@ func (s *stage) disconnect(ctx context.Context, err error) {
 	s.resetVAD()
 	s.cancelVoice()
 	s.voiceDelivery = ""
+	s.cancelDial()
+	s.setupDeadline = time.Time{}
 	s.epoch++ // キューに残る旧接続のイベントを、その場で失効させる。
 	if s.transport != nil {
 		s.transport.close()
@@ -335,6 +364,7 @@ func (s *stage) disconnect(ctx context.Context, err error) {
 	s.awaitingInputCommit = ""
 	s.pendingRequests = nil
 	s.pendingAudio = nil
+	s.trimOfflineContext()
 	s.repairs = nil
 	s.pendingOutput = nil
 	s.items = nil
@@ -361,10 +391,13 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 			s.maybeRespond(ctx)
 		}
 	case types.EventResponseRequest:
-		s.pendingRequests = append(s.pendingRequests, e.ResponseRequest)
-		if s.transport == nil {
-			s.connect(ctx)
+		if s.transport == nil && !s.connect(ctx) {
+			return
 		}
+		if !s.ready && len(s.pendingRequests) >= maxSetupResponses {
+			return
+		}
+		s.pendingRequests = append(s.pendingRequests, e.ResponseRequest)
 		s.maybeRespond(ctx)
 	case types.EventRTCPeerOutputSink:
 		p := e.RTCPeerOutputSink
@@ -374,6 +407,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		} else {
 			delete(s.peers, p.PeerID)
 			if len(s.peers) == 0 {
+				s.pauseReconnect()
 				s.disconnect(ctx, fmt.Errorf("マイク接続が終了しました"))
 			}
 		}
@@ -382,6 +416,9 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 			s.publishVADWaiting(ctx)
 		}
 	case types.EventRTCPeerAudioFrame:
+		if s.transport == nil && !s.connecting && !s.reconnect.canStart(s.connectionTime()) {
+			return
+		}
 		p := e.RTCPeerAudioFrame
 		if s.vad != nil && s.refreshWakeMode(ctx) {
 			return
@@ -401,15 +438,15 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		if len(pcm) == 0 {
 			return
 		}
-		if s.transport == nil {
-			s.connect(ctx)
+		if s.transport == nil && !s.connect(ctx) {
+			return
 		}
 		pcm = s.gateAudio(ctx, pcm, time.Now())
 		if len(pcm) == 0 {
 			return
 		}
 		if !s.ready {
-			if s.vad != nil && !s.wakeModeRequired && !s.canQueueVADAudio(pcm) {
+			if !s.canQueueVADAudio(pcm) {
 				s.discardInput()
 				return
 			}
@@ -444,6 +481,10 @@ func (s *stage) discardInput() {
 }
 
 func (s *stage) tick(ctx context.Context, now time.Time) {
+	if s.connecting && !s.setupDeadline.IsZero() && !now.Before(s.setupDeadline) {
+		s.apiError(ctx, fmt.Errorf("Realtimeのセッション設定が時間内に完了しませんでした"))
+		return
+	}
 	s.noticeAwake(ctx)
 	if s.refreshWakeMode(ctx) {
 		return
@@ -485,6 +526,9 @@ func (s *stage) shouldRotate(now time.Time) bool {
 	return age >= s.cfg.RotateAfter || (age >= rotateAfterQuiet && now.Sub(s.lastTalk) >= quietFor)
 }
 func (s *stage) rotate(ctx context.Context) {
+	s.pauseReconnect()
+	s.cancelDial()
+	s.setupDeadline = time.Time{}
 	s.resetVAD()
 	s.cancelVoice()
 	s.voiceDelivery = ""
@@ -499,8 +543,8 @@ func (s *stage) rotate(ctx context.Context) {
 	s.pendingAudio = nil
 	s.publishVADWaiting(ctx)
 	s.epoch++
-	if len(s.peers) > 0 {
-		s.connect(ctx)
+	if len(s.peers) > 0 && !s.connect(ctx) {
+		s.armRetry(ctx)
 	}
 }
 

@@ -83,7 +83,6 @@ func (t *transport) run(parent context.Context, events *eventqueue.Queue[incomin
 			done()
 			if err != nil {
 				events.Push(incoming{epoch: t.epoch, err: err})
-				t.conn.Close(websocket.StatusNormalClosure, "")
 				return
 			}
 		}
@@ -105,7 +104,10 @@ func (t *transport) close() {
 	if t.cancel != nil {
 		t.cancel()
 	}
-	t.conn.Close(websocket.StatusNormalClosure, "")
+	if t.conn != nil {
+		// ピアの終了フレームを待つ間も、イベントループは次の再試行を管理する。
+		go t.conn.Close(websocket.StatusNormalClosure, "")
+	}
 }
 
 func sessionUpdate(cfg Config, instructions string) map[string]any {

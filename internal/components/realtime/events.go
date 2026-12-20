@@ -78,6 +78,7 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 			return
 		}
 		s.ready = true
+		s.setupDeadline = time.Time{}
 		s.started = time.Now()
 		s.connecting = false
 		// 接続が変わり、この時点から会話AIが新しい文脈を使うことを履歴に残す。画面には出さない。
@@ -133,6 +134,11 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 	case "response.created":
 		s.voiceResponseCreated(e)
 	case "response.done":
+		// 接続や設定だけ成功しても、残高不足などで生成できない場合は試行回数を戻さない。
+		if s.ready && e.Response.Status == "completed" {
+			s.reconnect = reconnectState{}
+			s.stopRetryTimer()
+		}
 		logUsage(e.Response.Usage)
 		s.voiceResponseDone(ctx, e)
 		s.maybeRespond(ctx)
