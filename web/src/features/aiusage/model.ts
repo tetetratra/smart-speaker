@@ -22,6 +22,24 @@ export type UsageRow = {
 }
 export type Report = {rows: UsageRow[], dropped: number, degraded: boolean}
 
+const stamp = new Intl.DateTimeFormat('ja-JP', {month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'})
+const conversationSources = new Set(['voice', 'text', 'tap', 'reminder'])
+const aggregateSources = new Set(['outside', 'unattributed', 'memory'])
+
+function timeLabel(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '不明' : stamp.format(date)
+}
+
+export function formatUsagePeriod(row: Pick<UsageRow, 'source' | 'start' | 'end'>, partial = false) {
+  const aggregate = aggregateSources.has(row.source)
+  return {
+    startLabel: aggregate ? '最初' : '開始',
+    start: timeLabel(row.start),
+    end: row.end ? timeLabel(row.end) : aggregate ? '対象外' : !partial && conversationSources.has(row.source) ? '集計中' : '不明',
+  }
+}
+
 const count = new Intl.NumberFormat('ja-JP')
 export const DISPLAY_JPY_PER_USD = 160
 const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2})

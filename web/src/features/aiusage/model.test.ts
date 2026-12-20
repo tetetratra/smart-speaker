@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import {strict as assert} from 'node:assert'
-import {formatCache, formatCost, formatFlow} from './model.ts'
+import {formatCache, formatCost, formatFlow, formatUsagePeriod} from './model.ts'
 import type {Stats} from './model.ts'
 
 test('cache rate divides aggregated token totals, and missing usage is not zero', () => {
@@ -24,4 +24,25 @@ test('不明分を残し、円も既知の小計だけを表示する', () => {
   assert.deepEqual(formatCost(.007122, 1), {usd: '$0.01＋?', yen: '(1円)'})
   assert.deepEqual(formatCost(0, 1), {usd: '不明'})
   assert.deepEqual(formatCost(undefined, 0), {usd: '不明'})
+})
+
+test('日をまたぐ会話には開始と実際の終了をそれぞれ日付付きで表示する', () => {
+  const start = new Date(2026, 11, 20, 23, 54, 32).toISOString()
+  const end = new Date(2026, 11, 21, 0, 24, 33).toISOString()
+  assert.deepEqual(formatUsagePeriod({source: 'voice', start, end}), {
+    startLabel: '開始', start: '12/20 23:54:32', end: '12/21 00:24:33',
+  })
+})
+
+test('終了のない会話、会話外の集計、未計測を区別する', () => {
+  const start = '2026-12-20T00:00:00Z'
+  assert.equal(formatUsagePeriod({source: 'text', start}).end, '集計中')
+  assert.equal(formatUsagePeriod({source: 'text', start}, true).end, '不明')
+  assert.equal(formatUsagePeriod({source: 'other', start}).end, '不明')
+  assert.equal(formatUsagePeriod({source: 'voice', start, end: 'invalid'}).end, '不明')
+  for (const source of ['outside', 'unattributed', 'memory']) {
+    const period = formatUsagePeriod({source, start})
+    assert.equal(period.startLabel, '最初')
+    assert.equal(period.end, '対象外')
+  }
 })

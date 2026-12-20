@@ -1,11 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { PageLayout } from '../../shared/ui/PageLayout'
 import { requestJSON } from '../../shared/backend'
-import { DISPLAY_JPY_PER_USD, aiNames, classNames, formatCache, formatCost, formatFlow, formatTokens, purposeNames, sourceNames, statusNames } from './model'
+import { DISPLAY_JPY_PER_USD, aiNames, classNames, formatCache, formatCost, formatFlow, formatTokens, formatUsagePeriod, purposeNames, sourceNames, statusNames } from './model'
 import type { Call, Report, Stats, UsageRow } from './model'
 import './usage.css'
 
-const stamp = new Intl.DateTimeFormat('ja-JP', {month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'})
 const callStamp = new Intl.DateTimeFormat('ja-JP', {hour: '2-digit', minute: '2-digit', second: '2-digit'})
 const summaryHeaders = ['API回数', '入力', 'キャッシュ入力', '率', '出力', '推定USD', '通常', 'ツール', '混在・不明']
 const groups = ['realtime', 'brain'] as const
@@ -41,12 +40,13 @@ function CallUsage({ call }: {call: Call}) {
   </>
 }
 
-function UsageDetails({ row, onClose }: {row: UsageRow, onClose: () => void}) {
+function UsageDetails({ row, partial, onClose }: {row: UsageRow, partial: boolean, onClose: () => void}) {
+  const period = formatUsagePeriod(row, partial)
   const brain = row.calls?.filter(call => call.ai === 'brain') ?? []
   const requests = new Set(brain.map(call => call.id.slice(0, call.id.lastIndexOf('/'))))
   return <section className="usage-details" aria-label="呼び出しの詳細">
-    <header><h2>{stamp.format(new Date(row.start))} の詳細</h2><button onClick={onClose}>閉じる</button></header>
-    <p className="usage-muted">頭脳AI {requests.size}依頼・{brain.length} API呼び出し。終了：{row.end ? stamp.format(new Date(row.end)) : '未確定／対象外'}</p>
+    <header><h2>{period.start} の詳細</h2><button onClick={onClose}>閉じる</button></header>
+    <p className="usage-muted">頭脳AI {requests.size}依頼・{brain.length} API呼び出し。終了：{period.end}</p>
     {row.first_audio_ms !== undefined && <p className="usage-muted">最初の返答まで：{(row.first_audio_ms / 1000).toFixed(2)}秒（入力の受付または音声生成の開始から送出まで）</p>}
     {row.silence && <p className="usage-muted">追い発話：希望 {row.silence.opt_in ?? 0} ／ 再生確認 {row.silence.playback ?? 0} ／ 無音通知 {row.silence.notice ?? 0} ／ 出力 {row.followups}</p>}
     {!row.calls?.length ? <p>API呼び出しの記録はありません。</p> : <div className="usage-scroll"><table className="usage-table">
@@ -78,6 +78,7 @@ export function UsageScreen({onBack}: {onBack: () => void}) {
     catch (e) {setError(e instanceof Error ? e.message : '詳細を取得できませんでした')}
   }
   const rows = report?.rows ?? []
+  const partial = report !== null && (report.degraded || report.dropped > 0)
   return <PageLayout onBack={onBack}>
     <main className="usage-page">
       <header className="usage-heading">
@@ -88,28 +89,32 @@ export function UsageScreen({onBack}: {onBack: () => void}) {
         <button onClick={() => void refresh()}>更新</button>
       </header>
       {error && <p role="alert" className="error-banner">{error}</p>}
-      {report && (report.degraded || report.dropped > 0) && <p role="status">計測の一部を保存できませんでした。表示は部分集計です。</p>}
+      {partial && <p role="status">計測の一部を保存できませんでした。表示は部分集計です。</p>}
       <div className="usage-scroll"><table className="usage-table" aria-label="会話ごとのAI利用量">
         <thead>
           <tr>
-            {['日付・開始時刻', '会話の推定USD', '音声', '文字', '画像', 'AI返答', '追い発話'].map(label => <th rowSpan={2} key={label}>{label}</th>)}
+            {['開始・終了', '会話の推定USD', '音声', '文字', '画像', 'AI返答', '追い発話'].map(label => <th rowSpan={2} key={label}>{label}</th>)}
             {groups.map(ai => <th colSpan={summaryHeaders.length} key={ai} scope="colgroup" className={`usage-group usage-group-${ai}`}>{aiNames[ai]}</th>)}
           </tr>
           <tr>{groups.flatMap(ai => summaryHeaders.map((label, i) =>
             <th key={ai + label} scope="col" className={i === 0 ? 'usage-group-edge' : ''}>{label}{i >= 6 && <span className="usage-muted">入力／出力</span>}</th>))}
           </tr>
         </thead>
-        <tbody>{rows.map(row => <tr key={row.id}>
-          <td><button className="usage-link" onClick={() => void show(row.id)}>{stamp.format(new Date(row.start))}</button>
-            <span className="usage-muted">{sourceNames[row.source] ?? '会話'}</span></td>
-          <td title={row.unknown_cost ? `金額不明：${row.unknown_cost}件` : undefined}><CostDisplay value={row.cost} unknown={row.unknown_cost} /></td>
-          {[row.voice, row.text, row.images, row.answers, row.followups].map((n, i) => <td key={i}>{n}</td>)}
-          {groups.flatMap(ai => statsCells(row.ai[ai]).map((x, i) => <td key={ai + i} className={i === 0 ? 'usage-group-edge' : ''}>{x}</td>))}
-        </tr>)}</tbody>
+        <tbody>{rows.map(row => {
+          const period = formatUsagePeriod(row, partial)
+          return <tr key={row.id}>
+            <td><button className="usage-link" onClick={() => void show(row.id)}>{period.startLabel}：{period.start}</button>
+              <span className="usage-muted">終了：{period.end}</span>
+              <span className="usage-muted">{sourceNames[row.source] ?? '会話'}</span></td>
+            <td title={row.unknown_cost ? `金額不明：${row.unknown_cost}件` : undefined}><CostDisplay value={row.cost} unknown={row.unknown_cost} /></td>
+            {[row.voice, row.text, row.images, row.answers, row.followups].map((n, i) => <td key={i}>{n}</td>)}
+            {groups.flatMap(ai => statsCells(row.ai[ai]).map((x, i) => <td key={ai + i} className={i === 0 ? 'usage-group-edge' : ''}>{x}</td>))}
+          </tr>
+        })}</tbody>
       </table></div>
       {report && rows.length === 0 && <p className="usage-muted">計測された会話はまだありません。計測前の履歴は表示しません。</p>}
       <p className="usage-muted">「＋?」は一部未計測。金額は公式API標準単価のモデル利用分の推定で、検索の別料金・音声合成・外部サービスは含みません。円は 1 USD = {DISPLAY_JPY_PER_USD} 円での参考換算です。用途別トークンは呼び出し全体を分類しています。</p>
-      {detail && <UsageDetails row={detail} onClose={() => setDetail(null)} />}
+      {detail && <UsageDetails row={detail} partial={partial} onClose={() => setDetail(null)} />}
     </main>
   </PageLayout>
 }
