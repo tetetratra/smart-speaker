@@ -1,6 +1,6 @@
 .history-routing-marks {
   display: grid;
-  grid-template-columns: repeat(3, 13px);
+  grid-template-columns: repeat(5, 13px);
   align-items: center;
   gap: 3px;
   flex: none;

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { activeRoutingMarks } from './routing.ts'
+import { historyEntries } from './history.ts'
 
 test('有効な印だけを会話AI・頭脳AI・ホワイトボードの順に出す', () => {
   assert.deepEqual(activeRoutingMarks({ role: 'user_post' }), [])
@@ -8,4 +9,20 @@ test('有効な印だけを会話AI・頭脳AI・ホワイトボードの順に�
   assert.deepEqual(activeRoutingMarks({ role: 'user_post', realtime_context: true, model_should_respond: false, user_already_knows: false }).map(mark => mark.key), ['realtime_context', 'user_already_knows'])
   assert.deepEqual(activeRoutingMarks({ role: 'user_post', realtime_context: false, model_should_respond: true, user_already_knows: false }).map(mark => mark.key), ['model_should_respond', 'user_already_knows'])
   assert.deepEqual(activeRoutingMarks({ role: 'user', user_already_knows: false }), [])
+})
+
+test('再送しない記録と購読可能な記録の印は明示的な true で出す', () => {
+  assert.deepEqual(activeRoutingMarks({ role: 'user', model_already_knows: false, subscribable: false }), [])
+  assert.deepEqual(activeRoutingMarks({ role: 'user', model_already_knows: true }).map(mark => mark.key), ['model_already_knows'])
+  assert.deepEqual(activeRoutingMarks({ role: 'system', subscribable: true }).map(mark => mark.key), ['subscribable'])
+})
+
+test('履歴の5つの値を順序を保って印にする', () => {
+  const active = {
+    id: 'five', role: 'system', source: 'custom_event', text: 'テスト', created_at: '2026-12-20T00:00:00Z',
+    realtime_context: true, model_should_respond: true, user_already_knows: false, model_already_knows: true, subscribable: true,
+  }
+  const [entry] = historyEntries([active])
+  assert.deepEqual(activeRoutingMarks(entry).map(mark => mark.key),
+    ['realtime_context', 'model_should_respond', 'user_already_knows', 'model_already_knows', 'subscribable'])
 })
