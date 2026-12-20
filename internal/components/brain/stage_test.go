@@ -420,3 +420,21 @@ func TestSendTextUsesConversationReplyRecipient(t *testing.T) {
 		})
 	}
 }
+
+func TestSilenceOriginIsPassedToAsyncTool(t *testing.T) {
+	tool := &contextTool{}
+	api := &fakeAPI{replies: []string{
+		`{"id":"r1","output":[{"type":"function_call","call_id":"c1","name":"switchbot_execute_scene","arguments":"{}"}]}`,
+		`{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"no_reply\":true}"}]}]}`,
+	}}
+	s := testStage(t, api, tool)
+	s.think(t.Context(), types.BrainRequest{RequestID: "silence", GenerationID: s.cfg.Generation.Current(),
+		Silence: &types.SilenceFollowup{Reply: types.ConversationRecord{Text: "前の段落"}, Context: t.Context()}})
+	if tool.raw != `{"silence_followup":true}` {
+		t.Fatal(tool.raw)
+	}
+	got := records(s)
+	if len(got) != 2 || got[1].Record.Metadata[types.BrainNoReplyMetadataKey] != true {
+		t.Fatal(got)
+	}
+}

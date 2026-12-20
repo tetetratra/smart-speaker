@@ -244,7 +244,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	if err != nil {
 		return appStages{}, err
 	}
-	stages.flow, err = conversationflow.NewStage(conversationflow.Config{Generation: generationStore, Pause: pauseStore})
+	stages.flow, err = conversationflow.NewStage(conversationflow.Config{Generation: generationStore, Pause: pauseStore, Display: services.Displays})
 	if err != nil {
 		return appStages{}, err
 	}
@@ -343,8 +343,11 @@ func wireGraph(g *graph.Graph, s appStages) {
 	// 割り込みと判定して世代を進めたら、画面にも読み上げの停止を知らせる。
 	connect(g, flow, chat, types.EventGenerationChanged{})
 	// 発話が確定したら、判定を待たずに応答の候補を作らせ、できあがった候補を会話の流れが受け取る。
-	connect(g, transcription, flow, types.EventUtteranceCommitted{})
+	connect(g, transcription, flow, types.EventUtteranceCommitted{}, types.EventSpeechStart{})
 	connect(g, response, flow, types.EventResponseCandidate{})
+	connect(g, response, chat, types.EventPlaybackMarker{})
+	connect(g, chat, flow, types.EventPlaybackAcknowledged{})
+	connect(g, peer, flow, types.EventRTCPeerOutputSink{})
 	gw := add(s.gateway)
 	connect(g, gw, recorder, types.EventConversationInput{})
 	schedule := add(s.schedule)

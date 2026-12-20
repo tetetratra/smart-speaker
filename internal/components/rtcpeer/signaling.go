@@ -38,7 +38,8 @@ func (s *stage) handleOffer(sig types.RTCSignal) {
 	peerState := s.getOrCreatePeer(clientID)
 	s.resetPeer(peerState)
 
-	peer, err := newPeerConnection(s.cfg.IceAdvertiseIPs)
+	playback := &outboundRTP{}
+	peer, err := newPeerConnection(s.cfg.IceAdvertiseIPs, playback)
 	if err != nil {
 		log.Printf("rtc: peer create error: %v", err)
 		return
@@ -94,7 +95,9 @@ func (s *stage) handleOffer(sig types.RTCSignal) {
 	peerState.connected = true
 	peerState.opusChannels = opusChannels
 	peerState.mu.Unlock()
-	s.emitPeerOutputSink(clientID, track, opusChannels, true)
+	s.emit(types.EventRTCPeerOutputSink{RTCPeerOutputSink: types.RTCPeerOutputSink{
+		PeerID: clientID, Writer: track, Playback: playback.point, OpusChannels: opusChannels, Connected: true,
+	}})
 
 	if err := peer.SetRemoteDescription(webrtc.SessionDescription{
 		Type: webrtc.SDPTypeOffer,
@@ -129,7 +132,7 @@ func (s *stage) handleOffer(sig types.RTCSignal) {
 	}})
 }
 
-func newPeerConnection(iceAdvertiseIPs []string) (*webrtc.PeerConnection, error) {
+func newPeerConnection(iceAdvertiseIPs []string, playback *outboundRTP) (*webrtc.PeerConnection, error) {
 	var m webrtc.MediaEngine
 	if err := m.RegisterDefaultCodecs(); err != nil {
 		return nil, err
@@ -137,6 +140,9 @@ func newPeerConnection(iceAdvertiseIPs []string) (*webrtc.PeerConnection, error)
 	var i interceptor.Registry
 	if err := webrtc.RegisterDefaultInterceptors(&m, &i); err != nil {
 		return nil, err
+	}
+	if playback != nil {
+		i.Add(playback)
 	}
 	var s webrtc.SettingEngine
 	icePortMin := uint16(50000)

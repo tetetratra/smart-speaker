@@ -7,6 +7,9 @@ import (
 
 const MaxDeliveryContextBytes = 16 * 1024
 
+// SilenceDeliveryContextKey は、無音への応答から起動した処理の通知を、会話の材料としてだけ残すための印。
+const SilenceDeliveryContextKey = "silence_followup"
+
 // ValidateDeliveryContext は本体で解釈する通知contextを検証する。未知の項目は保持する。
 func ValidateDeliveryContext(raw json.RawMessage) error {
 	if len(raw) == 0 {
@@ -44,13 +47,15 @@ func HistoryOnly(raw json.RawMessage) bool {
 func ExternalInput(record ConversationRecord, deliveryContext json.RawMessage) ConversationInput {
 	var metadata map[string]json.RawMessage
 	_ = json.Unmarshal(deliveryContext, &metadata)
+	fromSilence := string(metadata[SilenceDeliveryContextKey]) == "true"
 	delete(metadata, "delivery")
+	delete(metadata, SilenceDeliveryContextKey)
 	if len(metadata) > 0 {
 		raw, _ := json.Marshal(metadata)
 		record.Metadata = map[string]any{"context": string(raw)}
 	}
 	record.External = true
-	return ConversationInput{Record: record, ModelShouldRespond: !HistoryOnly(deliveryContext)}
+	return ConversationInput{Record: record, ModelShouldRespond: !fromSilence && !HistoryOnly(deliveryContext)}
 }
 
 // OutputError は、ツールの出力（JSON）の error を、記録の Error に入れる文字列にする。

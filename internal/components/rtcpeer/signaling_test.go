@@ -13,7 +13,7 @@ import (
 
 func TestNewPeerConnectionAdvertisesConfiguredIPs(t *testing.T) {
 	advertiseIPs := []string{"192.168.0.100", "100.64.0.1"}
-	peer, err := newPeerConnection(advertiseIPs)
+	peer, err := newPeerConnection(advertiseIPs, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestNewPeerConnectionAdvertisesConfiguredIPs(t *testing.T) {
 }
 
 func TestNewPeerConnectionAllowsEmptyAdvertiseIPs(t *testing.T) {
-	peer, err := newPeerConnection(nil)
+	peer, err := newPeerConnection(nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

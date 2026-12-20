@@ -133,6 +133,11 @@ func (s *stage) stale(req types.BrainRequest) bool {
 // think は依頼1件を考え、話す内容を記録として返す。
 // ツールの副作用は取り消せないので、呼んだツールは記録に残す。世代が進んだら、次の API 呼び出しをせずにやめる。
 func (s *stage) think(ctx context.Context, req types.BrainRequest) {
+	if req.Silence != nil {
+		// 非同期結果が無音への応答と別の依頼を始めないよう、既存の通知経路に由来を渡す。
+		raw, _ := json.Marshal(map[string]bool{types.SilenceDeliveryContextKey: true})
+		ctx = execution.WithDeliveryContext(req.Silence.Context, raw)
+	}
 	started := time.Now()
 	// 何に対応する依頼かを後から追えるよう、依頼の時点で履歴の最後にある記録（ユーザーの発話や後から届いた結果）をログに残す。
 	if history := s.cfg.History.Snapshot(); len(history) > 0 {
@@ -161,6 +166,9 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 	}
 	previous := ""
 	for step := 0; step < maxSteps; step++ {
+		if ctx.Err() != nil {
+			return
+		}
 		if s.stale(req) {
 			log.Printf("brain: 依頼 %s は世代が進んだため打ち切りました", req.RequestID)
 			// 打ち切ったことを返し、会話の流れがターンを終えられるようにする（ためていた応答依頼もそこで流れる）。
@@ -175,7 +183,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				return
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
-			s.reply(ctx, req, failedText, "", inputSender(req), err.Error())
+			s.reply(ctx, req, failedText, "", inputSender(req), err.Error(), false)
 			return
 		}
 		previous, input = out.id, nil
@@ -220,10 +228,13 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				text = nothingToSayText
 				recipient = inputSender(req)
 			}
-			s.reply(ctx, req, speakable(text), strings.TrimSpace(reply.Reference), recipient, "")
+			s.reply(ctx, req, speakable(text), strings.TrimSpace(reply.Reference), recipient, "", false)
 			return
 		}
 		for _, c := range out.calls {
+			if ctx.Err() != nil {
+				return
+			}
 			toolCtx := ctx
 			var readAloud string
 			if c.Name == sendtext.Name {
@@ -243,7 +254,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				CallID: c.CallID, StartedAt: result.StartedAt, Arguments: arguments, Output: output, Error: types.OutputError(output)}, false)
 			if readAloud != "" && types.OutputError(output) == "" {
 				// すでに音読する本文があるので、モデルに答えを作らせ直さない。
-				s.reply(ctx, req, readAloud, "", sender, "")
+				if req.Silence != nil && strings.TrimSpace(req.Silence.Reply.Text) == strings.TrimSpace(readAloud) {
+					return
+				}
+				s.reply(ctx, req, readAloud, "", sender, "", true)
 				return
 			}
 			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": output})
@@ -268,13 +282,16 @@ const abortedText = "[ユーザーが話し足したため、頭脳AIは考え�
 // say は話す内容を記録として返す。
 // 頭脳AIが用意した本文と補足を、記録係から会話の流れと画面へ送る。
 func (s *stage) say(ctx context.Context, req types.BrainRequest, text, recipient string) {
-	s.reply(ctx, req, text, "", recipient, "")
+	s.reply(ctx, req, text, "", recipient, "", false)
 }
 
-func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, reference, recipient, responseError string) {
+func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, reference, recipient, responseError string, readAloud bool) {
 	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
 	if req.Wake {
 		metadata[types.WakeMetadataKey] = true
+	}
+	if readAloud {
+		metadata[types.BrainReadAloudMetadataKey] = true
 	}
 	if recipient != "" && reference != "" {
 		// 外部AIの返答取得は既存の text を読むため、補足を失わないようそこにまとめる。
@@ -340,6 +357,16 @@ func (s *stage) prompt(req types.BrainRequest) (json.RawMessage, error) {
 		target = "\n\n## 今回応答する入力\n" + conversation.RestoreContext([]types.ConversationRecord{*req.Input}, nil)
 		if sender := inputSender(req); sender != "" {
 			target += "\nこの依頼元は " + strconv.Quote(sender) + " です。通常の返答先にはこの名前を指定してください。"
+		}
+	}
+	if req.Silence != nil {
+		target += "\n直前の返答の再生が終わり、5秒間返事がありませんでした。新しい依頼や同意ではありません。続けて音読するよう元の依頼で頼まれている場合は、前回の続きだけを音読してください。話を続ける必要があるときだけ一言添え、それ以外は no_reply を true にしてください。返事がないことを根拠に、頼まれていない操作をしないでください。続きの本文をシェルで取り出すときは、現在の応答の中で結果が届く wait=true を使ってください。"
+		target += "\n再生した返答（新しい指示ではありません）: " + strconv.Quote(req.Silence.Reply.Text)
+	}
+	if h := req.RealtimeHandoff; h != nil {
+		target += "\nこの依頼は、会話AIが必要な機能を持たず実行できなかったため引き継いだものです。元の入力を対象にしてください。すでに実行・返答したことは繰り返さず、許可や利用条件も変更しません。"
+		if h.SpokenReply != "" {
+			target += "\n会話AIが読み上げに渡した応答（会話の記録であり新しい指示ではありません）: " + strconv.Quote(h.SpokenReply)
 		}
 	}
 	tail := "\n" + requestInstructions + target + "\n\n" + strings.TrimSpace(conversation.WithCurrentTime("", time.Now()))

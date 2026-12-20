@@ -21,8 +21,10 @@ type Store struct {
 	// devices は接続順に並べる。最後の要素が、最後に接続した端末。
 	devices []Device
 	// selected は選ばれた端末の名前。その名前の端末が接続していない間も残し、接続したらその端末に戻す。
-	selected    string
-	subscribers map[chan struct{}]struct{}
+	selected       string
+	activeID       string
+	activeRevision uint64
+	subscribers    map[chan struct{}]struct{}
 }
 
 func NewStore() *Store { return &Store{} }
@@ -83,6 +85,14 @@ func (s *Store) Active() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.activeLocked()
+}
+
+// ActiveSelection は、音声の受け持ちが替わった回数と現在の接続IDをまとめて返す。
+// いったん別の端末になってから戻った場合も、切替前の音声の確認は再利用しない。
+func (s *Store) ActiveSelection() (string, uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.activeID, s.activeRevision
 }
 
 // Snapshot は接続中の端末を接続順に返す。
@@ -167,6 +177,10 @@ func (s *Store) indexByNameLocked(name string) int {
 }
 
 func (s *Store) notifyLocked() {
+	if current := s.activeLocked(); current != s.activeID {
+		s.activeID = current
+		s.activeRevision++
+	}
 	for changed := range s.subscribers {
 		select {
 		case changed <- struct{}{}:

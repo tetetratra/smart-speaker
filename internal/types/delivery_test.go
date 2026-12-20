@@ -33,3 +33,13 @@ func TestOutputError(t *testing.T) {
 		}
 	}
 }
+
+func TestSilenceToolCompletionIsHistoryOnly(t *testing.T) {
+	input := ExternalInput(ConversationRecord{Source: "shell"}, json.RawMessage(`{"silence_followup":true,"reply_to":"検証AI"}`))
+	if input.ModelShouldRespond || !input.Record.External || input.Record.Metadata["context"] != `{"reply_to":"検証AI"}` {
+		t.Fatal(input)
+	}
+	if !ExternalInput(ConversationRecord{Source: "shell"}, nil).ModelShouldRespond {
+		t.Fatal("通常のシェル結果は応答を求める")
+	}
+}

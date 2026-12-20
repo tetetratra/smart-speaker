@@ -101,3 +101,32 @@ func TestRequestWithTextSpeaksIt(t *testing.T) {
 		t.Fatal(record)
 	}
 }
+
+func TestExecutionHandoffRequiresCompletedRespondCandidate(t *testing.T) {
+	for _, tc := range []struct {
+		kind         types.CandidateKind
+		status, name string
+		want         bool
+	}{
+		{types.CandidateRespond, "completed", executionHandoff, true},
+		{types.CandidateRespond, "failed", executionHandoff, false},
+		{types.CandidateRespond, "completed", "other", false},
+		{types.CandidateFirst, "completed", executionHandoff, false},
+	} {
+		s := newTestStage(t)
+		ut := "new"
+		s.candidatesInFlight[ut+"\x00"+string(tc.kind)] = types.ResponseCandidateResult{}
+		serverEventForTest(s, map[string]any{"type": "response.done", "response": map[string]any{"id": "id", "status": tc.status,
+			"metadata": map[string]string{candidateKindKey: string(tc.kind), candidateUtteranceKey: ut},
+			"output":   []map[string]any{{"type": "function_call", "name": tc.name, "arguments": "{}"}}}})
+		var matches []types.EventResponseCandidate
+		for len(s.response.Downstream) > 0 {
+			if got, ok := (<-s.response.Downstream).(types.EventResponseCandidate); ok {
+				matches = append(matches, got)
+			}
+		}
+		if len(matches) != 1 || matches[0].Handoff != tc.want {
+			t.Fatal(matches, tc)
+		}
+	}
+}

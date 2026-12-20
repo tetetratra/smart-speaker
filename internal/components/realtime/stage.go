@@ -53,6 +53,7 @@ func (r *response) commentaryItem(id string) *commentaryItem {
 type assistantItem struct {
 	generation      types.GenerationID
 	generated, sent string
+	playbackReplyID string
 }
 
 // stage は Realtime API との1本の会話セッション。セッションの管理（realtime-session）・文字起こし（realtime-transcription）・
@@ -411,6 +412,9 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		}
 		s.transport.send(map[string]any{"type": "input_audio_buffer.append", "audio": base64.StdEncoding.EncodeToString(pcm)})
 	case types.EventAudioSent:
+		if item := s.items[e.ItemID]; e.End && e.Playback != nil && item != nil && item.playbackReplyID != "" && e.GenerationID == item.generation && s.cfg.Generation.IsCurrent(e.GenerationID) && sameSpokenText(item.generated, item.sent) {
+			s.emit(ctx, types.EventPlaybackMarker{PlaybackPoint: *e.Playback, ReplyID: item.playbackReplyID, GenerationID: e.GenerationID})
+		}
 		s.sent(ctx, e.AudioFrame)
 	case types.EventGenerationChanged:
 		// 会話の流れが、割り込みと判定して世代を進めた。世代は1ずつ進むので、遮られたのはその1つ前の世代の応答。
