@@ -370,7 +370,7 @@ func (s *stage) prompt(req types.BrainRequest) (json.RawMessage, error) {
 				part = map[string]any{"type": "input_image", "image_url": imageURLs[image.ID]}
 				content = append(content, part)
 			}
-			// 最新と前回の履歴の末尾にだけ30分の境目を置く。画像がある記録は最後の画像までを含める。
+			// 最新と前回の履歴の末尾にだけ12時間の境目を置く。画像がある記録は最後の画像までを含める。
 			if i+1 == priorEnd || i+1 == len(records) {
 				part["prompt_cache_breakpoint"] = map[string]any{"mode": "explicit"}
 			}
@@ -469,7 +469,7 @@ func (s *stage) call(ctx context.Context, input []json.RawMessage, previous stri
 		// 依頼をまたぐ会話の状態は持たせず、依頼ごとに履歴をすべて渡す。依頼の中の続きは previous_response_id でつなぐので、応答は保存する。
 		"store":                true,
 		"text":                 map[string]any{"format": replyFormat(recipients)},
-		"prompt_cache_options": map[string]any{"mode": "explicit", "ttl": "30m"},
+		"prompt_cache_options": map[string]any{"mode": "explicit", "ttl": "12h"},
 	}
 	if previous != "" {
 		payload["previous_response_id"] = previous
