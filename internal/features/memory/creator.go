@@ -155,14 +155,14 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 // selectOld は、メモリ化する記録を古いほうから塊の単位で選ぶ。
 // 開始する量と残す量を分け、退避の直後に履歴が少し増えただけでは再び抽出しない。
 func (h *CreatorHook) selectOld(records []types.ConversationRecord) []types.ConversationRecord {
-	remaining := conversation.HistoryBytes(records)
+	remaining := conversation.HistoryReferenceBytes(records)
 	if remaining <= h.maxHistoryBytes {
 		return nil
 	}
 	selected := 0
 	for _, chunk := range conversationhistory.SplitChunks(records) {
 		selected += len(chunk)
-		remaining -= conversation.HistoryBytes(chunk)
+		remaining -= conversation.HistoryReferenceBytes(chunk)
 		if remaining <= h.retainHistoryBytes {
 			break
 		}

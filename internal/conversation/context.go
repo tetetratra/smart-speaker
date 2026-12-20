@@ -8,12 +8,20 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-// HistoryBytes は、記録の文章のUTF-8バイト数と添付画像の保存サイズの合計を返す。
-// 古い履歴をメモリ化するかどうかの判定に使う。
-func HistoryBytes(records []types.ConversationRecord) int {
+// HistoryReferenceBytes は、頭脳AIに画像の参照だけを渡す、確定済みの履歴のUTF-8バイト数を返す。
+func HistoryReferenceBytes(records []types.ConversationRecord) int {
 	total := 0
 	for _, record := range records {
 		total += len(ContextRecord(record)) + 1
+	}
+	return total
+}
+
+// HistoryBytes は、記録の文章のUTF-8バイト数と添付画像の保存サイズの合計を返す。
+// 画像を展開する場合の大きさを測る。
+func HistoryBytes(records []types.ConversationRecord) int {
+	total := HistoryReferenceBytes(records)
+	for _, record := range records {
 		for _, image := range record.Images {
 			total += image.Size
 		}

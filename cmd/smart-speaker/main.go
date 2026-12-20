@@ -216,6 +216,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 
 	toolRegistry := services.Tools
 	if toolRegistry == nil {
+		services.History = historyStore
 		toolRegistry = buildToolRegistry(memoryStore, services)
 	}
 	// Realtime はツールを持たず会話だけで返事をするので、ツールの使い方を含むプラグインの指示は頭脳AIにだけ渡す。
@@ -295,15 +296,20 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 
 func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *registry.Registry {
 	plugins := services.Plugins
+	var readHistoryImage func(string) ([]byte, string, error)
+	if services.History != nil {
+		readHistoryImage = services.History.RecordedImage
+	}
 	reg := registry.New(registry.Config{AppContext: services.AppContext,
-		WakeMode:  services.WakeMode,
-		TTS:       services.TTS,
-		Theme:     services.Theme,
-		Displays:  services.Displays,
-		Schedules: services.Schedules,
-		Memory:    memoryStore,
-		Actions:   services.Actions,
-		Deliver:   services.Deliver,
+		WakeMode:         services.WakeMode,
+		TTS:              services.TTS,
+		Theme:            services.Theme,
+		Displays:         services.Displays,
+		Schedules:        services.Schedules,
+		Memory:           memoryStore,
+		ReadHistoryImage: readHistoryImage,
+		Actions:          services.Actions,
+		Deliver:          services.Deliver,
 		// MCP の認可の直後に増えたツールも使えるよう、プラグインのツールは呼ぶたびに集め直す。
 		PluginTools: func() []tools.Handler { return plugin.Tools(plugins) },
 	})

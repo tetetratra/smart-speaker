@@ -687,3 +687,18 @@ func TestSplitChunksSplitsAtGapsOfThirtyMinutes(t *testing.T) {
 		t.Fatalf("chunks = %v", chunks)
 	}
 }
+
+func TestOldPhotoContributesOnlyItsReferenceToHistoryLimit(t *testing.T) {
+	hook := newMemorizeHook(t, &fakeOperationCreator{}, 0)
+	record := at("old-photo", time.Hour)
+	record.Images = []types.ConversationImage{{ID: "c2b15519-607f-4a43-9e76-a90b2bff3567", Size: 600_000}}
+	overhead := conversation.HistoryReferenceBytes([]types.ConversationRecord{record})
+	record.Text += strings.Repeat("a", 500_000-overhead)
+	if got := hook.selectOld([]types.ConversationRecord{record}); len(got) != 0 {
+		t.Fatal("画像本体のサイズで上限を超えたと判定してはいけません")
+	}
+	record.Text += "a"
+	if got := hook.selectOld([]types.ConversationRecord{record}); len(got) != 1 || len(got[0].Images) != 1 || got[0].Images[0] != record.Images[0] {
+		t.Fatal("参照込みで上限を超えたら、抽出器には画像参照を保持した元の記録を渡します")
+	}
+}
