@@ -17,6 +17,8 @@ const (
 	speechFrames = 2
 	// 会話の期限が来ても、すでに送った発話が区切られるまでは送信を続ける。
 	maxDrain = 15 * time.Second
+	// 期限の直前に送った音声の発話開始通知を受け取る短い猶予。
+	startGrace = time.Second
 )
 
 type detector interface {
@@ -118,8 +120,8 @@ func maxTime(a, b time.Time) time.Time {
 }
 
 // Expire は期限を過ぎた窓を閉じる。発話区切りを待てるのは短い猶予の間だけ。
-func (g *Gate) Expire(now time.Time, busy bool) bool {
-	if g.Waiting() || now.Before(g.until) || (busy && now.Before(g.until.Add(maxDrain))) {
+func (g *Gate) Expire(now time.Time, busy, connected bool) bool {
+	if g.Waiting() || now.Before(g.until) || (connected && now.Before(g.until.Add(startGrace))) || (busy && now.Before(g.until.Add(maxDrain))) {
 		return false
 	}
 	g.Reset()

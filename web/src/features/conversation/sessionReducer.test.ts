@@ -366,8 +366,12 @@ test('本文のない再生通知だけでは再生中にならず、AIの本文
 
 test('発話検知の待機をサーバーから受け取り、接続エラーと再接続では消す', () => {
   let state = sessionReducer(initialSessionState(), { type: 'open' })
+  state = sessionReducer(state, message({ type: 'speech_start' }))
+  assert.equal(state.mic, 'detecting')
   state = sessionReducer(state, message({ type: 'vad_waiting', waiting: true }))
   assert.equal(state.vadWaiting, true)
+  assert.equal(state.mic, 'idle')
+  assert.equal(state.recognition, 'idle')
   assert.equal(sessionReducer(state, message({ type: 'vad_waiting', waiting: false })).vadWaiting, false)
   assert.equal(sessionReducer(state, message({ type: 'realtime_status', status: 'error' })).vadWaiting, false)
   assert.equal(sessionReducer(state, { type: 'closed' }).vadWaiting, false)

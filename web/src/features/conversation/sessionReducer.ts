@@ -133,7 +133,9 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
       return { ...state, speaking: false }
     }
     case 'vad_waiting':
-      return typeof message.waiting === 'boolean' ? { ...state, vadWaiting: message.waiting } : state
+      if (typeof message.waiting !== 'boolean') return state
+      // 後段から発話終了が届かず待機へ戻ったときも、古い認識中の表示を残さない。
+      return message.waiting ? { ...state, vadWaiting: true, mic: 'idle', recognition: 'idle' } : { ...state, vadWaiting: false }
     case 'realtime_status': {
       const recognition: RecognitionStatus = message.status === 'connected' ? 'idle' : message.status === 'error' ? 'error' : 'connecting'
       return { ...state, recognition,

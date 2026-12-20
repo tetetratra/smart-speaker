@@ -94,3 +94,45 @@ func TestVADWaitingIsTargetedAndResetOnSelectionChange(t *testing.T) {
 	s.publishVADWaiting(ctx)
 	want("b", false)
 }
+
+func TestVADRejectsOldProviderSpeechBeforeNextPeerAudio(t *testing.T) {
+	for _, roundTrip := range []bool{false, true} {
+		name := "AからB"
+		if roundTrip {
+			name = "AからBを経由してA"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			s := newTestStage(t)
+			s.vad, _ = vadgate.New()
+			s.cfg.Display = display.NewStore()
+			s.cfg.Display.Join("a", "端末A")
+			s.cfg.Display.Join("b", "端末B")
+			if err := s.cfg.Display.Select("端末A"); err != nil {
+				t.Fatal(err)
+			}
+			s.selectInput(ctx)
+			if err := s.cfg.Display.Select("端末B"); err != nil {
+				t.Fatal(err)
+			}
+			if roundTrip {
+				if err := s.cfg.Display.Select("端末A"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// 選択された側の音声フレームもタイマーもまだ届いていない。
+			s.serverEvent(ctx, []byte(`{"type":"input_audio_buffer.speech_started","item_id":"old"}`))
+			popCommand(t, s, "input_audio_buffer.clear")
+			s.serverEvent(ctx, []byte(`{"type":"input_audio_buffer.committed","item_id":"old"}`))
+			popCommand(t, s, "conversation.item.delete")
+			if s.speaking || s.voice != nil || s.awaitingInputCommit != "" {
+				t.Fatal("旧端末の発話を新しい端末の発話として開始しました")
+			}
+			s.serverEvent(ctx, []byte(`{"type":"input_audio_buffer.cleared"}`))
+			s.serverEvent(ctx, []byte(`{"type":"input_audio_buffer.speech_started","item_id":"new"}`))
+			if !s.speaking || s.voice.itemID != "new" {
+				t.Fatal("確認後の新しい発話を受け取れませんでした")
+			}
+		})
+	}
+}
