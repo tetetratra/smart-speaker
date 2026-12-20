@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/graph"
@@ -27,6 +28,7 @@ import (
 type Config struct {
 	Generation *generation.Store
 	Pause      *playbackpause.Store
+	Display    *display.Store
 }
 
 // turn は、ユーザーの発話1回への対応。判定待ちの間は judging に、判定で応答すると決まったら turn に置き、
@@ -52,6 +54,7 @@ type candidates struct {
 	generation types.GenerationID
 	texts      map[types.CandidateKind]string
 	done       map[types.CandidateKind]bool
+	handoff    bool
 }
 
 type stage struct {
@@ -64,6 +67,7 @@ type stage struct {
 	held []types.ResponseRequest
 	// candidates は、発話の記録の ID ごとの、先に作らせた候補。
 	candidates map[string]*candidates
+	silence    silenceState
 }
 
 func NewStage(cfg Config) (*graph.Stage, error) {
@@ -80,9 +84,21 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 
 func (s *stage) run(ctx context.Context) {
 	defer close(s.node.Downstream)
+	defer s.cancelSilence()
 	for {
-		e, ok := s.node.Receive(ctx)
+		wait := ctx
+		cancel := func() {}
+		if !s.silence.deadline.IsZero() {
+			wait, cancel = context.WithDeadline(ctx, s.silence.deadline)
+		}
+		e, ok := s.node.Receive(wait)
+		expired := wait.Err() == context.DeadlineExceeded
+		cancel()
 		if !ok {
+			if expired && ctx.Err() == nil {
+				s.silenceElapsed(ctx)
+				continue
+			}
 			return
 		}
 		s.handle(ctx, e)
@@ -106,6 +122,14 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		s.committed(ctx, e.UtteranceCommitted)
 	case types.EventResponseCandidate:
 		s.candidateReady(ctx, e.ResponseCandidateResult)
+	case types.EventSpeechStart:
+		s.cancelSilence()
+	case types.EventPlaybackAcknowledged:
+		s.playbackAcknowledged(e)
+	case types.EventRTCPeerOutputSink:
+		if !e.Connected && e.PeerID == s.silence.peerID {
+			s.cancelSilence()
+		}
 	}
 }
 
@@ -131,6 +155,9 @@ func (s *stage) candidateReady(ctx context.Context, r types.ResponseCandidateRes
 	c.done[r.Kind] = true
 	if r.OK {
 		c.texts[r.Kind] = r.Text
+		if r.Kind == types.CandidateRespond {
+			c.handoff = r.Handoff
+		}
 	}
 	if t := s.turn; t != nil && t.utterance == r.UtteranceID && t.waiting == r.Kind {
 		s.proceed(ctx, t)
@@ -139,10 +166,15 @@ func (s *stage) candidateReady(ctx context.Context, r types.ResponseCandidateRes
 
 func (s *stage) record(ctx context.Context, input types.ConversationInput) {
 	record := input.Record
+	if record.Source == types.TextInputSource && record.Role == types.RoleUserPost {
+		s.cancelSilence()
+	}
 	switch {
 	case !input.ModelAlreadyKnows && input.ModelShouldRespond:
 		// 文字入力や、後から届いた結果・知らせへの対応は、頭脳AIが会話の履歴を読んで考える。
-		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: uuid.NewString(), Input: &record,
+		id := uuid.NewString()
+		s.expectBrainReply(id)
+		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: id, Input: &record,
 			Wake: record.Source == "remind" || record.Source == types.TextInputSource}})
 	case !input.ModelAlreadyKnows && record.Source == types.TextInputSource && record.Text == "" && len(record.Images) > 0:
 		// 画像だけの記録は履歴から後で参照する。Realtime に空のテキストを渡さない。
@@ -207,6 +239,7 @@ func (s *stage) decided(ctx context.Context, d types.Decision) {
 		s.proceed(ctx, t)
 	case types.DecisionDelegate:
 		t.brainRequest = uuid.NewString()
+		s.expectBrainReply(t.brainRequest)
 		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: t.brainRequest, GenerationID: t.generation, Input: t.input}})
 		// 頭脳AIが考えている間の沈黙を、一次応答で埋める。頭脳AIの話す内容は、この応答の後に並ぶ。
 		t.waiting = types.CandidateFirst
@@ -233,6 +266,18 @@ func (s *stage) proceed(ctx context.Context, t *turn) {
 	} else {
 		req.Notice = respondNotice
 	}
+	if t.waiting == types.CandidateRespond && c != nil && c.handoff {
+		// 選んだ候補の返答だけを先に話す。ほかの候補を読み上げたり、同じ応答を作り直したりしない。
+		if reply := c.texts[types.CandidateRespond]; reply != "" {
+			s.emit(ctx, types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: t.generation, Text: reply}})
+		}
+		t.waiting, t.firstSpoken = "", true
+		t.brainRequest = uuid.NewString()
+		s.expectBrainReply(t.brainRequest)
+		s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{RequestID: t.brainRequest, GenerationID: t.generation, Input: t.input,
+			RealtimeHandoff: &types.RealtimeHandoff{SpokenReply: c.texts[types.CandidateRespond]}}})
+		return
+	}
 	if t.waiting == types.CandidateFirst && (strings.TrimSpace(req.Text) == "" || utf8.RuneCountInString(req.Text) > 20) {
 		req.Text = firstResponseFallback
 	}
@@ -256,7 +301,14 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 	t := s.turn
 	// 無応答の判断と名前付きの返答は読み上げない。自分のターンなら待機を終える。
 	noReply, _ := record.Metadata[types.BrainNoReplyMetadataKey].(bool)
+	if s.silence.requestID != "" && requestID == s.silence.requestID {
+		s.finishSilence(ctx, record, noReply)
+		return
+	}
 	if noReply || record.Recipient != "" {
+		if requestID != "" && requestID == s.silence.expected {
+			s.cancelSilence()
+		}
 		if t != nil && t.brainRequest == requestID {
 			s.endTurn(ctx)
 		}
@@ -268,7 +320,8 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 			s.endTurn(ctx)
 			return
 		}
-		answer := types.ResponseRequest{GenerationID: t.generation, Text: record.Text, Reference: record.Reference}
+		answer := types.ResponseRequest{GenerationID: t.generation, Text: record.Text, Reference: record.Reference,
+			PlaybackReplyID: s.trackPlayback(requestID, record)}
 		// 一次応答の候補がまだできあがっていなければ、一次応答を話させるまで答えを持っておく。
 		if !t.firstSpoken {
 			t.answer = &answer
@@ -284,7 +337,8 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 	}
 	// ターンの外の発話（後から届いた結果への対応など）は、ユーザーが話しても捨てない。ターンの途中や判定待ちの間なら、終わるまでためておく。
 	wake, _ := record.Metadata[types.WakeMetadataKey].(bool)
-	req := types.ResponseRequest{Text: record.Text, Reference: record.Reference, NewGeneration: true, Wake: wake}
+	req := types.ResponseRequest{Text: record.Text, Reference: record.Reference, NewGeneration: true, Wake: wake,
+		PlaybackReplyID: s.trackPlayback(requestID, record)}
 	if s.turn != nil || s.judging != nil {
 		s.held = append(s.held, req)
 		return

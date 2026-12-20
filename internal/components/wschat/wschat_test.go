@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -61,5 +62,31 @@ func TestKnownRecordStillReachesScreenWithVisibilityFlag(t *testing.T) {
 	record := msg["records"].([]map[string]any)[0]
 	if record["user_already_knows"] != true || record["text"] != "返答" {
 		t.Fatal(record)
+	}
+}
+
+func TestPlaybackAcknowledgementUsesOneCurrentBoundClient(t *testing.T) {
+	displays := display.NewStore()
+	displays.Join("peer", "音声端末")
+	displays.Join("other", "別端末")
+	if err := displays.Select("音声端末"); err != nil {
+		t.Fatal(err)
+	}
+	_, rev := displays.ActiveSelection()
+	c := &chatWS{displays: displays, playback: pendingPlayback{
+		marker: types.EventPlaybackMarker{PlaybackPoint: types.PlaybackPoint{PeerID: "peer", SelectionRevision: rev}, ReplyID: "reply", GenerationID: 2},
+		id:     "once", until: time.Now().Add(time.Second),
+	}}
+	if _, ok := c.acknowledgePlayback("other", "once"); ok {
+		t.Fatal("別端末の確認が通った")
+	}
+	if _, ok := c.acknowledgePlayback("peer", "old"); ok {
+		t.Fatal("昔の確認が通った")
+	}
+	if ack, ok := c.acknowledgePlayback("peer", "once"); !ok || ack.ReplyID != "reply" || ack.GenerationID != 2 {
+		t.Fatal(ack, ok)
+	}
+	if _, ok := c.acknowledgePlayback("peer", "once"); ok {
+		t.Fatal("重複確認が通った")
 	}
 }

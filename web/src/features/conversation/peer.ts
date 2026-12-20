@@ -7,12 +7,14 @@ export type Peer = {
   start(): Promise<boolean>
   // サーバーから届いた answer と ICE の候補を反映する。
   handleSignal(message: WebRTCSignalMessage): Promise<void>
+  hasPlaybackFrame(ssrc: number, timestamp: number): boolean
   stop(): void
 }
 
 export function createPeer(send: (message: unknown) => void, onTrack: (stream: MediaStream) => void): Peer {
   const connection = new RTCPeerConnection()
   let microphone: MediaStream | null = null
+  let receiver: RTCRtpReceiver | undefined
   // answer（remoteDescription）より先に届いた ICE の候補は、answer を反映してから足す。
   let pendingICE: RTCIceCandidateInit[] = []
   let stopped = false
@@ -22,6 +24,7 @@ export function createPeer(send: (message: unknown) => void, onTrack: (stream: M
   }
   connection.ontrack = (event) => {
     if (stopped || event.track.kind !== 'audio') return
+    receiver = event.receiver
     onTrack(event.streams[0] ?? new MediaStream([event.track]))
   }
 
@@ -34,6 +37,7 @@ export function createPeer(send: (message: unknown) => void, onTrack: (stream: M
     microphone?.getTracks().forEach((track) => track.stop())
     microphone = null
     pendingICE = []
+    receiver = undefined
   }
 
   return {
@@ -82,6 +86,10 @@ export function createPeer(send: (message: unknown) => void, onTrack: (stream: M
         // 反映の途中で stop された場合は、閉じた接続への操作で失敗するだけなので出さない。
         if (!stopped) console.error(`WebRTC の ${message.type} を反映できませんでした`, err)
       }
+    },
+    hasPlaybackFrame(ssrc, timestamp) {
+      if (stopped || connection.connectionState !== 'connected' || typeof receiver?.getSynchronizationSources !== 'function') return false
+      return receiver.getSynchronizationSources().some((source) => source.source === ssrc && source.rtpTimestamp === timestamp)
     },
     stop,
   }

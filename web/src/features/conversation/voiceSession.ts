@@ -2,6 +2,7 @@ import { wsURL } from '../../shared/backend.ts'
 import { createSocket, type Socket } from '../../shared/socket.ts'
 import { createAudioPlayer, type AudioPlayer } from './audioPlayer.ts'
 import { createPeer, type Peer } from './peer.ts'
+import { observePlaybackEnd } from './playbackCompletion.ts'
 import { isWebRTCSignal, type Display } from './protocol.ts'
 import type { SessionEvent } from './sessionReducer.ts'
 
@@ -38,8 +39,14 @@ export function createVoiceSession(options: {
   let socket: Socket | null = null
   let peer: Peer | null = null
   let player: AudioPlayer | null = null
+  let stopPlaybackObservation: (() => void) | undefined
+  const stopObservingPlayback = () => {
+    stopPlaybackObservation?.()
+    stopPlaybackObservation = undefined
+  }
 
   const stopPeer = () => {
+    stopObservingPlayback()
     peer?.stop()
     peer = null
     player?.close()
@@ -97,6 +104,21 @@ export function createVoiceSession(options: {
               selectSelf = false
               if (!self.active) current.send({ type: 'select_display', name: self.name })
             }
+          }
+          if (message?.type === 'playback_stop') stopObservingPlayback()
+          if (message?.type === 'playback_marker') {
+            stopObservingPlayback()
+            const { playback_id: id, ssrc, rtp_timestamp: timestamp } = message
+            const markedPeer = peer
+            const markedPlayer = player
+            if (markedPeer && markedPlayer && typeof id === 'string' && typeof ssrc === 'number' && typeof timestamp === 'number') {
+              stopPlaybackObservation = observePlaybackEnd({
+                trackReceived: () => markedPeer.hasPlaybackFrame(ssrc, timestamp),
+                clock: () => markedPlayer.outputClock(),
+                acknowledge: () => current.send({ type: 'playback_ack', playback_id: id }),
+              })
+            }
+            return
           }
           if (message && typeof message === 'object' && isWebRTCSignal(message)) {
             void peer?.handleSignal(message)

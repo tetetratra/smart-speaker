@@ -5,6 +5,7 @@ export type AudioPlayer = {
   attach(stream: MediaStream): void
   // 0〜1.5 の倍率。
   volume(gain: number): void
+  outputClock(): { current: number; rendered: number } | undefined
   close(): void
 }
 
@@ -54,6 +55,12 @@ export function createAudioPlayer(initialVolume: number, onError: (message: stri
       if (closed || next === undefined) return
       volume = next
       if (gain) gain.gain.value = volume
+    },
+    outputClock() {
+      if (!source || context?.state !== 'running' || volume === 0 || typeof context.getOutputTimestamp !== 'function') return undefined
+      const rendered = context.getOutputTimestamp().contextTime
+      if (typeof rendered !== 'number' || rendered <= 0) return undefined
+      return { current: context.currentTime, rendered }
     },
     close() {
       if (closed) return

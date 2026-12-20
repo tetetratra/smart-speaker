@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/tetetratra/smart-speaker/internal/features/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"nhooyr.io/websocket"
@@ -117,6 +118,8 @@ type chatWS struct {
 	cancel          context.CancelFunc
 	closerWG        sync.WaitGroup
 	nextConnID      uint64
+	playbackMu      sync.Mutex
+	playback        pendingPlayback
 }
 
 func (c *chatWS) run(ctx context.Context) {
@@ -140,6 +143,10 @@ func (c *chatWS) consume(ctx context.Context) {
 }
 
 func (c *chatWS) handleEvent(ctx context.Context, evt types.Event) {
+	if marker, ok := evt.(types.EventPlaybackMarker); ok {
+		c.sendPlaybackMarker(ctx, marker)
+		return
+	}
 	msg, targetID, ok := messageForEvent(evt)
 	if !ok {
 		return
@@ -235,6 +242,7 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 		c.holder.add(connID, conn)
 	}
 	defer func() {
+		c.clearPlayback(connID)
 		if c.holder != nil {
 			c.holder.remove(connID)
 		}
@@ -270,15 +278,31 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var msg struct {
-			Type      string                 `json:"type"`
-			SDP       string                 `json:"sdp"`
-			Candidate *types.RTCIceCandidate `json:"candidate"`
-			Name      string                 `json:"name"`
-			Manual    bool                   `json:"manual"`
+			Type       string                 `json:"type"`
+			SDP        string                 `json:"sdp"`
+			Candidate  *types.RTCIceCandidate `json:"candidate"`
+			Name       string                 `json:"name"`
+			Manual     bool                   `json:"manual"`
+			PlaybackID string                 `json:"playback_id"`
 		}
 		if err := json.Unmarshal(data, &msg); err != nil {
 			log.Printf("wschat client message parse error: %v", err)
 			continue
+		}
+		if msg.Type == "playback_ack" {
+			if ack, ok := c.acknowledgePlayback(connID, msg.PlaybackID); ok {
+				select {
+				case c.downstream <- ack:
+				case <-r.Context().Done():
+					return
+				case <-c.ctx.Done():
+					return
+				}
+			}
+			continue
+		}
+		if msg.Type == "webrtc.offer" {
+			c.clearPlayback(connID)
 		}
 		if msg.Type == "webrtc.offer" && c.displays != nil && !joined {
 			c.displays.Join(connID, displayName(r, cookieDisplayName(r)))
@@ -372,4 +396,50 @@ func (c *chatWS) close() error {
 		}
 	})
 	return err
+}
+
+// pendingPlayback は、送信したマーカーに対して1回だけ、送信先の接続からの確認を受け付ける。
+type pendingPlayback struct {
+	marker types.EventPlaybackMarker
+	id     string
+	until  time.Time
+}
+
+func (c *chatWS) sendPlaybackMarker(ctx context.Context, marker types.EventPlaybackMarker) {
+	if !c.playbackSelection(marker.PeerID, marker.SelectionRevision) {
+		return
+	}
+	p := pendingPlayback{marker: marker, id: uuid.NewString(), until: time.Now().Add(10 * time.Second)}
+	c.playbackMu.Lock()
+	c.playback = p
+	c.playbackMu.Unlock()
+	c.writeMessage(ctx, map[string]any{"type": "playback_marker", "playback_id": p.id, "generation_id": marker.GenerationID,
+		"ssrc": marker.SSRC, "rtp_timestamp": marker.Timestamp}, marker.PeerID)
+}
+
+func (c *chatWS) clearPlayback(peerID string) {
+	c.playbackMu.Lock()
+	defer c.playbackMu.Unlock()
+	if c.playback.marker.PeerID == peerID {
+		c.playback = pendingPlayback{}
+	}
+}
+
+func (c *chatWS) acknowledgePlayback(peerID, id string) (types.EventPlaybackAcknowledged, bool) {
+	c.playbackMu.Lock()
+	defer c.playbackMu.Unlock()
+	p := c.playback
+	if !c.playbackSelection(peerID, p.marker.SelectionRevision) || p.marker.PeerID != peerID || id == "" || p.id != id || time.Now().After(p.until) {
+		return types.EventPlaybackAcknowledged{}, false
+	}
+	c.playback = pendingPlayback{}
+	return types.EventPlaybackAcknowledged{ReplyID: p.marker.ReplyID, PeerID: peerID, SelectionRevision: p.marker.SelectionRevision, GenerationID: p.marker.GenerationID}, true
+}
+
+func (c *chatWS) playbackSelection(id string, rev uint64) bool {
+	if c.displays == nil {
+		return false
+	}
+	currentID, currentRev := c.displays.ActiveSelection()
+	return id == currentID && rev == currentRev
 }

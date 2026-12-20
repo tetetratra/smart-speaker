@@ -30,12 +30,19 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 }
 
 type stage struct {
-	node    *graph.Stage
-	sinks   map[string]*peerSink
-	display *display.Store
+	node                  *graph.Stage
+	sinks                 map[string]*peerSink
+	display               *display.Store
+	lastItem              string
+	lastGeneration        types.GenerationID
+	lastPacket            types.PlaybackPoint
+	lastPacketOK          bool
+	itemSelectionRevision uint64
 }
 
 type peerSink struct {
+	id           string
+	playback     func() (uint32, uint32, bool)
 	writer       types.RTCPeerOutputWriter
 	encoder      *opus.Encoder
 	opusChannels int
@@ -57,11 +64,20 @@ func (s *stage) run(ctx context.Context) {
 			if !s.sendFrame(p) {
 				continue
 			}
+			var playback *types.PlaybackPoint
+			if p.End && s.lastPacketOK && p.ItemID == s.lastItem && p.GenerationID == s.lastGeneration {
+				s.lastPacketOK = false
+				point := s.lastPacket
+				id, rev := s.display.ActiveSelection()
+				if id == point.PeerID && rev == point.SelectionRevision && rev == s.itemSelectionRevision {
+					playback = &point
+				}
+			}
 			// 履歴の送信実績はWebSocket通知の成功ではなく、音声トラックへの書き込み成功で記録する。
 			select {
 			case <-ctx.Done():
 				return
-			case s.node.Downstream <- types.EventAudioSent{AudioFrame: p}:
+			case s.node.Downstream <- types.EventAudioSent{AudioFrame: p, Playback: playback}:
 			}
 		}
 	}

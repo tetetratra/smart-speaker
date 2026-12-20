@@ -1,5 +1,7 @@
 package types
 
+import "context"
+
 // 会話の流れ（conversationflow）と、振り分け（decision）・頭脳AI（brain）・応答生成（realtime-response）のやりとり。
 
 // DecisionChoice は、ユーザーの発話1回をどう扱うかの判定結果。
@@ -36,6 +38,10 @@ type BrainRequest struct {
 	RequestID string
 	// Inputは今回応答する記録。同時に届いた別の記録を対象にしないために渡す。
 	Input *ConversationRecord
+	// RealtimeHandoff は会話AIが実行できず、ここまでの応答を引き継いだ場合だけ入る。
+	RealtimeHandoff *RealtimeHandoff
+	// Silence は再生完了後に返答がなく、続きを考える依頼。新しい入力が来ると Context を取り消す。
+	Silence *SilenceFollowup
 	// Wake は、この依頼への答えを話すときに半覚醒にすることを表す。
 	Wake bool
 	// GenerationID は、ユーザーの発話から任せたとき、その発話の世代。後から届いた記録への対応なら0。
@@ -43,10 +49,21 @@ type BrainRequest struct {
 	GenerationID GenerationID
 }
 
+type SilenceFollowup struct {
+	Reply   ConversationRecord
+	Context context.Context
+}
+
+type RealtimeHandoff struct {
+	SpokenReply string
+}
+
 // ResponseRequest は、realtime-response への応答依頼。system の item に Notice を足してから応答を作らせる。
 // Text があれば応答は作らせず、その文章を Realtime の会話に足して、そのまま話させる。
 type ResponseRequest struct {
 	GenerationID GenerationID
+	// PlaybackReplyID は、端末の再生完了を待つ頭脳AIの返答のID。
+	PlaybackReplyID string
 	// Notice は、system の item に時刻と一緒に入れる、この応答だけへの指示。
 	Notice string
 	// Text は、そのまま話させる文章。
@@ -95,6 +112,7 @@ type ResponseCandidateResult struct {
 	Kind        CandidateKind
 	Text        string
 	OK          bool
+	Handoff     bool
 }
 
 type EventDecisionRequest struct{ DecisionRequest }
@@ -128,6 +146,9 @@ const BrainRequestMetadataKey = "brain_request"
 
 // BrainNoReplyMetadataKey は、頭脳AIが明示的に無応答を選んだことを示す。
 const BrainNoReplyMetadataKey = "brain_no_reply"
+
+// BrainReadAloudMetadataKey は、頭脳AIが続きの音読を返したときだけ次の無音を待つための印。
+const BrainReadAloudMetadataKey = "brain_read_aloud"
 
 // WakeMetadataKey は、頭脳AIの答えを話すときに半覚醒にすることを伝える Metadata のキー。値は true。
 const WakeMetadataKey = "wake"

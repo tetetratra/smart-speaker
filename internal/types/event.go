@@ -41,7 +41,33 @@ type EventAgentTimelineEnd struct{ AgentTimelineEnd }
 
 // EventAudioFrame は再生へ送る音声のフレーム。EventAudioSent は送り終えたフレームの通知。
 type EventAudioFrame struct{ AudioFrame }
-type EventAudioSent struct{ AudioFrame }
+type EventAudioSent struct {
+	AudioFrame
+	// Playback は、応答の最後のRTPパケットを送った端末と、そのパケットの位置。
+	Playback *PlaybackPoint
+}
+
+type PlaybackPoint struct {
+	PeerID            string
+	SelectionRevision uint64
+	SSRC, Timestamp   uint32
+}
+
+type EventPlaybackMarker struct {
+	PlaybackPoint
+	ReplyID      string
+	GenerationID GenerationID
+}
+
+type EventPlaybackAcknowledged struct {
+	ReplyID           string
+	PeerID            string
+	SelectionRevision uint64
+	GenerationID      GenerationID
+}
+
+func (EventPlaybackMarker) isEvent()       {}
+func (EventPlaybackAcknowledged) isEvent() {}
 
 func (EventSpeechStart) isEvent()       {}
 func (EventSpeechEnd) isEvent()         {}
@@ -74,6 +100,7 @@ type RTCPeerOutputWriter interface {
 type RTCPeerOutputSink struct {
 	PeerID       string
 	Writer       RTCPeerOutputWriter
+	Playback     func() (ssrc, timestamp uint32, ok bool)
 	OpusChannels int
 	Connected    bool
 }

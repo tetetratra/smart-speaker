@@ -35,7 +35,8 @@ type serverEvent struct {
 		} `json:"status_details"`
 		Metadata map[string]string
 		Output   []struct {
-			ID, Type, Text string
+			ID, Type, Text  string
+			Name, Arguments string
 			// Phase は、応答の item が前置き（commentary）か最終回答（final_answer）か。
 			Phase   string `json:"phase"`
 			Content []struct{ Text string }
@@ -285,6 +286,8 @@ const (
 // makeCandidates は、判定の前に応答の候補を、会話の外の応答（conversation: none）で作らせる。
 // どの候補を作るか、どれを使うかは会話の流れが決める。ここでは頼まれたとおりに作り、できあがった文章を返すだけにする。
 // 会話の外の応答は、書き起こしや生成中の応答と並行して作れる（実 API で確認済み）。
+const executionHandoff = "handoff_unexecuted_request"
+
 func (s *stage) makeCandidates(ctx context.Context, req types.ResponseCandidatesRequest) {
 	if !s.ready || s.transport == nil {
 		for _, c := range req.Candidates {
@@ -302,6 +305,12 @@ func (s *stage) makeCandidates(ctx context.Context, req types.ResponseCandidates
 	for _, c := range req.Candidates {
 		response := map[string]any{"conversation": "none", "output_modalities": []string{"text"},
 			"metadata": map[string]string{candidateKindKey: string(c.Kind), candidateUtteranceKey: req.UtteranceID}}
+		if c.Kind == types.CandidateRespond {
+			// この候補の結果にだけ印を付ける。実行するツールではない。
+			response["tools"] = []map[string]any{{"type": "function", "name": executionHandoff,
+				"description": "ユーザーから頼まれた操作・取得を、会話AIに必要な機能がなく実行できない場合だけ、この印を付けます。通常の質問、依頼がない場合、許可がない場合やポリシー上対応できない場合には使わないでください。",
+				"parameters":  map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}}
+		}
 		// ほかの候補も同じ会話を読むので、この候補だけへの指示は会話に足さず、instructions に足して渡す。
 		if notice := strings.TrimSpace(c.Notice); notice != "" {
 			response["instructions"] = s.cfg.Instructions + "\n\n## この応答だけへの指示\n" + notice
@@ -314,9 +323,18 @@ func (s *stage) makeCandidates(ctx context.Context, req types.ResponseCandidates
 // candidateDone は、できあがった候補の文章を会話の流れへ返す。
 // Realtime は前置き（commentary）と最終回答（final_answer）に同じ文を出すことがあるので、最終回答があればそれだけを使う。
 func (s *stage) candidateDone(ctx context.Context, utteranceID string, kind types.CandidateKind, e serverEvent) {
-	delete(s.candidatesInFlight, utteranceID+"\x00"+string(kind))
+	key := utteranceID + "\x00" + string(kind)
+	_, requested := s.candidatesInFlight[key]
+	delete(s.candidatesInFlight, key)
 	var final, commentary strings.Builder
+	handoff := false
 	for _, out := range e.Response.Output {
+		if requested && kind == types.CandidateRespond && out.Type == "function_call" && out.Name == executionHandoff {
+			var args map[string]json.RawMessage
+			if json.Unmarshal([]byte(out.Arguments), &args) == nil && args != nil && len(args) == 0 {
+				handoff = true
+			}
+		}
 		target := &final
 		if out.Phase == "commentary" {
 			target = &commentary
@@ -329,8 +347,9 @@ func (s *stage) candidateDone(ctx context.Context, utteranceID string, kind type
 	if text == "" {
 		text = strings.TrimSpace(commentary.String())
 	}
-	ok := e.Response.Status == "completed" && text != ""
-	s.emit(ctx, types.EventResponseCandidate{ResponseCandidateResult: types.ResponseCandidateResult{UtteranceID: utteranceID, Kind: kind, Text: text, OK: ok}})
+	handoff = handoff && e.Response.Status == "completed"
+	ok := e.Response.Status == "completed" && (text != "" || handoff)
+	s.emit(ctx, types.EventResponseCandidate{ResponseCandidateResult: types.ResponseCandidateResult{UtteranceID: utteranceID, Kind: kind, Text: text, OK: ok, Handoff: handoff}})
 }
 
 // failCandidates は、接続を閉じて届かなくなった候補を、作れなかったものとして会話の流れへ返す。
@@ -344,9 +363,9 @@ func (s *stage) failCandidates(ctx context.Context) {
 
 // speak は、渡された文章（先に作っておいた候補）を assistant の item として会話に足し、その item の ID で読み上げへ流す。
 // 読み上げ済みの記録や、遮られたときの修復は、ふつうの応答と同じくこの ID で扱える。
-func (s *stage) speak(ctx context.Context, gen types.GenerationID, text string) {
+func (s *stage) speak(ctx context.Context, gen types.GenerationID, text, playbackReplyID string) {
 	id := s.addAssistantText(text)
-	s.items[id] = &assistantItem{generation: gen, generated: text}
+	s.items[id] = &assistantItem{generation: gen, generated: text, playbackReplyID: playbackReplyID}
 	s.itemOrder = append(s.itemOrder, id)
 	s.pendingOutput[id] = true
 	s.emit(ctx, types.EventResponseText{ResponseText: types.ResponseText{GenerationID: gen, ResponseID: id, ItemID: id, Text: text}})
@@ -459,7 +478,7 @@ func (s *stage) maybeRespond(ctx context.Context) {
 			// 補足はユーザーの新しい入力ではなく、今の会話だけで使う。
 			s.addAssistantText("補足（読み上げない）: " + req.Reference)
 		}
-		s.speak(ctx, gen, req.Text)
+		s.speak(ctx, gen, req.Text, req.PlaybackReplyID)
 		s.maybeRespond(ctx)
 		return
 	}

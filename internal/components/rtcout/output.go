@@ -17,6 +17,15 @@ func (s *stage) sendFrame(frame types.AudioFrame) bool {
 	if frame.End {
 		return true
 	}
+	s.lastPacketOK = false
+	var peerID string
+	var revision uint64
+	if s.display != nil {
+		peerID, revision = s.display.ActiveSelection()
+	}
+	if frame.ItemID != s.lastItem || frame.GenerationID != s.lastGeneration {
+		s.lastItem, s.lastGeneration, s.itemSelectionRevision = frame.ItemID, frame.GenerationID, revision
+	}
 	sinks := s.targets()
 	raw, err := base64.StdEncoding.DecodeString(frame.Audio)
 	if err != nil || len(raw) == 0 || len(raw)%2 != 0 || len(raw) > 960 || frame.SampleRate != 24000 {
@@ -37,9 +46,20 @@ func (s *stage) sendFrame(frame types.AudioFrame) bool {
 			log.Printf("rtcout: 音声圧縮失敗: %v", err)
 			continue
 		}
+		var previousSSRC, previousTimestamp uint32
+		var previousOK bool
+		if sink.playback != nil {
+			previousSSRC, previousTimestamp, previousOK = sink.playback()
+		}
 		if err := sink.writer.WriteSample(media.Sample{Data: packet[:n], Duration: opusFrameMs * time.Millisecond}); err != nil {
 			log.Printf("rtcout: 音声送信失敗: %v", err)
 			continue
+		}
+		if sink.playback != nil && s.display != nil && peerID == sink.id {
+			if ssrc, ts, ok := sink.playback(); ok && (!previousOK || ssrc != previousSSRC || ts != previousTimestamp) {
+				s.lastPacket = types.PlaybackPoint{PeerID: sink.id, SelectionRevision: revision, SSRC: ssrc, Timestamp: ts}
+				s.lastPacketOK = true
+			}
 		}
 		sent = true
 	}
@@ -79,7 +99,7 @@ func (s *stage) handlePeerOutputSink(evt types.RTCPeerOutputSink) {
 		log.Printf("rtcout: opus encoder error: %v", err)
 		return
 	}
-	s.sinks[evt.PeerID] = &peerSink{writer: evt.Writer, encoder: encoder, opusChannels: channels}
+	s.sinks[evt.PeerID] = &peerSink{id: evt.PeerID, playback: evt.Playback, writer: evt.Writer, encoder: encoder, opusChannels: channels}
 }
 
 func bytesToInt16(b []byte) []int16 {
