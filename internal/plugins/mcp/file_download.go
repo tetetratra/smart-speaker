@@ -110,6 +110,9 @@ func (t *fileDownloadTool) Run(ctx context.Context, args map[string]any) (map[st
 	if !ok || len(args) != 1 || !opaqueFileID.MatchString(id) {
 		return nil, errors.New("この接続先のファイル ID だけを指定してください")
 	}
+	if err := t.server.allowToolCall(ctx, fileDownloadName, args); err != nil {
+		return nil, err
+	}
 	select {
 	case t.active <- struct{}{}:
 		defer func() { <-t.active }()

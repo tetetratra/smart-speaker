@@ -64,6 +64,8 @@ type ServerConfig struct {
 	Env map[string]string `yaml:"env"`
 	// AllowedTools は会話モデルに出すツール名（MCP サーバー上の名前）。空なら全部出す。
 	AllowedTools []string `yaml:"allowed_tools"`
+	// ToolAllowHooks はツール名ごとの呼び出し条件。環境変数の展開はせず、元のJavaScriptを使う。
+	ToolAllowHooks map[string]string `yaml:"tool_allow_hooks"`
 	// OAuth を書くと、リモートの MCP サーバーへ OAuth で認可したトークンを付けて接続する。
 	OAuth *OAuthConfig `yaml:"oauth"`
 	// FileDownload は同じ OAuth 認可で原本を取得する fetch_file ツールを追加する。
@@ -268,7 +270,7 @@ func (p *Plugin) Tools() []tools.Handler {
 }
 
 // reloadTools は、認可が終わったサーバーへ接続してツールを読み込み直し、以降の会話から使えるようにする。
-// 読み込めなければ理由を状態に出す。すでに読み込んだツールがあれば残し、ほかのサーバーのツールには触れない。
+// 読み込めなければ理由を状態に出す。フックの対象が消えた場合は、そのサーバーのツールを非公開にする。
 func (p *Plugin) reloadTools(serverName string) {
 	s := p.servers[serverName]
 	if s == nil {
@@ -294,6 +296,9 @@ func (p *Plugin) reloadTools(serverName string) {
 	}
 	if err != nil {
 		log.Printf("mcp: 認可した %s のツールを取れませんでした: %v", serverName, err)
+		if s.hookTargetsMissing.Load() {
+			delete(p.tools, serverName)
+		}
 		result := startupStatus(0, err)
 		st.State, st.ToolCount, st.Message = result.State, len(p.tools[serverName]), err.Error()
 		return
