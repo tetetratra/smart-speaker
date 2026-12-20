@@ -26,14 +26,14 @@ func TestOutOfTurnTextWaitsAndSeparatesReference(t *testing.T) {
 		t.Fatal(ref)
 	}
 	// 直接話す応答が続いても、補足を次のセッションへ再送しない。
-	if len(s.externalRecords) != 0 || len(s.externalPending) != 0 || len(s.externalOrder) != 0 {
+	if len(s.externalRecords) != 0 || len(s.externalOrder) != 0 {
 		t.Fatal("補足が外部記録の再送キューに入りました")
 	}
 	item := popCommand(t, s, "conversation.item.create")["item"].(map[string]any)
 	if item["role"] != "assistant" || item["content"].([]any)[0].(map[string]any)["text"] != "画像は読めるよ。" {
 		t.Fatal(item)
 	}
-	changed := (<-s.transcription.Downstream).(types.EventGenerationChanged)
+	changed := (<-s.input.Downstream).(types.EventGenerationChanged)
 	text := (<-s.response.Downstream).(types.EventResponseText)
 	done := (<-s.response.Downstream).(types.EventResponseText)
 	if changed.GenerationID != gen+1 || text.GenerationID != gen+1 || text.Text != "画像は読めるよ。" || !done.Done {
@@ -46,10 +46,10 @@ func TestOutOfTurnTextWaitsAndSeparatesReference(t *testing.T) {
 func TestStaleTextDoesNotLeakReference(t *testing.T) {
 	s := newTestStage(t)
 	gen := s.cfg.Generation.Current()
-	s.active = "existing"
+	s.speaking = true
 	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: gen, Text: "古い本文", Reference: "古い補足"}})
 	s.cfg.Generation.Next()
-	s.active = ""
+	s.speaking = false
 	s.maybeRespond(context.Background())
 	noCommand(t, s)
 	if len(s.externalRecords) > 0 || len(s.pendingRequests) > 0 {
@@ -58,7 +58,7 @@ func TestStaleTextDoesNotLeakReference(t *testing.T) {
 }
 
 // 候補は分類結果を待たずに作るため、世代が同じ間も直前の欠片の完了位置を知らせる。
-func TestCandidatesReceiveUnreadChunkBeforeGenerationChanges(t *testing.T) {
+func TestVoiceReceivesUnreadChunkBeforeGenerationChanges(t *testing.T) {
 	s := newTestStage(t)
 	gen := s.cfg.Generation.Current()
 	s.items["a"] = &assistantItem{generation: gen, generated: "最初の文。\n 次の文の途中。最後の文。", sent: "最初の文。"}
@@ -66,8 +66,7 @@ func TestCandidatesReceiveUnreadChunkBeforeGenerationChanges(t *testing.T) {
 	s.pendingOutput["a"] = true
 	// 次の欠片は途中まで音声を送っても、Finalになるまでは完了扱いにしない。
 	s.sent(context.Background(), types.AudioFrame{ItemID: "a", GenerationID: gen, Text: "次の文の途中。", Final: false})
-	s.makeCandidates(context.Background(), types.ResponseCandidatesRequest{UtteranceID: "u", GenerationID: gen, Candidates: []types.ResponseCandidate{{Kind: types.CandidateRespond}}})
-	response, notice := popResponse(t, s)
+	response, notice := startVoice(t, s, "u")
 	if response["conversation"] != "none" || !strings.Contains(notice, "送り終えた欠片: 最初の文。") || !strings.Contains(notice, "未読本文（途中で止めた欠片の先頭から）: 次の文の途中。最後の文。") {
 		t.Fatal(response, notice)
 	}

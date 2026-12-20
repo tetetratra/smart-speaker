@@ -16,18 +16,19 @@ import (
 )
 
 type Backend struct {
-	ctx        context.Context
-	mu         sync.Mutex
-	conn       *websocket.Conn
-	count      int
-	text, user string
+	ctx           context.Context
+	mu            sync.Mutex
+	conn          *websocket.Conn
+	count         int
+	voiceRequests int
+	text, user    string
 }
 
-// whiteboardPrefix で始まる発話は、振り分けで頭脳AIに任せ、頭脳AIがツール（set_whiteboard）を呼ぶ。
+// whiteboardPrefix で始まる発話は、会話AIが頭脳AIに任せ、頭脳AIがツール（set_whiteboard）を呼ぶ。
 const whiteboardPrefix = "ホワイトボード:"
 
-// backchannelPrefix で始まる発話は、相槌として振り分けで応答しない（ignore）と判定する。
-// 読み上げが止まって再開するのを確かめられるよう、判定は backchannelDelay だけ遅らせて返す。
+// backchannelPrefix で始まる発話は、相槌として会話AIが返答や委譲をしない。
+// 読み上げが止まって再開するのを確かめられるよう、会話AIの応答は backchannelDelay だけ遅らせて返す。
 const (
 	backchannelPrefix = "相槌:"
 	backchannelDelay  = 2 * time.Second
@@ -37,7 +38,6 @@ func New(ctx context.Context) (*Backend, http.Handler) {
 	b := &Backend{ctx: ctx}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/realtime", b.realtime)
-	mux.HandleFunc("/decisions", b.decisions)
 	mux.HandleFunc("/responses", b.responses)
 	// TTSのアダプタの代わり。どの文でも同じ合成音のWAVを返す。
 	mux.HandleFunc("/tts", func(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +62,14 @@ func New(ctx context.Context) (*Backend, http.Handler) {
 	})
 	return b, mux
 }
+
+// VoiceRequests は検証中にRealtimeへ頼んだ応答の回数。
+func (b *Backend) VoiceRequests() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.voiceRequests
+}
+
 func (b *Backend) Say(text string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -130,42 +138,37 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 		case "conversation.item.create":
 			b.send(map[string]any{"type": "conversation.item.added", "item": m["item"], "previous_item_id": m["previous_item_id"]})
 		case "response.create":
-			// 会話の外の応答のうち、書き起こしには話したことにした文をそのまま返す。
-			// 応答の候補には、そのまま返す場合の応答と、頭脳AIに任せる場合の一次応答を返す。
-			if response := m["response"].(map[string]any); response["conversation"] == "none" {
-				metadata, _ := response["metadata"].(map[string]any)
-				id, text := "transcript/"+b.user, b.text
-				switch metadata["candidate_kind"] {
-				case "respond":
-					id, text = "candidate-respond/"+b.user, "確認しました。\n"+b.text+"。続けて話してください。"
-				case "first":
-					id, text = "candidate-first/"+b.user, "ちょっと見てみるね。"
-				}
-				for _, event := range []any{
-					map[string]any{"type": "response.created", "response": map[string]any{"id": id, "metadata": response["metadata"]}},
-					map[string]any{"type": "response.done", "response": map[string]any{"id": id, "status": "completed", "metadata": response["metadata"],
-						"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": text}}}}}},
-				} {
-					if err = b.send(event); err != nil {
-						break
-					}
-				}
+			b.voiceRequests++
+			response := m["response"].(map[string]any)
+			metadata := response["metadata"].(map[string]any)
+			choice, _ := response["tool_choice"].(map[string]any)
+			if response["conversation"] != "none" || choice["type"] != "function" || choice["name"] != "return_voice_turn" || metadata["voice_item"] != b.user {
+				err = fmt.Errorf("想定外の音声応答要求")
 				break
 			}
-			responseID, itemID := fmt.Sprintf("response%d", b.count), fmt.Sprintf("assistant%d", b.count)
-			metadata := m["response"].(map[string]any)["metadata"]
-			text := "確認しました。\n" + b.text + "。続けて話してください。"
-			events := []any{
-				map[string]any{"type": "response.created", "response": map[string]any{"id": responseID, "metadata": metadata}},
-				map[string]any{"type": "conversation.item.added", "previous_item_id": b.user, "item": map[string]any{"id": itemID}},
-				map[string]any{"type": "response.output_text.delta", "response_id": responseID, "item_id": itemID, "delta": text},
-				map[string]any{"type": "response.output_text.done", "response_id": responseID, "item_id": itemID, "text": text},
-				map[string]any{"type": "response.done", "response": map[string]any{"id": responseID, "status": "completed"}},
+			id, transcript := "response/"+b.user, b.text
+			reply := "確認しました。\n" + transcript + "。続けて話してください。"
+			delegate := strings.HasPrefix(transcript, whiteboardPrefix)
+			if delegate {
+				reply = "ちょっと見てみるね。"
 			}
-			for _, event := range events {
-				if err = b.send(event); err != nil {
-					break
+			if strings.HasPrefix(transcript, backchannelPrefix) {
+				b.mu.Unlock()
+				select {
+				case <-time.After(backchannelDelay):
+				case <-b.ctx.Done():
 				}
+				b.mu.Lock()
+				if b.conn != c {
+					b.mu.Unlock()
+					return
+				}
+				reply = ""
+			}
+			arguments, _ := json.Marshal(map[string]any{"transcript": transcript, "reply": reply, "delegate_to_brain": delegate})
+			if err = b.send(map[string]any{"type": "response.created", "response": map[string]any{"id": id, "metadata": metadata}}); err == nil {
+				err = b.send(map[string]any{"type": "response.done", "response": map[string]any{"id": id, "status": "completed", "metadata": metadata,
+					"output": []any{map[string]any{"type": "function_call", "name": "return_voice_turn", "arguments": string(arguments)}}}})
 			}
 		}
 		b.mu.Unlock()
@@ -173,44 +176,6 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-}
-
-// decisions は Decisions API の代わり。ホワイトボードの依頼は頭脳AIに任せ、相槌は応答しない。それ以外は Realtime がそのまま返す。
-func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
-	var payload struct {
-		Input []struct {
-			Content []struct{ Text string }
-		}
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload) != nil || len(payload.Input) == 0 {
-		http.Error(w, "invalid", 400)
-		return
-	}
-	var input strings.Builder
-	for _, part := range payload.Input[0].Content {
-		input.WriteString(part.Text)
-	}
-	// 履歴のいちばん新しいユーザーの行（「[日時] user: 本文」）が今回の発話。
-	last := ""
-	for _, line := range strings.Split(input.String(), "\n") {
-		if _, text, ok := strings.Cut(line, "] user: "); ok {
-			last = text
-		}
-	}
-	choice := "respond"
-	switch {
-	case strings.HasPrefix(last, whiteboardPrefix):
-		choice = "delegate"
-	case strings.HasPrefix(last, backchannelPrefix):
-		choice = "ignore"
-		select {
-		case <-time.After(backchannelDelay):
-		case <-r.Context().Done():
-			return
-		}
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"answers": []any{map[string]any{"type": "choice", "name": "turn", "choice": choice, "confidence": 1}}})
 }
 
 // responses は頭脳AI（Responses API）の代わり。ホワイトボードの依頼なら set_whiteboard を呼び、結果が届いたら話す内容を返す。

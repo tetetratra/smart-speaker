@@ -112,13 +112,13 @@ func TestWakeSendsConversationActiveOnce(t *testing.T) {
 	s.cfg.WakeMode = store
 	s.wakeModeRequired = true
 	s.noticeAwake(context.Background())
-	if len(s.transcription.Downstream) != 0 {
+	if len(s.input.Downstream) != 0 {
 		t.Fatal("まどろみ中に合図を出しました")
 	}
 	store.Wake()
 	s.noticeAwake(context.Background())
 	s.noticeAwake(context.Background())
-	if len(s.transcription.Downstream) != 1 || !types.Is[types.EventConversationActive](<-s.transcription.Downstream) {
+	if len(s.input.Downstream) != 1 || !types.Is[types.EventConversationActive](<-s.input.Downstream) {
 		t.Fatal("半覚醒になった合図を1回だけ出す必要があります")
 	}
 }
@@ -145,21 +145,21 @@ func TestReminderWakesAtResponseStart(t *testing.T) {
 			}
 			s.items["playing"] = &assistantItem{generation: s.cfg.Generation.Current()}
 			s.pendingOutput["playing"] = true
-			s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Notice: "休憩の時間です", NewGeneration: true, Wake: true}})
+			s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Text: "休憩の時間です", NewGeneration: true, Wake: true}})
 			noCommand(t, s)
 			if mode == "まどろみ" && !s.cfg.WakeMode.Snapshot().Gated() {
 				t.Fatal("読み上げを待っている間に起こしました")
 			}
-			if len(s.transcription.Downstream) != 0 {
+			if len(s.input.Downstream) != 0 {
 				t.Fatal("待機中に時計を進めました")
 			}
 			delete(s.pendingOutput, "playing")
 			s.maybeRespond(context.Background())
-			popResponse(t, s)
+			popCommand(t, s, "conversation.item.create")
 			s.noticeAwake(context.Background())
 			active := 0
-			for len(s.transcription.Downstream) > 0 {
-				if types.Is[types.EventConversationActive](<-s.transcription.Downstream) {
+			for len(s.input.Downstream) > 0 {
+				if types.Is[types.EventConversationActive](<-s.input.Downstream) {
 					active++
 				}
 			}
@@ -184,13 +184,13 @@ func TestResponseWithoutWakeKeepsDozing(t *testing.T) {
 	}
 	s := newTestStage(t)
 	s.cfg.WakeMode = store
-	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Notice: "リマインダー以外の結果", NewGeneration: true}})
-	popResponse(t, s)
+	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{Text: "リマインダー以外の結果", NewGeneration: true}})
+	popCommand(t, s, "conversation.item.create")
 	if !store.Snapshot().Gated() {
 		t.Fatal("リマインダー以外の応答で起こしました")
 	}
-	for len(s.transcription.Downstream) > 0 {
-		if types.Is[types.EventConversationActive](<-s.transcription.Downstream) {
+	for len(s.input.Downstream) > 0 {
+		if types.Is[types.EventConversationActive](<-s.input.Downstream) {
 			t.Fatal("リマインダー以外の応答で時計を進めました")
 		}
 	}

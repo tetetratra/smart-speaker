@@ -71,7 +71,7 @@ func TestScreenOperationsAreSavedAndBroadcastWithoutStartingAI(t *testing.T) {
 		t.Fatal(err)
 	}
 	services := runtimeServices{Gateway: gw, Deliver: gw.Deliver, History: history, WakeMode: wake, Theme: colors, Schedules: jobs, TTS: selector, Plugins: []plugin.Plugin{volume}}
-	cfg := app.Config{APIKey: "local", RealtimeEndpoint: "ws" + strings.TrimPrefix(api.URL, "http"), DecisionsEndpoint: api.URL, Brain: app.BrainConfig{Endpoint: api.URL, Model: "local"}, Memory: app.MemoryConfig{Model: "local"}}
+	cfg := app.Config{APIKey: "local", RealtimeEndpoint: "ws" + strings.TrimPrefix(api.URL, "http"), Brain: app.BrainConfig{Endpoint: api.URL, Model: "local"}, Memory: app.MemoryConfig{Model: "local"}}
 	server, chat, err := buildHTTPServer(cfg, memories, services)
 	if err != nil {
 		t.Fatal(err)

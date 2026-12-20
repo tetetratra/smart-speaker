@@ -17,7 +17,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/conversationclock"
 	"github.com/tetetratra/smart-speaker/internal/components/conversationflow"
 	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
-	"github.com/tetetratra/smart-speaker/internal/components/decision"
 	"github.com/tetetratra/smart-speaker/internal/components/gateway"
 	"github.com/tetetratra/smart-speaker/internal/components/realtime"
 	"github.com/tetetratra/smart-speaker/internal/components/rtcout"
@@ -164,11 +163,11 @@ func closeStages(stages ...*graph.Stage) {
 }
 
 type appStages struct {
-	chat, rtcpeer, session, transcription, response, recorder, flow, decision, brain, clock, segment, tts, frame, pace, output, gateway, schedule *graph.Stage
+	chat, rtcpeer, session, input, response, recorder, flow, brain, clock, segment, tts, frame, pace, output, gateway, schedule *graph.Stage
 }
 
 func (s appStages) all() []*graph.Stage {
-	return []*graph.Stage{s.chat, s.rtcpeer, s.session, s.transcription, s.response, s.recorder, s.flow, s.decision, s.brain, s.clock, s.segment, s.tts, s.frame, s.pace, s.output, s.gateway, s.schedule}
+	return []*graph.Stage{s.chat, s.rtcpeer, s.session, s.input, s.response, s.recorder, s.flow, s.brain, s.clock, s.segment, s.tts, s.frame, s.pace, s.output, s.gateway, s.schedule}
 }
 
 func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Store, services runtimeServices) (appStages, error) {
@@ -218,17 +217,12 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 		WakeMode: services.WakeMode, Display: services.Displays,
 		APIKey: cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint,
 		TurnDetection: cfg.RealtimeVAD, NoiseReduction: cfg.RealtimeNoiseReduction,
-		Instructions: cfg.SystemPrompt, Generation: generationStore, Pause: pauseStore,
+		Instructions: cfg.SystemPrompt, Generation: generationStore, Pause: pauseStore, QuietAfter: cfg.ConversationQuietAfter,
 	})
 	if err != nil {
 		return appStages{}, err
 	}
-	stages.session, stages.transcription, stages.response = rt.Session, rt.Transcription, rt.Response
-	stages.decision, err = decision.NewStage(decision.Config{APIKey: cfg.APIKey, Model: cfg.DecisionsModel, Endpoint: cfg.DecisionsEndpoint,
-		History: historyStore, QuietAfter: cfg.ConversationQuietAfter, WakeMode: services.WakeMode})
-	if err != nil {
-		return appStages{}, err
-	}
+	stages.session, stages.input, stages.response = rt.Session, rt.Input, rt.Response
 	stages.brain, err = brain.NewStage(brain.Config{APIKey: cfg.APIKey, Endpoint: cfg.Brain.Endpoint,
 		Model: cfg.Brain.Model, ReasoningEffort: cfg.Brain.ReasoningEffort,
 		Instructions: plugin.Instructions(cfg.BrainSystemPrompt, services.Plugins),
@@ -322,29 +316,24 @@ func wireGraph(g *graph.Graph, s appStages) {
 		return g.AddNode(st)
 	}
 	chat, peer := add(s.chat), add(s.rtcpeer)
-	// session・transcription・response は、Realtime API の1本の会話セッションを共有する3つのコンポーネント。
-	session, transcription, response := add(s.session), add(s.transcription), add(s.response)
-	recorder, flow, decisionNode, brainNode := add(s.recorder), add(s.flow), add(s.decision), add(s.brain)
+	// session・input・response は、Realtime API の1本の会話セッションを共有する3つのコンポーネント。
+	session, input, response := add(s.session), add(s.input), add(s.response)
+	recorder, flow, brainNode := add(s.recorder), add(s.flow), add(s.brain)
 	// 会話の記録は、すべて記録係（recorder）が保存してから会話の流れ（flow）へ渡す。
-	connect(g, transcription, recorder, types.EventConversationInput{})
+	connect(g, input, recorder, types.EventConversationInput{})
 	connect(g, session, recorder, types.EventConversationInput{})
 	connect(g, response, recorder, types.EventConversationInput{})
 	connect(g, brainNode, recorder, types.EventConversationInput{})
 	connect(g, recorder, flow, types.EventConversationInput{})
-	connect(g, flow, decisionNode, types.EventDecisionRequest{})
-	connect(g, decisionNode, flow, types.EventDecision{})
-	connect(g, decisionNode, recorder, types.EventConversationInput{})
-	// 会話の時計は、相手にすると判定した発話と、タップなどでの半覚醒、リマインダーからの話しかけで進む。
+	// 会話の時計は、返答したり頭脳AIに任せたりした発話と、タップなどでの半覚醒、リマインダーからの話しかけで進む。
 	clock := add(s.clock)
-	connect(g, decisionNode, clock, types.EventConversationActive{})
-	connect(g, transcription, clock, types.EventConversationActive{})
+	connect(g, flow, clock, types.EventConversationActive{})
+	connect(g, input, clock, types.EventConversationActive{})
 	connect(g, flow, brainNode, types.EventBrainRequest{})
-	connect(g, flow, response, types.EventResponseRequest{}, types.EventConversationInput{}, types.EventResponseCandidates{}, types.EventGenerationChanged{})
+	connect(g, flow, response, types.EventVoiceTurnSettled{}, types.EventResponseRequest{}, types.EventConversationInput{}, types.EventGenerationChanged{})
 	// 割り込みと判定して世代を進めたら、画面にも読み上げの停止を知らせる。
 	connect(g, flow, chat, types.EventGenerationChanged{})
-	// 発話が確定したら、判定を待たずに応答の候補を作らせ、できあがった候補を会話の流れが受け取る。
-	connect(g, transcription, flow, types.EventUtteranceCommitted{}, types.EventSpeechStart{})
-	connect(g, response, flow, types.EventResponseCandidate{})
+	connect(g, input, flow, types.EventSpeechStart{})
 	connect(g, response, chat, types.EventPlaybackMarker{})
 	connect(g, chat, flow, types.EventPlaybackAcknowledged{})
 	connect(g, peer, flow, types.EventRTCPeerOutputSink{})
@@ -359,7 +348,7 @@ func wireGraph(g *graph.Graph, s appStages) {
 	segment, ttsNode, frame, pace := add(s.segment), add(s.tts), add(s.frame), add(s.pace)
 	connect(g, chat, peer, types.EventRTCSignal{})
 	connect(g, peer, chat, types.EventRTCSignal{})
-	connect(g, peer, transcription, types.EventRTCPeerAudioFrame{})
+	connect(g, peer, input, types.EventRTCPeerAudioFrame{})
 	connect(g, peer, session, types.EventRTCPeerOutputSink{})
 	connect(g, response, segment, types.EventResponseText{})
 	connect(g, segment, ttsNode, types.EventTimelineItem{}, types.EventAgentTimelineEnd{})
@@ -368,7 +357,7 @@ func wireGraph(g *graph.Graph, s appStages) {
 	connect(g, pace, output, types.EventAudioFrame{})
 	connect(g, output, chat, types.EventAudioSent{})
 	connect(g, output, response, types.EventAudioSent{})
-	connect(g, transcription, chat, types.EventGenerationChanged{}, types.EventSpeechStart{}, types.EventSpeechEnd{})
+	connect(g, input, chat, types.EventGenerationChanged{}, types.EventSpeechStart{}, types.EventSpeechEnd{})
 	connect(g, session, chat, types.EventRealtimeStatus{})
 }
 

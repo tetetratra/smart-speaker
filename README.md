@@ -24,7 +24,7 @@ README は原則変更しない。次のいずれかに当たる場合だけ更�
 スマートフォンのブラウザを音声入力・音声再生の端末として使う、Web ベースのスマートスピーカーです。
 
 ブラウザのマイク音声を WebRTC で Go サーバーへ送り、サーバーが OpenAI の Realtime API と会話します。
-発話ごとに Decisions API で、求められていることに応じて振り分けます。短いやりとりや文章の再開・繰り返しは会話AI（Realtime API）が、情報への質問・説明・判断・操作は頭脳AI（Responses API）が読み上げる文章を作ります。
+会話AI（Realtime API）が、確定した発話の書き起こし、返答文、頭脳AIに任せるかの判断を1回の応答で返します。挨拶や短いやりとりはそのまま返し、調べもの・説明・操作などが必要なときは頭脳AI（Responses API）に任せます。
 どちらの返答も同じ処理で短く区切り、別のコンテナで動く音声合成のアダプタ（VOICEVOX・ElevenLabs）で音声にして、WebRTC でブラウザへ返して再生します。
 
 設定・会話履歴・リモコン・メモリ・アクション・スケジュールは、各管理画面の上部にあるボタンから開けます。会話相手の一覧は設定画面に表示します。メモリ・自作アクション・スケジュールの追加と編集は、一覧から開く専用画面で行います。
@@ -69,7 +69,6 @@ docker compose up --build
 │   │   ├── conversationclock/     # 会話の経過時間の管理
 │   │   ├── conversationflow/      # 会話ターンの進行
 │   │   ├── conversationrecorder/  # 会話記録の保存と配信
-│   │   ├── decision/              # 発話への対応の振り分け
 │   │   ├── gateway/               # 外部から処理グラフへの入力
 │   │   ├── realtime/              # Realtime APIとの音声会話
 │   │   ├── rtcout/                # WebRTCへの音声出力
@@ -138,8 +137,8 @@ flowchart LR
     browser{{"ブラウザ<br/>web/"}}
     chat["wschat<br/>画面連携"]
     rtSession["realtime-session<br/>Realtime連携（セッションの管理）"]
-    rtIn["realtime-transcription<br/>Realtime連携（音声入力・文字起こし）"]
-    rtOut["realtime-response<br/>Realtime連携（応答生成）"]
+    rtIn["realtime-input<br/>Realtime連携（音声入力・会話AI）"]
+    rtOut["realtime-response<br/>Realtime連携（読み上げ）"]
     clock["conversationclock<br/>会話の時計（下の「会話」の図）"]
     flow["conversationflow<br/>会話の流れ（下の「会話」の図）"]
     openaiRealtime{{"OpenAI Realtime API<br/>wss://api.openai.com/v1/realtime"}}
@@ -172,8 +171,8 @@ flowchart LR
     browser <==>|"WebSocket<br/>画面・WebRTC制御"| chat
     output ==>|"WebRTC<br/>応答音声"| browser
     rtSession <==>|"WebSocket<br/>会話セッションの接続・張り直し<br/>（rtSession・rtIn・rtOut で1本を共有）"| openaiRealtime
-    rtIn <==>|"WebSocket<br/>音声入力・書き起こし（共有の接続）"| openaiRealtime
-    rtOut <==>|"WebSocket<br/>応答生成（共有の接続）"| openaiRealtime
+    rtIn <==>|"WebSocket<br/>音声入力と会話AIの応答（共有の接続）"| openaiRealtime
+    rtOut <==>|"WebSocket<br/>読み上げた文を会話へ追加（共有の接続）"| openaiRealtime
     chat -->|"EventRTCSignal<br/>WebRTC制御"| peer
     peer -->|"EventRTCSignal<br/>WebRTC制御"| chat
     peer -->|"EventRTCPeerAudioFrame<br/>マイク音声フレーム"| rtIn
@@ -194,8 +193,8 @@ flowchart LR
     rtIn <-.->|"世代の更新・判定"| generationStore
     rtOut <-.->|"世代の更新・判定"| generationStore
     flow <-.->|"割り込みと判定したら世代を進める"| generationStore
-    rtIn -.->|"話し始めで止める<br/>話し終わりから5秒で自動再開を予約"| pauseStore
-    flow -.->|"判定・空の書き起こしで再開"| pauseStore
+    rtIn -.->|"話し始めで止める<br/>話し終わりに自動再開を予約"| pauseStore
+    flow -.->|"応答の要否に応じて再開"| pauseStore
     pauseStore -.->|"止めているか"| holdFilter
     holdFilter -.->|"止めている間は待たせる<br/>（音声は前のキューにたまる）"| pace
     generationFilter -.->|"古い世代の破棄"| segment
@@ -221,14 +220,12 @@ flowchart LR
 flowchart LR
     recorder["conversationrecorder<br/>会話の記録"]
     flow["conversationflow<br/>会話の流れ"]
-    decision["decision<br/>振り分け"]
     clock["conversationclock<br/>会話の時計"]
     brain["brain<br/>頭脳AI"]
-    openaiDecisions{{"OpenAI Decisions API<br/>https://api.openai.com/v1/decisions"}}
     openaiResponses{{"OpenAI Responses API<br/>https://api.openai.com/v1/responses"}}
     rtSession["realtime-session<br/>Realtime連携（セッションの管理）"]
-    rtIn["realtime-transcription<br/>Realtime連携（音声入力・文字起こし）"]
-    rtOut["realtime-response<br/>Realtime連携（応答生成）"]
+    rtIn["realtime-input<br/>Realtime連携（音声入力・会話AI）"]
+    rtOut["realtime-response<br/>Realtime連携（読み上げ）"]
     toolset["ツール<br/>（下の図）"]
     scheduler["schedule<br/>スケジュール"]
     runner("script.Runner<br/>スクリプト実行")
@@ -248,27 +245,21 @@ flowchart LR
     end
 
     memoryCreator <==>|"HTTPS<br/>メモリ抽出"| openaiResponses
-    decision <==>|"HTTPS<br/>発話の振り分け"| openaiDecisions
     brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの Web 検索"| openaiResponses
-    rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの発話（Realtime が会話の外の応答で書き起こしたもの）"| recorder
+    rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの書き起こしと、同じ応答の返答文・委譲判断"| recorder
     rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録（割り込みと判定されたあとに足す）"| recorder
     brain -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録・話す内容"| recorder
-    recorder -->|"EventConversationInput<br/>保存した記録（すべて）"| flow
-    flow -->|"EventDecisionRequest<br/>ユーザーの発話の判定依頼<br/>（話している途中で止めたかの印つき）"| decision
-    decision -->|"EventDecision<br/>そのまま返す・頭脳AIに任せる・もう少し聞く・応答しない"| flow
-    decision -->|"EventConversationActive<br/>相手にする発話があった"| clock
+    recorder -->|"EventConversationInput<br/>保存した記録（音声の場合は返答文と委譲判断も渡す）"| flow
+    flow -->|"EventConversationActive<br/>会話AIが返答するか、頭脳AIに任せた"| clock
     rtIn -->|"EventConversationActive<br/>タップでの半覚醒・リマインダーからの話しかけ"| clock
     clock -->|"TalkAction<br/>会話のたびに最後の会話の時刻を知らせる<br/>（張り直すかは realtime-session が決める）"| rtSession
-    rtSession -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>セッション開始の目印（振り分けが今のセッションの範囲を知るため）"| recorder
+    rtSession -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>会話AIの文脈が変わる目印"| recorder
     clock -->|"IdleAction<br/>会話が途切れたら、古い会話をメモリ化させる"| memoryCreator
     chat -->|"EventPlaybackAcknowledged<br/>会話する端末からの再生完了確認"| flow
-    flow -->|"EventBrainRequest<br/>振り分け・会話AIからの引き継ぎ<br/>応答を求める記録（ModelShouldRespond）への対応<br/>再生完了後の無音"| brain
+    flow -->|"EventBrainRequest<br/>会話AIが追加の回答や処理を任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応<br/>再生完了後の無音"| brain
     brain -->|"ツール呼び出し"| toolset
-    rtIn -->|"EventUtteranceCommitted<br/>発話が確定した（書き起こしはまだ）"| flow
-    flow -->|"EventResponseCandidates<br/>判定を待たずに、そのまま返す応答と一次応答の候補を作らせる"| rtOut
-    rtOut -->|"EventResponseCandidate<br/>できあがった候補の文章"| flow
     flow -->|"EventGenerationChanged<br/>割り込みと判定して世代を進めた（遮られた記録を足させる）"| rtOut
-    flow -->|"EventResponseRequest<br/>応答依頼（候補の文章・頭脳AIの本文と補足）<br/>※候補を作れなかったら、判定のあとに応答を作らせる<br/>※ターン中に届いたターンの外の依頼は、ターンが終わってから流す<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
+    flow -->|"EventResponseRequest<br/>読み上げる文（会話AIまたは頭脳AIの返答）<br/>EventVoiceTurnSettled<br/>その発話への対応を終えた<br/><br/>EventConversationInput{}<br/>応答を求めない記録（参考情報）"| rtOut
     recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（trigger.source が一致するスケジュールを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"アクションの呼び出しと結果・スクリプトの失敗"| scheduler
@@ -284,7 +275,6 @@ flowchart LR
     memoryCreator -->|"Deliver<br/>メモリ化したことの通知"| gateway
     recorder -.->|"記録の保存"| historyStore
     memoryCreator <-.->|"大きくなりすぎた履歴から<br/>古い会話の読み出し<br/>メモリ化した記録の退避"| historyStore
-    historyStore -.->|"判定に渡す今のセッションの会話"| decision
     historyStore -.->|"推論に渡す未退避の履歴"| brain
     memoryStore -.->|"推論に渡す長期メモリ"| brain
     memoryCreator <-.->|"保存済みメモリの参照<br/>抽出結果の追加、更新、削除"| memoryStore
@@ -439,8 +429,8 @@ flowchart LR
 カレンダーで明日の予定を調べ、音声で返すまでの流れです。
 
 1. ユーザーが「明日の予定を教えて」と話しかけます。
-2. システムはカレンダーの確認が必要だと判断し、調べものや外部サービスの操作を担う「頭脳AI」に依頼します。
-3. 頭脳AIが予定を調べている間に、ユーザーとの受け答えを担う「Realtime」が「ちょっと見てみるね」と話します。
+2. 会話AIは、書き起こした「明日の予定を教えて」、一次応答の「ちょっと見てみるね」、予定を調べるために頭脳AIへ任せる判断を返します。
+3. システムは、一次応答の読み上げを先に頼み、再生が終わるのを待たずに頭脳AIに依頼を渡します。
 4. 頭脳AIが、予定を伝える話し言葉の本文と、読み上げない補足を分けて作ります。
 5. 本文は Realtime で言い換えずに、一次応答と同じ分割・音声合成・再生の処理でユーザーに伝えます。補足は後の短いやりとりのために会話AIへ渡します。
 
@@ -448,13 +438,11 @@ flowchart LR
 sequenceDiagram
     autonumber
     actor user as ユーザー（端末）
-    participant rtin as realtime-transcription
+    participant rtin as realtime-input
     participant rtout as realtime-response
     participant rtapi as Realtime API
     participant recorder as conversationrecorder
     participant flow as conversationflow
-    participant decision as decision
-    participant dapi as Decisions API
     participant clock as conversationclock
     participant brain as brain
     participant rapi as Responses API
@@ -465,31 +453,17 @@ sequenceDiagram
     rtin->>rtapi: input_audio_buffer.append<br/>声を Realtime に聞かせる
     rtapi-->>rtin: speech_started<br/>話し始めたので、読み上げを一時停止する（相槌かもしれないので、世代は進めない）
     rtapi-->>rtin: input_audio_buffer.committed<br/>話し終えたので、発話を会話に確定した
-    rtin->>rtapi: response.create（conversation: none）<br/>会話に残さない応答で、最後の発話を書き起こさせる
-    rtin->>flow: EventUtteranceCommitted<br/>発話が確定したことを知らせる
-
-    par 同時に進む①：応答の候補を先に作る
-        flow->>rtout: EventResponseCandidates<br/>判定を待たずに、そのまま返す応答と一次応答の候補を作らせる
-        rtout->>rtapi: system の item（日時）＋ response.create（conversation: none）×2<br/>会話に残さない応答で候補を作らせる。一次応答には instructions で「答えを用意中」を渡す
-        rtapi-->>rtout: response.done ×2<br/>候補の文章（一次応答は「ちょっと見てみるね」）
-        rtout->>flow: EventResponseCandidate ×2<br/>できあがった候補の文章を返す
-    and 同時に進む②：書き起こしと振り分け
-        rtapi-->>rtin: response.done<br/>書き起こした文「明日の予定を教えて」
-        rtin->>recorder: EventConversationInput<br/>ユーザーの発話を履歴に保存させる
-        recorder->>flow: EventConversationInput<br/>保存した発話を渡し、応答のターンを始めさせる
-        flow->>decision: EventDecisionRequest<br/>求められた行為で、短いやりとりか情報回答・説明・操作かを判定させる
-        decision->>dapi: 今のセッションの会話<br/>返す・任せる・待つ・応答しないから選ばせる
-        dapi-->>decision: delegate<br/>調べものが要るので頭脳AIに任せる
-        decision->>clock: EventConversationActive<br/>相手にする発話なので、会話の時計を進める
-        decision-->>flow: EventDecision<br/>判定の結果を返す
-    end
-
-    Note over flow: delegate なので世代を進め、止めていた読み上げと前のターンを捨てて、一時停止を解く<br/>（相槌で ignore・wait なら世代を進めず、止めた位置から再開する）
+    rtin->>rtapi: response.create<br/>確定した発話への応答を一度頼む
+    rtapi-->>rtin: response.done<br/>書き起こした文・一次応答・委譲の要否
+    rtin->>recorder: EventConversationInput<br/>書き起こした文を会話履歴に保存する
+    recorder->>flow: EventConversationInput<br/>保存した発話と、今回の返答文・委譲判断を合わせて渡す
+    flow->>clock: EventConversationActive<br/>相手にする発話として時計を進める
+    Note over flow: 新しい依頼に対応するため世代を進める<br/>相槌など応答しない発話なら、止めていた読み上げを続ける
 
     par 同時に進む①：一次応答（頭脳AIの答えを待つ間に話す）
-        flow->>rtout: EventResponseRequest（Text: 一次応答の候補）<br/>待たせないよう、先に作っておいた一次応答を話させる
-        rtout->>rtapi: conversation.item.create<br/>候補を assistant の発話として会話に足す
-        rtout->>speak: EventResponseText<br/>候補の文章を読み上げさせる
+        flow->>rtout: EventResponseRequest（Text: 一次応答）<br/>頭脳AIに任せる前に読み上げを頼む
+        rtout->>rtapi: conversation.item.create<br/>一次応答を assistant の発話として会話に足す
+        rtout->>speak: EventResponseText<br/>一次応答を読み上げさせる
         speak->>user: 音声（WebRTC）<br/>一次応答を聞かせる
     and 同時に進む②：頭脳AI（答えを用意する）
         flow->>brain: EventBrainRequest<br/>答えを用意させる

@@ -32,12 +32,17 @@ func TestAPIErrorEventsAreRecorded(t *testing.T) {
 		for _, code := range []string{"credit_balance_exhausted", "rate_limit_exceeded", "server_error"} {
 			t.Run(eventType+"/"+code, func(t *testing.T) {
 				s := newTestStage(t)
-				s.transport = nil
 				epoch := s.epoch
 				detail := map[string]any{"code": code, "message": "Original API error"}
 				event := map[string]any{"type": "error", "error": detail}
 				if eventType == "response.done" {
-					event = map[string]any{"type": "response.done", "response": map[string]any{"status": "failed", "status_details": map[string]any{"error": detail}}}
+					request, _ := startVoice(t, s, "user")
+					metadata := request["metadata"]
+					serverEventForTest(s, voiceWireEvent("response.created", "voice", "in_progress", metadata))
+					event = voiceWireEvent("response.done", "voice", "failed", metadata)
+					event["response"].(map[string]any)["status_details"] = map[string]any{"error": detail}
+				} else {
+					s.transport = nil
 				}
 				serverEventForTest(s, event)
 				if eventType == "error" {

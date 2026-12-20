@@ -64,7 +64,7 @@ func (s *stage) silenceElapsed(ctx context.Context) {
 		return
 	}
 	p.deadline = time.Time{}
-	if s.turn != nil || s.judging != nil || !s.currentPlaybackSelection(p.peerID, p.selectionRevision) || !s.cfg.Generation.IsCurrent(p.generation) {
+	if s.turn != nil || !s.currentPlaybackSelection(p.peerID, p.selectionRevision) || !s.cfg.Generation.IsCurrent(p.generation) {
 		s.cancelSilence()
 		return
 	}
