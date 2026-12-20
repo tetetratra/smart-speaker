@@ -458,3 +458,32 @@ func TestSilenceMalformedReplyIsNotAnExplicitNoReply(t *testing.T) {
 		})
 	}
 }
+
+func TestSilenceDoesNotRepeatPreviousText(t *testing.T) {
+	const body = "前と同じ本文。"
+	ordinary, _ := json.Marshal(map[string]any{"output": []any{map[string]any{"type": "message", "content": []any{map[string]string{
+		"type": "output_text", "text": `{"recipient":null,"text":"前と同じ本文。","no_reply":false}`,
+	}}}}})
+	args, _ := json.Marshal(map[string]string{"text": " " + body + "\n"})
+	reading, _ := json.Marshal(map[string]any{"output": []any{map[string]string{
+		"type": "function_call", "call_id": "test-repeat", "name": sendtext.Name, "arguments": string(args),
+	}}})
+	for _, tc := range []struct {
+		name        string
+		reply       []byte
+		wantRecords int
+	}{{"通常", ordinary, 0}, {"音読", reading, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			tool := sendtext.Tool{}
+			s := testStage(t, &fakeAPI{replies: []string{string(tc.reply)}}, tool)
+			s.cfg.Tools = func() []any { return []any{tool.Definition()} }
+			s.cfg.Executor = execution.New(map[string]tools.Handler{sendtext.Name: tool})
+			s.think(t.Context(), types.BrainRequest{RequestID: "silence", GenerationID: s.cfg.Generation.Current(),
+				Silence: &types.SilenceFollowup{Reply: types.ConversationRecord{Text: body}, Context: t.Context()}})
+			got := records(s)
+			if len(got) != tc.wantRecords || (len(got) > 0 && got[0].Record.Role != types.RoleTool) {
+				t.Fatal(got)
+			}
+		})
+	}
+}

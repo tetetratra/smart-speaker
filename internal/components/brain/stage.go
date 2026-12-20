@@ -183,7 +183,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				return
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
-			s.reply(ctx, req, failedText, "", req.ReplyTo(), err.Error(), false)
+			s.reply(ctx, req, failedText, "", req.ReplyTo(), err.Error())
 			return
 		}
 		previous, input = out.id, nil
@@ -230,7 +230,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				}
 				recipient = req.ReplyTo()
 			}
-			s.reply(ctx, req, speakable(text), strings.TrimSpace(reply.Reference), recipient, "", false)
+			s.reply(ctx, req, speakable(text), strings.TrimSpace(reply.Reference), recipient, "")
 			return
 		}
 		for _, c := range out.calls {
@@ -256,10 +256,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				CallID: c.CallID, StartedAt: result.StartedAt, Arguments: arguments, Output: output, Error: types.OutputError(output)}, false)
 			if readAloud != "" && types.OutputError(output) == "" {
 				// すでに音読する本文があるので、モデルに答えを作らせ直さない。
-				if req.Silence != nil && strings.TrimSpace(req.Silence.Reply.Text) == strings.TrimSpace(readAloud) {
-					return
-				}
-				s.reply(ctx, req, readAloud, "", sender, "", true)
+				s.reply(ctx, req, readAloud, "", sender, "")
 				return
 			}
 			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": output})
@@ -289,16 +286,16 @@ func (s *stage) say(ctx context.Context, req types.BrainRequest, text, recipient
 		// 無音への応答に失敗したときは、記録だけ残し、エラー文を追い発話しない。
 		responseError = text
 	}
-	s.reply(ctx, req, text, "", recipient, responseError, false)
+	s.reply(ctx, req, text, "", recipient, responseError)
 }
 
-func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, reference, recipient, responseError string, readAloud bool) {
+func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, reference, recipient, responseError string) {
+	if req.Silence != nil && responseError == "" && text != "" && strings.TrimSpace(req.Silence.Reply.Text) == strings.TrimSpace(text) {
+		return
+	}
 	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
 	if req.Wake {
 		metadata[types.WakeMetadataKey] = true
-	}
-	if readAloud {
-		metadata[types.BrainReadAloudMetadataKey] = true
 	}
 	if recipient != "" && reference != "" {
 		// 外部AIの返答取得は既存の text を読むため、補足を失わないようそこにまとめる。
