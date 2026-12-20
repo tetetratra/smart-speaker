@@ -96,7 +96,7 @@ func TestBuildConfigDefaults(t *testing.T) {
 	if cfg.ConversationQuietAfter != 5*time.Minute {
 		t.Errorf("ConversationQuietAfter = %s", cfg.ConversationQuietAfter)
 	}
-	if cfg.Memory.HistoryMaxBytes != 1_000_000 {
+	if cfg.Memory.HistoryMaxBytes != 1_500_000 || cfg.Memory.HistoryRetainBytes != 500_000 {
 		t.Errorf("Memory = %+v", cfg.Memory)
 	}
 	if len(cfg.RTCIceAdvertiseIPs) != 0 {
@@ -172,7 +172,7 @@ wake:
 	if cfg.ConversationQuietAfter != 2*time.Minute {
 		t.Errorf("ConversationQuietAfter = %s, want 2m", cfg.ConversationQuietAfter)
 	}
-	if cfg.Memory.HistoryMaxBytes != 60000 {
+	if cfg.Memory.HistoryMaxBytes != 60000 || cfg.Memory.HistoryRetainBytes != 60000 {
 		t.Errorf("Memory = %+v", cfg.Memory)
 	}
 	if want := []string{"192.168.0.100", "100.64.0.1"}; !reflect.DeepEqual(cfg.RTCIceAdvertiseIPs, want) {
@@ -188,6 +188,24 @@ func TestBuildConfigDerivesStorePathsFromMemoryStorePath(t *testing.T) {
 	}
 	if cfg.WakeModeStorePath != "/app/data/wake-mode.json" || cfg.ScheduleStorePath != "/app/data/schedules.json" {
 		t.Fatalf("store paths = %q, %q", cfg.WakeModeStorePath, cfg.ScheduleStorePath)
+	}
+}
+
+func TestBuildConfigHistoryLimitOmitsHysteresisOnlyForPositiveOverride(t *testing.T) {
+	for _, tc := range []struct {
+		yaml string
+		high int
+		low  int
+	}{
+		{"", 1_500_000, 500_000},
+		{"memory:\n  history_max_bytes: 0\n", 1_500_000, 500_000},
+		{"memory:\n  history_max_bytes: -1\n", 1_500_000, 500_000},
+		{"memory:\n  history_max_bytes: 1500000\n", 1_500_000, 1_500_000},
+	} {
+		cfg := mustLoadFromYAML(t, tc.yaml, minimalEnv)
+		if cfg.Memory.HistoryMaxBytes != tc.high || cfg.Memory.HistoryRetainBytes != tc.low {
+			t.Errorf("%q: Memory = %+v、期待 %d / %d", tc.yaml, cfg.Memory, tc.high, tc.low)
+		}
 	}
 }
 

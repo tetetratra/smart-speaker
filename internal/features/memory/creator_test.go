@@ -633,13 +633,55 @@ func TestSelectOldUsesDefaultByteLimit(t *testing.T) {
 	hook := newMemorizeHook(t, creator, 0)
 	record := at("old", 30*24*time.Hour)
 	overhead := conversation.HistoryBytes([]types.ConversationRecord{record})
-	record.Text += strings.Repeat("a", 1_000_000-overhead)
+	record.Text += strings.Repeat("a", 1_500_000-overhead)
 	if got := hook.selectOld([]types.ConversationRecord{record}); len(got) != 0 {
-		t.Fatal("100万バイトちょうどの履歴をメモリ化しました")
+		t.Fatal("150万バイトちょうどの履歴をメモリ化しました")
 	}
 	record.Text += "a"
 	if got := recordIDs(hook.selectOld([]types.ConversationRecord{record})); !slices.Equal(got, []string{"old"}) {
-		t.Fatalf("100万バイトを超えた履歴の対象 = %v", got)
+		t.Fatalf("150万バイトを超えた履歴の対象 = %v", got)
+	}
+}
+
+func TestDefaultMemorizationArchivesWholeChunksDownToTarget(t *testing.T) {
+	sized := func(id string, age time.Duration, total int) types.ConversationRecord {
+		record := at(id, age)
+		overhead := conversation.HistoryBytes([]types.ConversationRecord{record})
+		record.Text += strings.Repeat("x", total-overhead)
+		return record
+	}
+	// 最初の塊だけを退避してもまだ50万バイトを超える。次の塊の途中では切らない。
+	inputs := []types.ConversationRecord{
+		sized("old", 3*time.Hour, 900_000),
+		sized("middle-1", 2*time.Hour, 60_000),
+		sized("middle-2", 2*time.Hour-time.Minute, 40_001),
+		sized("recent", time.Hour, 500_000),
+	}
+	history := newTestHistory(t, inputs...)
+	creator := &fakeOperationCreator{}
+	hook := newMemorizeHook(t, creator, 0)
+	idle := IdleAction{Hook: hook.CreatorHook, History: history, Wait: 30 * time.Minute}
+	idle.Run(context.Background())
+	hook.waitNotice(t)
+	if got := recordIDs(creator.records); !slices.Equal(got, []string{"old", "middle-1", "middle-2"}) {
+		t.Fatalf("抽出対象 = %v", got)
+	}
+	if got := conversation.HistoryBytes(history.Snapshot()); got != 500_000 {
+		t.Fatalf("退避後の履歴 = %d B、期待 500000 B", got)
+	}
+	var originals []string
+	if err := history.WalkOriginals(func(record types.ConversationRecord) bool {
+		originals = append(originals, record.ID)
+		return true
+	}); err != nil || !slices.Equal(originals, []string{"recent", "middle-2", "middle-1", "old"}) {
+		t.Fatalf("退避後の原本 = %v、エラー = %v", originals, err)
+	}
+	if err := history.Append(sized("new", 0, 100_000)); err != nil {
+		t.Fatal(err)
+	}
+	// 残す上限は超えていても、再び開始する上限に届くまでは抽出しない。
+	if got := hook.selectOld(history.Snapshot()); len(got) != 0 {
+		t.Fatalf("再び抽出する対象 = %v", recordIDs(got))
 	}
 }
 
