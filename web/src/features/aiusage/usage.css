@@ -1,9 +1,8 @@
 .usage-page { color: var(--live-text); padding: 12px 8px; }
 .usage-page h1 { font-size: 25px; margin: 4px 0 8px; }
 .usage-page p { margin: 0 0 14px; }
-.usage-filter { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; margin: 20px 0 16px; }
-.usage-filter label { display: grid; gap: 4px; font-size: 13px; }
-.usage-filter :is(input, select, button), .usage-details button {
+.usage-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px 16px; }
+.usage-heading button, .usage-details button {
   color: var(--live-text); background: var(--live-panel); border: 1px solid var(--live-line-strong);
   border-radius: 6px; padding: 7px 9px; font: inherit; min-height: 34px;
 }

@@ -16,11 +16,11 @@ export type Call = {
   elapsed_ms?: number, usage?: Usage, cost_usd?: number, web_search?: boolean, rate_version?: string,
 }
 export type UsageRow = {
-  id: string, start: string, end?: string, source: string, sources?: Record<string, number>,
+  id: string, start: string, end?: string, source: string,
   voice: number, text: number, images: number, answers: number, followups: number, cost: number, unknown_cost: number,
   ai: Record<string, Stats>, calls?: Call[], silence?: Record<string, number>, first_audio_ms?: number,
 }
-export type Report = {rows: UsageRow[], days: Record<string, Stats>, dropped: number, degraded: boolean}
+export type Report = {rows: UsageRow[], dropped: number, degraded: boolean}
 
 const count = new Intl.NumberFormat('ja-JP')
 export const DISPLAY_JPY_PER_USD = 160

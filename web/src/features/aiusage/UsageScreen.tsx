@@ -10,10 +10,6 @@ const callStamp = new Intl.DateTimeFormat('ja-JP', {hour: '2-digit', minute: '2-
 const summaryHeaders = ['API回数', '入力', 'キャッシュ入力', '率', '出力', '推定USD', '通常', 'ツール', '混在・不明']
 const groups = ['realtime', 'brain'] as const
 
-function localDate(date: Date) {
-  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
-}
-
 function CostDisplay({value, unknown = 0}: {value?: number, unknown?: number}) {
   const cost = formatCost(value, unknown)
   return <>{cost.usd}{cost.yen && <span className="usage-muted">{cost.yen}</span>}</>
@@ -72,42 +68,25 @@ export function UsageScreen({onBack}: {onBack: () => void}) {
   const [report, setReport] = useState<Report | null>(null)
   const [error, setError] = useState('')
   const [detail, setDetail] = useState<UsageRow | null>(null)
-  const [source, setSource] = useState('')
-  const [end, setEnd] = useState(() => localDate(new Date()))
-  const [start, setStart] = useState(() => {const d = new Date(); d.setDate(d.getDate() - 6); return localDate(d)})
-  const query = useCallback((id?: string) => {
-    const from = new Date(start + 'T00:00:00'), to = new Date(end + 'T00:00:00')
-    if (!Number.isFinite(+from) || !Number.isFinite(+to)) throw new Error('開始日と終了日を指定してください')
-    to.setDate(to.getDate() + 1)
-    const params = new URLSearchParams({from: from.toISOString(), to: to.toISOString(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone})
-    if (id) params.set('id', id)
-    return '/api/ai-usage?' + params
-  }, [start, end])
   const refresh = useCallback(async () => {
-    try { setError(''); setDetail(null); setReport(await requestJSON<Report>(query(), 'AI利用量を取得できませんでした')) }
+    try { setError(''); setDetail(null); setReport(await requestJSON<Report>('/api/ai-usage', 'AI利用量を取得できませんでした')) }
     catch (e) { setReport(null); setError(e instanceof Error ? e.message : 'AI利用量を取得できませんでした') }
-  }, [query])
+  }, [])
   useEffect(() => { void refresh() }, [refresh])
   const show = async (id: string) => {
-    try {setError(''); setDetail((await requestJSON<Report>(query(id), '詳細を取得できませんでした')).rows[0] ?? null)}
+    try {setError(''); setDetail((await requestJSON<Report>('/api/ai-usage?' + new URLSearchParams({id}), '詳細を取得できませんでした')).rows[0] ?? null)}
     catch (e) {setError(e instanceof Error ? e.message : '詳細を取得できませんでした')}
   }
-  const rows = report?.rows.filter(r => !source || r.source === source || !!r.sources?.[source]) ?? []
+  const rows = report?.rows ?? []
   return <PageLayout onBack={onBack}>
     <main className="usage-page">
-      <header>
-        <h1>AI利用量</h1>
-        <p>会話ごとに、どのAIを何回呼び、どれだけトークンと費用を使ったか。</p>
+      <header className="usage-heading">
+        <div>
+          <h1>AI利用量</h1>
+          <p>会話ごとに、どのAIを何回呼び、どれだけトークンと費用を使ったか。</p>
+        </div>
+        <button onClick={() => void refresh()}>更新</button>
       </header>
-      <form className="usage-filter" onSubmit={e => { e.preventDefault(); void refresh() }}>
-        <label>開始日 <input type="date" value={start} onChange={e => setStart(e.target.value)} required /></label>
-        <label>終了日 <input type="date" value={end} onChange={e => setEnd(e.target.value)} required /></label>
-        <label>由来 <select value={source} onChange={e => setSource(e.target.value)}>
-          <option value="">すべて</option>
-          {Object.entries(sourceNames).map(([id,label]) => <option value={id} key={id}>{label}</option>)}
-        </select></label>
-        <button type="submit">更新</button>
-      </form>
       {error && <p role="alert" className="error-banner">{error}</p>}
       {report && (report.degraded || report.dropped > 0) && <p role="status">計測の一部を保存できませんでした。表示は部分集計です。</p>}
       <div className="usage-scroll"><table className="usage-table" aria-label="会話ごとのAI利用量">
@@ -128,16 +107,9 @@ export function UsageScreen({onBack}: {onBack: () => void}) {
           {groups.flatMap(ai => statsCells(row.ai[ai]).map((x, i) => <td key={ai + i} className={i === 0 ? 'usage-group-edge' : ''}>{x}</td>))}
         </tr>)}</tbody>
       </table></div>
-      {report && rows.length === 0 && <p className="usage-muted">この期間に計測された会話はありません。計測前の履歴は表示しません。</p>}
+      {report && rows.length === 0 && <p className="usage-muted">計測された会話はまだありません。計測前の履歴は表示しません。</p>}
       <p className="usage-muted">「＋?」は一部未計測。金額は公式API標準単価のモデル利用分の推定で、検索の別料金・音声合成・外部サービスは含みません。円は 1 USD = {DISPLAY_JPY_PER_USD} 円での参考換算です。用途別トークンは呼び出し全体を分類しています。</p>
       {detail && <UsageDetails row={detail} onClose={() => setDetail(null)} />}
-      {report && Object.keys(report.days).length > 0 && <details className="usage-details">
-        <summary>API実行日ごとの推定額（由来の絞り込みは適用しない）</summary>
-        <table className="usage-table"><thead><tr><th>日付</th><th>API回数</th><th>推定USD</th></tr></thead>
-          <tbody>{Object.entries(report.days).sort(([a], [b]) => b.localeCompare(a)).map(([day, v]) =>
-            <tr key={day}><td>{day}</td><td>{v.calls}</td><td><CostDisplay value={v.cost} unknown={v.unknown_cost} /></td></tr>)}</tbody>
-        </table>
-      </details>}
     </main>
   </PageLayout>
 }

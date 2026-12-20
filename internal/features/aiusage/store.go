@@ -46,11 +46,11 @@ type Store struct {
 }
 
 type group struct {
-	ID      string         `json:"id"`
-	Start   time.Time      `json:"start"`
-	End     *time.Time     `json:"end,omitempty"`
-	Source  string         `json:"source"`
-	Sources map[string]int `json:"sources"`
+	ID     string     `json:"id"`
+	Start  time.Time  `json:"start"`
+	End    *time.Time `json:"end,omitempty"`
+	Source string     `json:"source"`
+	Voice  int
 }
 
 // Open は既存の記録を復元し、ファイルの書き込みを会話のゴルーチンから分ける。
@@ -197,12 +197,14 @@ func (s *Store) apply(e event) {
 		}
 		if s.active == "" {
 			s.active = e.ID
-			s.groups[e.ID] = &group{ID: e.ID, Start: e.At, Source: e.Source, Sources: map[string]int{}}
+			s.groups[e.ID] = &group{ID: e.ID, Start: e.At, Source: e.Source}
 		}
 		if e.Origin != "" && s.anchors[e.Origin] == "" {
 			s.anchors[e.Origin] = s.active
 		}
-		s.groups[s.active].Sources[e.Source]++
+		if e.Source == "voice" {
+			s.groups[s.active].Voice++
+		}
 	case "close":
 		if s.active != "" {
 			s.groups[s.active].End = &e.At
