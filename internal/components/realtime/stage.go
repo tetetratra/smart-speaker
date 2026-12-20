@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"github.com/tetetratra/smart-speaker/internal/components/vadgate"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
@@ -20,6 +21,7 @@ import (
 type Config struct {
 	Usage    *aiusage.Store
 	WakeMode *wakemode.Store
+	LocalVAD bool
 	// Display は、会話の音声を受け持つ端末。受け持つ端末の音声だけを Realtime に送る。nil なら全端末の音声を送る。
 	Display                               *display.Store
 	APIKey, Model, Endpoint, Instructions string
@@ -68,7 +70,10 @@ type stage struct {
 	awake bool
 	peers map[string]bool
 	// inputPeer は、最後に音声が届いた時点で受け持っていた端末。替わったら、前の端末の未確定の音声を捨てる。
-	inputPeer string
+	inputPeer      string
+	inputSelection uint64
+	vad            *vadgate.Gate
+	vadWaitingPeer string
 	// clearing は、送った input_audio_buffer.clear のうち、input_audio_buffer.cleared がまだ届いていない数。
 	// 0 より大きい間に届く発話の始まり・終わり・確定は捨てた音声のものなので受け付けない。続けて2回捨てても、2つ目の cleared まで待つ。
 	clearing     int
@@ -128,6 +133,13 @@ func NewStages(cfg Config) (Stages, error) {
 		cfg.QuietAfter = quietFor
 	}
 	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](nil), controller: generation.NewController(cfg.Generation), peers: map[string]bool{}}
+	if cfg.LocalVAD {
+		gate, err := vadgate.New()
+		if err != nil {
+			return Stages{}, fmt.Errorf("ローカルVADの初期化: %w", err)
+		}
+		s.vad = gate
+	}
 	s.session = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	s.input = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
 	s.input.Run = func(ctx context.Context) { s.forward(ctx, s.input) }
@@ -150,7 +162,7 @@ func (a TalkAction) Run(ctx context.Context) { a.s.queue.Push(incoming{event: ta
 func (s *stage) emit(ctx context.Context, e types.Event) {
 	node := s.response
 	switch e := e.(type) {
-	case types.EventRealtimeStatus:
+	case types.EventRealtimeStatus, types.EventVADWaiting:
 		node = s.session
 	case types.EventGenerationChanged, types.EventSpeechStart, types.EventSpeechEnd, types.EventConversationActive:
 		node = s.input
@@ -230,6 +242,9 @@ func (s *stage) run(ctx context.Context) {
 				s.tick(ctx, e)
 			case talked:
 				s.lastTalk = time.Time(e)
+				if s.vad != nil {
+					s.vad.Extend(s.lastTalk, s.vadWindow())
+				}
 			}
 			continue
 		}
@@ -297,6 +312,7 @@ func (s *stage) recordAPIError(ctx context.Context, err error) {
 }
 
 func (s *stage) disconnect(ctx context.Context, err error) {
+	s.resetVAD()
 	s.cancelVoice()
 	s.voiceDelivery = ""
 	s.epoch++ // キューに残る旧接続のイベントを、その場で失効させる。
@@ -319,6 +335,7 @@ func (s *stage) disconnect(ctx context.Context, err error) {
 	// 話し終わりや書き起こしが届かなくなるので、止めていた読み上げを再開する。旧応答の音声は、すぐ後で世代を進めて捨てる。
 	s.cfg.Pause.Reset()
 	s.status(ctx, "error", err.Error())
+	s.publishVADWaiting(ctx)
 
 	// 接続をまたいだ旧応答を次の世代へ付け替えない。
 	if change, ok := s.controller.Start("disconnect/" + strconv.FormatUint(s.epoch, 10)); ok {
@@ -352,20 +369,22 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 				s.disconnect(ctx, fmt.Errorf("マイク接続が終了しました"))
 			}
 		}
+		if s.vad != nil && s.cfg.Display != nil {
+			s.selectInput(ctx)
+			s.publishVADWaiting(ctx)
+		}
 	case types.EventRTCPeerAudioFrame:
 		p := e.RTCPeerAudioFrame
+		if s.vad != nil && s.refreshWakeMode(ctx) {
+			return
+		}
 		if s.refreshWakeConversation() {
 			return
 		}
 		if s.cfg.Display != nil {
 			// 受け持つ端末が替わったかは、どの端末の音声が届いたときにも確かめる。新しい端末が黙っていても、前の端末の音声を捨てられるように。
 			// 前に受け持っていた端末がなければ（起動直後や全端末の切断後）、その後に送った音声はないので捨てない。
-			if active := s.cfg.Display.Active(); active != s.inputPeer {
-				if s.inputPeer != "" {
-					s.discardInput()
-				}
-				s.inputPeer = active
-			}
+			s.selectInput(ctx)
 			if p.PeerID != s.inputPeer {
 				return
 			}
@@ -377,7 +396,15 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		if s.transport == nil {
 			s.connect(ctx)
 		}
+		pcm = s.gateAudio(ctx, pcm, time.Now())
+		if len(pcm) == 0 {
+			return
+		}
 		if !s.ready {
+			if s.vad != nil && !s.wakeModeRequired && !s.canQueueVADAudio(pcm) {
+				s.discardInput()
+				return
+			}
 			s.pendingAudio = append(s.pendingAudio, pcm)
 			return
 		}
@@ -395,6 +422,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 
 // discardInput は、まだ確定していない音声を捨てる。まどろみに入るときと、会話の音声を受け持つ端末が替わったときに呼ぶ。
 func (s *stage) discardInput() {
+	s.resetVAD()
 	s.cancelVoice()
 	if s.ready && s.transport != nil {
 		s.transport.send(map[string]any{"type": "input_audio_buffer.clear"})
@@ -413,6 +441,11 @@ func (s *stage) tick(ctx context.Context, now time.Time) {
 		return
 	}
 	s.refreshWakeConversation()
+	if s.vad != nil && s.cfg.Display != nil {
+		s.selectInput(ctx)
+	}
+	s.expireVAD(ctx, now)
+	s.publishVADWaiting(ctx)
 	s.maybeRespond(ctx)
 	if s.speaking || s.voiceCurrent() && !s.voice.done || len(s.pendingRequests) > 0 || len(s.repairs) > 0 || s.hasPendingOutput() {
 		return
@@ -444,6 +477,7 @@ func (s *stage) shouldRotate(now time.Time) bool {
 	return age >= s.cfg.RotateAfter || (age >= rotateAfterQuiet && now.Sub(s.lastTalk) >= quietFor)
 }
 func (s *stage) rotate(ctx context.Context) {
+	s.resetVAD()
 	s.cancelVoice()
 	s.voiceDelivery = ""
 	s.externalApplied = map[string]bool{}
@@ -455,6 +489,7 @@ func (s *stage) rotate(ctx context.Context) {
 	s.ready = false
 	s.connecting = false
 	s.pendingAudio = nil
+	s.publishVADWaiting(ctx)
 	s.epoch++
 	if len(s.peers) > 0 {
 		s.connect(ctx)

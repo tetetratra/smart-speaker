@@ -44,6 +44,8 @@ export type PlaybackStopMessage = { type: 'playback_stop'; generation_id: number
 // 音声認識（OpenAI Realtime）との接続状態。
 export type RealtimeStatusMessage = { type: 'realtime_status'; status: string; message?: string }
 
+export type VADWaitingMessage = { type: 'vad_waiting'; waiting: boolean }
+
 export type SpeechStartMessage = { type: 'speech_start' }
 export type SpeechEndMessage = { type: 'speech_end' }
 export type ConversationRecordsMessage = { type: 'conversation_records'; records: ConversationRecord[] }
@@ -65,6 +67,7 @@ export type ServerMessage =
   | PlaybackProgressMessage
   | PlaybackStopMessage
   | RealtimeStatusMessage
+  | VADWaitingMessage
   | SpeechStartMessage
   | SpeechEndMessage
   | ConversationRecordsMessage

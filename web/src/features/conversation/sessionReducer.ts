@@ -25,6 +25,7 @@ export type SessionState = {
   connection: ConnectionStatus
   mic: MicStatus
   recognition: RecognitionStatus
+  vadWaiting: boolean
   // 受け取った中で最も新しい世代。接続ごとに 0 から数え直す（サーバーの再起動で番号が戻るため）。
   generation: number
   utterance?: Utterance
@@ -64,6 +65,7 @@ export function initialSessionState(): SessionState {
     connection: 'offline',
     mic: 'idle',
     recognition: 'stopped',
+    vadWaiting: false,
     generation: 0,
     utterance: undefined,
     utteranceFloor: 0,
@@ -89,7 +91,7 @@ export function bubbleTimeoutMs(state: BubbleDeadline & Pick<SessionState, 'spea
 export function sessionReducer(state: SessionState, event: SessionEvent): SessionState {
   switch (event.type) {
     case 'connecting':
-      return { ...state, ...emptyBubble, connection: 'connecting', generation: 0, utteranceFloor: 0, mic: 'idle', recognition: 'connecting' }
+      return { ...state, ...emptyBubble, connection: 'connecting', vadWaiting: false, generation: 0, utteranceFloor: 0, mic: 'idle', recognition: 'connecting' }
     case 'open':
       return { ...state, connection: 'online' }
     case 'mic_ready':
@@ -98,7 +100,7 @@ export function sessionReducer(state: SessionState, event: SessionEvent): Sessio
       return { ...state, mic: 'idle', recognition: 'stopped' }
     case 'closed':
     case 'disconnected':
-      return { ...state, ...emptyBubble, connection: 'offline', mic: 'idle', recognition: 'stopped', displays: [] }
+      return { ...state, ...emptyBubble, connection: 'offline', vadWaiting: false, mic: 'idle', recognition: 'stopped', displays: [] }
     case 'message':
       return reduceMessage(state, event.message)
     case 'bubble_timeout':
@@ -130,10 +132,12 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
       // 音声の停止で表示済みの文章は消さない。古い世代から遅れて届く読み上げは playback_progress で捨てる。
       return { ...state, speaking: false }
     }
+    case 'vad_waiting':
+      return typeof message.waiting === 'boolean' ? { ...state, vadWaiting: message.waiting } : state
     case 'realtime_status': {
       const recognition: RecognitionStatus = message.status === 'connected' ? 'idle' : message.status === 'error' ? 'error' : 'connecting'
       return { ...state, recognition,
-        ...(message.status !== 'connected' ? { mic: 'idle' as const, speaking: false, waitingForResponse: false } : {}),
+        ...(message.status !== 'connected' ? { mic: 'idle' as const, vadWaiting: false, speaking: false, waitingForResponse: false } : {}),
       }
     }
     case 'speech_start':

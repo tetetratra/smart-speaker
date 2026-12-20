@@ -363,3 +363,13 @@ test('本文のない再生通知だけでは再生中にならず、AIの本文
   assert.equal(bubbleOf(state).assistant, 'AIの発話')
   assert.equal(run(progress(1, undefined)).speaking, false)
 })
+
+test('発話検知の待機をサーバーから受け取り、接続エラーと再接続では消す', () => {
+  let state = sessionReducer(initialSessionState(), { type: 'open' })
+  state = sessionReducer(state, message({ type: 'vad_waiting', waiting: true }))
+  assert.equal(state.vadWaiting, true)
+  assert.equal(sessionReducer(state, message({ type: 'vad_waiting', waiting: false })).vadWaiting, false)
+  assert.equal(sessionReducer(state, message({ type: 'realtime_status', status: 'error' })).vadWaiting, false)
+  assert.equal(sessionReducer(state, { type: 'closed' }).vadWaiting, false)
+  assert.equal(sessionReducer(state, { type: 'connecting' }).vadWaiting, false)
+})

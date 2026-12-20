@@ -30,6 +30,15 @@ func Is[T Event](e Event) bool {
 type EventSpeechStart struct{}
 type EventSpeechEnd struct{}
 type EventRealtimeStatus struct{ RealtimeStatus }
+
+// EventVADWaiting は、受け持つ端末でローカルの発話検知を待っていることを伝える。
+type EventVADWaiting struct {
+	PeerID  string
+	Waiting bool
+}
+
+func (EventVADWaiting) isEvent() {}
+
 type EventRTCSignal struct{ RTCSignal }
 type EventRTCPeerAudioFrame struct{ RTCPeerAudioFrame }
 type EventRTCPeerOutputSink struct{ RTCPeerOutputSink }
