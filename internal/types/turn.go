@@ -51,7 +51,9 @@ type RealtimeHandoff struct {
 
 // ResponseRequest は、文をRealtimeの会話に足して、そのまま読み上げる依頼。
 type ResponseRequest struct {
-	GenerationID GenerationID
+	UsageReplyID, UsageInputID, UsageSource string
+	UsageFollowup                           bool
+	GenerationID                            GenerationID
 	// PlaybackReplyID は、端末の再生完了を待つ頭脳AIの返答のID。
 	PlaybackReplyID string
 	// Text は、そのまま話させる文章。
@@ -95,3 +97,6 @@ const FollowUpOnSilenceKey = "follow_up_on_silence"
 
 // WakeMetadataKey は、頭脳AIの答えを話すときに半覚醒にすることを伝える Metadata のキー。値は true。
 const WakeMetadataKey = "wake"
+
+const UsageOriginMetadataKey = "usage_origin"
+const UsageSourceMetadataKey = "usage_source"

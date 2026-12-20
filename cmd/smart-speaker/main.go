@@ -25,6 +25,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/speechsegment"
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/events"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
@@ -76,7 +77,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	services := runtimeServices{AppContext: ctx, TTS: ttsSelector, History: historyStore, Participants: participantStore}
+	usage, err := aiusage.Open(ctx, filepath.Join(filepath.Dir(cfg.Memory.StorePath), "ai-usage.jsonl"))
+	if err != nil {
+		log.Print("aiusage: 計測を開始できません")
+	}
+	services := runtimeServices{Usage: usage, AppContext: ctx, TTS: ttsSelector, History: historyStore, Participants: participantStore}
 	// グラフの外からの入力（Claude Codeの通知・位置や室温などの変化）は、gateway を通ってグラフへ入る。
 	// サービスはグラフのコンポーネントより先に作るので、gateway だけ先に作って送り口を渡す。
 	services.Gateway = gateway.New()
@@ -188,7 +193,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	memoryOperationCreator, err := memory.NewOpenAIClient(memory.OpenAIClientConfig{
 		APIKey:    cfg.APIKey,
 		Model:     cfg.Memory.Model,
-		ImageURLs: historyStore.ImageURLs,
+		ImageURLs: historyStore.ImageURLs, Usage: services.Usage,
 	})
 	if err != nil {
 		return appStages{}, fmt.Errorf("failed to init memory operation creator: %w", err)
@@ -214,7 +219,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	}
 	// Realtime はツールを持たず会話だけで返事をするので、ツールの使い方を含むプラグインの指示は頭脳AIにだけ渡す。
 	rt, err := realtime.NewStages(realtime.Config{
-		WakeMode: services.WakeMode, Display: services.Displays,
+		WakeMode: services.WakeMode, Display: services.Displays, Usage: services.Usage,
 		APIKey: cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint,
 		TurnDetection: cfg.RealtimeVAD, NoiseReduction: cfg.RealtimeNoiseReduction,
 		Instructions: cfg.SystemPrompt, Generation: generationStore, Pause: pauseStore, QuietAfter: cfg.ConversationQuietAfter,
@@ -223,7 +228,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 		return appStages{}, err
 	}
 	stages.session, stages.input, stages.response = rt.Session, rt.Input, rt.Response
-	stages.brain, err = brain.NewStage(brain.Config{APIKey: cfg.APIKey, Endpoint: cfg.Brain.Endpoint,
+	stages.brain, err = brain.NewStage(brain.Config{Usage: services.Usage, APIKey: cfg.APIKey, Endpoint: cfg.Brain.Endpoint,
 		Model: cfg.Brain.Model, ReasoningEffort: cfg.Brain.ReasoningEffort,
 		Instructions: plugin.Instructions(cfg.BrainSystemPrompt, services.Plugins),
 		Recipients: func() []string {
@@ -238,7 +243,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	if err != nil {
 		return appStages{}, err
 	}
-	stages.flow, err = conversationflow.NewStage(conversationflow.Config{Generation: generationStore, Pause: pauseStore, Display: services.Displays})
+	stages.flow, err = conversationflow.NewStage(conversationflow.Config{Usage: services.Usage, Generation: generationStore, Pause: pauseStore, Display: services.Displays})
 	if err != nil {
 		return appStages{}, err
 	}
@@ -246,7 +251,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	if services.ScheduleStage != nil {
 		stages.schedule = services.ScheduleStage.Stage()
 	}
-	stages.recorder = conversationrecorder.NewStage(conversationrecorder.Config{History: historyStore})
+	stages.recorder = conversationrecorder.NewStage(conversationrecorder.Config{History: historyStore, Usage: services.Usage})
 	// 会話の時計は、最後に相手に向けた合図があってから一定時間たったら、それぞれの処理を呼ぶ。
 	quietActions := []conversationclock.QuietAction{rt.Talk}
 	if services.WakeMode != nil {
@@ -256,7 +261,10 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	if cfg.ConversationIdleTimeout > 0 {
 		quietActions = append(quietActions, memory.IdleAction{Hook: memoryCreatorHook, History: historyStore, Wait: cfg.ConversationIdleTimeout})
 	}
-	stages.clock = conversationclock.NewStage(conversationclock.Config{Actions: quietActions})
+	if services.Usage != nil {
+		quietActions = append(quietActions, services.Usage)
+	}
+	stages.clock = conversationclock.NewStage(conversationclock.Config{Actions: quietActions, OnActive: services.Usage.Activate})
 
 	stages.tts, err = tts.NewStage(services.TTS)
 	if err != nil {

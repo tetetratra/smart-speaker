@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/tetetratra/smart-speaker/internal/components/gateway"
 	"github.com/tetetratra/smart-speaker/internal/components/schedule"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
@@ -21,6 +22,7 @@ import (
 
 // runtimeServices はHTTP APIと会話処理で共有する状態をまとめる。
 type runtimeServices struct {
+	Usage *aiusage.Store
 	// Plugins は本体に組み込むプラグイン。ツール・HTTP・指示文・購読できる記録をここから集める。
 	Plugins    []plugin.Plugin
 	AppContext context.Context

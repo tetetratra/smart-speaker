@@ -3,6 +3,7 @@ import { useVoiceSession } from '../features/conversation/useVoiceSession'
 import { useWakeMode } from '../features/wakemode/useWakeMode'
 import { useTheme } from '../features/theme/useTheme'
 import { PageNavigationContext } from '../shared/ui/PageLayout'
+import { UsageScreen } from '../features/aiusage/UsageScreen'
 import { MemoryScreen } from '../features/memory/MemoryScreen'
 import { ActionScreen } from '../features/actions/ActionScreen'
 import { ScheduleScreen } from '../features/schedules/ScheduleScreen'
@@ -33,6 +34,7 @@ export function App() {
         <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} />
       </div>
       {screen === 'history' && <ConversationHistoryScreen records={voice.state.records} connection={voice.state.connection} onBack={goLive} />}
+      {screen === 'usage' && <UsageScreen onBack={goLive} />}
       {screen === 'memory' && <MemoryScreen onBack={goLive} />}
       {screen === 'actions' && <ActionScreen onBack={goLive} />}
       {screen === 'schedules' && <ScheduleScreen onBack={goLive} />}

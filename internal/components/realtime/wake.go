@@ -46,7 +46,7 @@ func (s *stage) refreshWakeConversation() bool {
 func (s *stage) noticeAwake(ctx context.Context) {
 	awake := s.cfg.WakeMode != nil && s.cfg.WakeMode.Snapshot().Awake
 	if awake && !s.awake {
-		s.emit(ctx, types.EventConversationActive{})
+		s.emit(ctx, types.EventConversationActive{Source: "tap"})
 	}
 	s.awake = awake
 }

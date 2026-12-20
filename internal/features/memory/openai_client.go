@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/google/uuid"
 	"io"
 	"net/http"
 	"net/url"
@@ -12,12 +13,14 @@ import (
 	"time"
 
 	conversationcontext "github.com/tetetratra/smart-speaker/internal/conversation"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
 const DefaultOpenAIEndpoint = "https://api.openai.com/v1/responses"
 
 type OpenAIClientConfig struct {
+	Usage      *aiusage.Store
 	APIKey     string
 	Model      string
 	Endpoint   string
@@ -26,6 +29,7 @@ type OpenAIClientConfig struct {
 }
 
 type OpenAIClient struct {
+	usage     *aiusage.Store
 	apiKey    string
 	model     string
 	endpoint  string
@@ -80,7 +84,7 @@ func NewOpenAIClient(cfg OpenAIClientConfig) (*OpenAIClient, error) {
 		httpClient = &http.Client{}
 	}
 	return &OpenAIClient{
-		apiKey:    apiKey,
+		usage: cfg.Usage, apiKey: apiKey,
 		model:     model,
 		endpoint:  endpoint,
 		client:    httpClient,
@@ -147,6 +151,13 @@ func (c *OpenAIClient) createStructuredText(ctx context.Context, payload map[str
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.apiKey)
 
+	var metric aiusage.Call
+	if c.usage != nil {
+		metric = aiusage.Call{ID: uuid.NewString(), AI: aiusage.Memory, Model: c.model, Group: "memory", Purpose: "memory", Class: aiusage.Ordinary, Status: "pending", Standard: aiusage.StandardEndpoint(c.endpoint)}
+		c.usage.Start(metric)
+		metric.Status = "failed"
+		defer func() { c.usage.Finish(metric) }()
+	}
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return "", err
@@ -156,7 +167,7 @@ func (c *OpenAIClient) createStructuredText(ctx context.Context, payload map[str
 		msg, _ := io.ReadAll(resp.Body)
 		return "", fmt.Errorf("memory openai: %s: %s", resp.Status, strings.TrimSpace(string(msg)))
 	}
-	return readOpenAIResponseBody(resp.Body)
+	return readOpenAIResponseBody(resp.Body, &metric)
 }
 
 // RetentionCriteria は、長期記憶に残す価値があるかの判断基準。
@@ -344,9 +355,12 @@ type operationResponse struct {
 }
 
 type openAIResponseBody struct {
-	OutputText string             `json:"output_text"`
-	Output     []openAIOutputItem `json:"output"`
-	Error      *openAIError       `json:"error"`
+	ID, Model   string
+	ServiceTier string             `json:"service_tier"`
+	Usage       *aiusage.Usage     `json:"usage"`
+	OutputText  string             `json:"output_text"`
+	Output      []openAIOutputItem `json:"output"`
+	Error       *openAIError       `json:"error"`
 }
 
 type openAIError struct {
@@ -362,10 +376,17 @@ type openAIOutputContent struct {
 	Text string `json:"text"`
 }
 
-func readOpenAIResponseBody(r io.Reader) (string, error) {
+func readOpenAIResponseBody(r io.Reader, metric *aiusage.Call) (string, error) {
 	var body openAIResponseBody
 	if err := json.NewDecoder(r).Decode(&body); err != nil {
 		return "", err
+	}
+	metric.Usage, metric.ProviderID = body.Usage, body.ID
+	if body.Model != "" {
+		metric.Model = body.Model
+	}
+	if body.ServiceTier != "" && body.ServiceTier != "default" && body.ServiceTier != "standard" {
+		metric.Standard = false
 	}
 	if body.Error != nil {
 		msg := strings.TrimSpace(body.Error.Message)
@@ -374,6 +395,7 @@ func readOpenAIResponseBody(r io.Reader) (string, error) {
 		}
 		return "", fmt.Errorf("memory openai: response failed: %s", msg)
 	}
+	metric.Status = "completed"
 	if text := strings.TrimSpace(body.OutputText); text != "" {
 		return text, nil
 	}
@@ -387,6 +409,7 @@ func readOpenAIResponseBody(r io.Reader) (string, error) {
 			}
 		}
 	}
+	metric.Status = "invalid"
 	return "", fmt.Errorf("memory openai: response text is empty")
 }
 

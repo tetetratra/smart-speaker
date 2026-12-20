@@ -7,15 +7,18 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 type Config struct {
+	Usage   *aiusage.Store
 	History *conversationhistory.Store
 }
 
@@ -82,6 +85,9 @@ func (s *stage) save(ctx context.Context, input types.ConversationInput) {
 	log.Printf("会話の記録: %s", recordSummary(input.Record))
 	if err := s.history.Append(input.Record); err != nil {
 		log.Printf("会話の記録: 会話履歴の保存: %v", err)
+	}
+	if input.Record.Source == types.TextInputSource && input.Record.Role == types.RoleUserPost && !input.Record.External {
+		s.cfg.Usage.Input(input.Record.ID, strings.TrimSpace(input.Record.Text) != "", len(input.Record.Images), input.Record.CreatedAt)
 	}
 	s.emit(ctx, types.EventConversationRecordAdded{ConversationRecord: input.Record, UserAlreadyKnows: input.UserAlreadyKnows})
 }

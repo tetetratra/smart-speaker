@@ -23,7 +23,8 @@ type QuietAction interface {
 }
 
 type Config struct {
-	Actions []QuietAction
+	Actions  []QuietAction
+	OnActive func(source, recordID string)
 }
 
 type stage struct {
@@ -48,7 +49,7 @@ func (s *stage) run(ctx context.Context) {
 	// 入口が閉じて抜けるときも、切れたタイマーが送り先を待ち続けないよう、ctx を取り消す。
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	active := make(chan struct{})
+	active := make(chan types.EventConversationActive)
 	go func() {
 		defer close(active)
 		for {
@@ -56,9 +57,9 @@ func (s *stage) run(ctx context.Context) {
 			if !ok {
 				return
 			}
-			if _, ok := e.(types.EventConversationActive); ok {
+			if event, ok := e.(types.EventConversationActive); ok {
 				select {
-				case active <- struct{}{}:
+				case active <- event:
 				case <-ctx.Done():
 					return
 				}
@@ -80,9 +81,12 @@ func (s *stage) run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case _, ok := <-active:
+		case event, ok := <-active:
 			if !ok {
 				return
+			}
+			if s.cfg.OnActive != nil {
+				s.cfg.OnActive(event.Source, event.RecordID)
 			}
 			round++
 			for i, action := range s.cfg.Actions {
