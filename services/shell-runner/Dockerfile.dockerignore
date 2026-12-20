@@ -2,4 +2,6 @@
 !go.mod
 !go.sum
 !internal/resultfile/*.go
+!internal/shellinspect/*.go
 !services/shell-runner/main.go
+!services/shell-runner/inspect.go

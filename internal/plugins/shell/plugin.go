@@ -35,15 +35,19 @@ const (
 )
 
 type Plugin struct {
-	socket  string
-	ctx     context.Context
-	deliver execution.InputDelivery
+	socket           string
+	ctx              context.Context
+	deliver          execution.InputDelivery
+	inspectTransport *http.Transport
 }
 
 func New(deps plugin.Deps) (*Plugin, error) {
 	p := &Plugin{socket: strings.TrimSpace(os.Getenv("SPEAKER_SHELL_SOCKET")), ctx: deps.AppContext, deliver: deps.Deliver}
 	if p.socket != "" && (!path.IsAbs(p.socket) || p.ctx == nil || p.deliver == nil) {
 		return nil, errors.New("shell: 絶対パスの SPEAKER_SHELL_SOCKET とアプリの通知経路が必要です")
+	}
+	if p.socket != "" {
+		p.inspectTransport = inspectionTransport(p.socket)
 	}
 	return p, nil
 }
