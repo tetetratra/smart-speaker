@@ -20,8 +20,16 @@ func RecordMessage(record types.ConversationRecord) map[string]any {
 		"error":         record.Error,
 		"created_at":    record.CreatedAt,
 	}
-	if record.Routing != nil {
-		message["routing"] = record.Routing
+	for key, value := range map[string]*bool{
+		"model_already_knows":  record.ModelAlreadyKnows,
+		"model_should_respond": record.ModelShouldRespond,
+		"user_already_knows":   record.UserAlreadyKnows,
+		"subscribable":         record.Subscribable,
+		"realtime_context":     record.RealtimeContext,
+	} {
+		if value != nil {
+			message[key] = *value
+		}
 	}
 	if !record.StartedAt.IsZero() {
 		message["started_at"] = record.StartedAt

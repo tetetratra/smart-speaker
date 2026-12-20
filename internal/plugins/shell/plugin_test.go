@@ -91,7 +91,7 @@ func TestCommandReturnsAcceptedAndCompletesAfterTurn(t *testing.T) {
 	select {
 	case input := <-delivered:
 		record := input.Record
-		if !input.Record.RequestsBrain() || !record.External || record.Role != types.RoleBackground || record.Source != "shell" ||
+		if !input.ModelShouldRespond || !record.External || record.Role != types.RoleBackground || record.Source != "shell" ||
 			record.Metadata["context"] != `{"reply_to":"検証AI"}` {
 			t.Fatalf("completion = %#v", input)
 		}

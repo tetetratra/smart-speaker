@@ -128,7 +128,7 @@ func TestDownloadedChapterReachesConversation(t *testing.T) {
 			Stdout   string `json:"stdout"`
 			ExitCode *int   `json:"exit_code"`
 		}
-		if json.Unmarshal([]byte(body), &done) != nil || accepted["task_id"] != done.ID || !msg.Record.RequestsBrain() || done.ExitCode == nil || *done.ExitCode != 0 || strings.TrimSpace(done.Stdout) != "Chapter 3: sample page 3." {
+		if json.Unmarshal([]byte(body), &done) != nil || accepted["task_id"] != done.ID || !msg.ModelShouldRespond || done.ExitCode == nil || *done.ExitCode != 0 || strings.TrimSpace(done.Stdout) != "Chapter 3: sample page 3." {
 			t.Fatalf("unexpected completion: %s", body)
 		}
 	case <-time.After(10 * time.Second):

@@ -170,7 +170,7 @@ func createRig(t *testing.T, initialText string, inbound <-chan types.Conversati
 					return
 				}
 				// 会話の流れと同じく、応答を求めない記録と履歴の同期だけを応答生成側へ渡す。
-				if input, ok := e.(types.EventConversationInput); ok && (input.ModelAlreadyKnows || input.Record.RequestsBrain()) {
+				if input, ok := e.(types.EventConversationInput); ok && (input.ModelAlreadyKnows || input.ModelShouldRespond) {
 					continue
 				}
 				select {
@@ -348,7 +348,7 @@ func TestAudioInputAndVoiceReplyAreRecordedBeforeSpeech(t *testing.T) {
 	request, _ := r.waitResponse()
 	r.voiceReply("response1", "おはよう", "こんにちは。", request["metadata"])
 	voice := r.waitVoiceInput()
-	if voice.Record.Text != "おはよう" || voice.VoiceReply.Text != "こんにちは。" || voice.Record.ShowsOnWhiteboard() || !voice.Record.SharesWithRealtime() {
+	if voice.Record.Text != "おはよう" || voice.VoiceReply.Text != "こんにちは。" || voice.UserAlreadyKnows {
 		t.Fatal(voice)
 	}
 	spoken := r.speak(voice.VoiceReply.Text)
@@ -558,7 +558,7 @@ func (r *rig) waitRecord(id string) {
 func (r *rig) records() []types.ConversationRecord {
 	r.marks++
 	id := fmt.Sprintf("__mark__/%d", r.marks)
-	r.managerQueue.Push(types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleSystem}, ModelAlreadyKnows: true}})
+	r.managerQueue.Push(types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleSystem}, ModelAlreadyKnows: true, UserAlreadyKnows: true}})
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		var records []types.ConversationRecord

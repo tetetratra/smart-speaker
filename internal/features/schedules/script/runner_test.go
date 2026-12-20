@@ -63,13 +63,13 @@ func TestDirectActionsAndRemindKeepOrder(t *testing.T) {
 			t.Fatal(meta)
 		}
 	}
-	if (*messages)[1].Record.RequestsBrain() || strings.Contains((*messages)[1].Record.Output, "instructions") {
+	if (*messages)[1].ModelShouldRespond || strings.Contains((*messages)[1].Record.Output, "instructions") {
 		t.Fatal((*messages)[1])
 	}
-	if !(*messages)[2].Record.RequestsBrain() || !strings.Contains((*messages)[2].Record.Text, "値は2") {
+	if !(*messages)[2].ModelShouldRespond || !strings.Contains((*messages)[2].Record.Text, "値は2") {
 		t.Fatal((*messages)[2])
 	}
-	if (*messages)[3].Record.RequestsBrain() {
+	if (*messages)[3].ModelShouldRespond {
 		t.Fatal((*messages)[3])
 	}
 }

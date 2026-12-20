@@ -55,8 +55,7 @@ func ExternalInput(record ConversationRecord, deliveryContext json.RawMessage) C
 		record.Metadata = map[string]any{"context": string(raw)}
 	}
 	record.External = true
-	record.Routing = &ConversationRouting{BrainResponse: !fromSilence && !HistoryOnly(deliveryContext), Whiteboard: true}
-	return ConversationInput{Record: record}
+	return ConversationInput{Record: record, ModelShouldRespond: !fromSilence && !HistoryOnly(deliveryContext)}
 }
 
 // OutputError は、ツールの出力（JSON）の error を、記録の Error に入れる文字列にする。

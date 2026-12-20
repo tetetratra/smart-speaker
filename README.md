@@ -256,14 +256,14 @@ flowchart LR
     rtSession -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>会話AIの文脈が変わる目印"| recorder
     clock -->|"IdleAction<br/>会話が途切れたら、古い会話をメモリ化させる"| memoryCreator
     chat -->|"EventPlaybackAcknowledged<br/>会話する端末からの再生完了確認"| flow
-    flow -->|"EventBrainRequest<br/>会話AIが追加の回答や処理を任せた依頼<br/>応答を求める記録（Routing.BrainResponse）への対応<br/>頭脳AIが続きを希望した返答の再生完了後の無音"| brain
+    flow -->|"EventBrainRequest<br/>会話AIが追加の回答や処理を任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応<br/>頭脳AIが続きを希望した返答の再生完了後の無音"| brain
     brain -->|"ツール呼び出し"| toolset
     flow -->|"EventGenerationChanged<br/>割り込みと判定して世代を進めた（遮られた記録を足させる）"| rtOut
-    flow -->|"EventResponseRequest<br/>読み上げる文（会話AIまたは頭脳AIの返答）<br/>EventVoiceTurnSettled<br/>その発話への対応を終えた<br/><br/>EventConversationInput<br/>会話AIに渡す参考情報（Routing.RealtimeContext）"| rtOut
+    flow -->|"EventResponseRequest<br/>読み上げる文（会話AIまたは頭脳AIの返答）<br/>EventVoiceTurnSettled<br/>その発話への対応を終えた<br/><br/>EventConversationInput{RealtimeContext: true}<br/>会話AIに渡す参考情報"| rtOut
     recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（trigger.source が一致するスケジュールを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"アクションの呼び出しと結果・スクリプトの失敗"| scheduler
-    scheduler -->|"EventConversationInput<br/>スクリプトから呼んだアクションの記録・スクリプトの失敗<br/>remind の対応依頼（先行記録と同じ待機列）"| recorder
+    scheduler -->|"EventConversationInput{}<br/>スクリプトから呼んだアクションの記録・スクリプトの失敗<br/>EventConversationInput{ModelShouldRespond: true}<br/>remind の対応依頼（先行記録と同じ待機列）"| recorder
     toolset -->|"Deliver<br/>Claude Codeの通知<br/>publish_event のイベント<br/>会話からの remind の対応依頼"| gateway
     locationAPI -->|"Deliver<br/>居場所の変化"| gateway
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
@@ -271,7 +271,7 @@ flowchart LR
     motionWebhook -->|"HTTPS<br/>送信先の登録（起動時、未登録なら）"| switchBot
     switchBot -->|"HTTPS（Tailscale Funnel 経由）<br/>機器の状態の変化"| motionWebhook
     motionWebhook -->|"Deliver<br/>人を検知した"| gateway
-    gateway -->|"EventConversationInput<br/>会話の記録・頭脳AIへの応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化・人の検知<br/>publish_event のイベント"| recorder
+    gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化・人の検知<br/>publish_event のイベント"| recorder
     memoryCreator -->|"Deliver<br/>メモリ化したことの通知"| gateway
     recorder -.->|"記録の保存"| historyStore
     memoryCreator <-.->|"大きくなりすぎた履歴から<br/>古い会話の読み出し<br/>メモリ化した記録の退避"| historyStore

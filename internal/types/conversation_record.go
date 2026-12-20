@@ -28,11 +28,9 @@ const (
 
 // ConversationRecord は LLM に渡す会話履歴の1件です。
 type ConversationRecord struct {
-	// Routing は作成時の扱い。nil の旧記録では不明で、再配送の根拠にしない。
-	Routing *ConversationRouting `json:"routing,omitempty"`
-	ID      string
-	Role    string
-	Text    string
+	ID   string
+	Role string
+	Text string
 	// Reference は読み上げず、後の会話の回答に使う補足。
 	Reference string              `json:",omitempty"`
 	Images    []ConversationImage `json:",omitempty"`
@@ -45,6 +43,12 @@ type ConversationRecord struct {
 	Source    string
 	Metadata  map[string]any
 	CreatedAt time.Time
+	// 記録時の ConversationInput のフラグ。nil は古い記録に項目がなく、値が分からないことを表す。
+	ModelAlreadyKnows  *bool `json:"model_already_knows,omitempty"`
+	ModelShouldRespond *bool `json:"model_should_respond,omitempty"`
+	UserAlreadyKnows   *bool `json:"user_already_knows,omitempty"`
+	Subscribable       *bool `json:"subscribable,omitempty"`
+	RealtimeContext    *bool `json:"realtime_context,omitempty"`
 	// 以下は画面の表示用。Text はモデル向けに今の形のまま残し、同じ内容を重ねて持つ。
 	// 古い履歴ファイルには無い項目なので、空なら保存しない。
 	// Title は何についての記録か（予定の件名、検索のクエリ、スケジュールの名前など）。件名がなければ空。
@@ -58,19 +62,6 @@ type ConversationRecord struct {
 	// Error は失敗の内容。空でなければ、Role によらず失敗として画面に出す。
 	Error string `json:",omitempty"`
 }
-
-// ConversationRouting は記録を作る側が決める。許可・依頼を表し、配送や表示の完了ではない。
-type ConversationRouting struct {
-	RealtimeContext bool `json:"realtime_context"`
-	BrainResponse   bool `json:"brain_response"`
-	Whiteboard      bool `json:"whiteboard"`
-}
-
-func (r ConversationRecord) SharesWithRealtime() bool {
-	return r.Routing != nil && r.Routing.RealtimeContext
-}
-func (r ConversationRecord) RequestsBrain() bool     { return r.Routing != nil && r.Routing.BrainResponse }
-func (r ConversationRecord) ShowsOnWhiteboard() bool { return r.Routing != nil && r.Routing.Whiteboard }
 
 // ConversationImage は会話に添付した画像の参照。画像本体は履歴JSONとは別のファイルに保存する。
 type ConversationImage struct {

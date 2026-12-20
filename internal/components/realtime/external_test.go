@@ -11,7 +11,7 @@ import (
 )
 
 func testInput(id, text string) types.ConversationInput {
-	return types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleUserPost, Source: types.TextInputSource, Text: text, Routing: &types.ConversationRouting{RealtimeContext: true, Whiteboard: true}}}
+	return types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleUserPost, Source: types.TextInputSource, Text: text}, RealtimeContext: true}
 }
 
 func TestContextAdditionDoesNotStartOrInterruptResponse(t *testing.T) {
@@ -142,7 +142,7 @@ func TestPassiveInputAllowlist(t *testing.T) {
 				{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "  ", Images: []types.ConversationImage{{ID: "attached"}}},
 			} {
 				record.ID = fmt.Sprint(i)
-				s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record}})
+				s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, RealtimeContext: true}})
 			}
 			if len(s.externalOrder) != 0 {
 				t.Fatalf("許可していない記録を保持: %v", s.externalOrder)

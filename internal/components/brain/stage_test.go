@@ -208,11 +208,11 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatal(got)
 	}
-	if call := got[0]; call.Record.Role != types.RoleTool || call.Record.CallID != "call1" || !call.Record.ShowsOnWhiteboard() || !call.ModelAlreadyKnows {
+	if call := got[0]; call.Record.Role != types.RoleTool || call.Record.CallID != "call1" || call.UserAlreadyKnows || !call.ModelAlreadyKnows {
 		t.Fatal(call)
 	}
 	answer := got[1]
-	if answer.Record.Source != types.BrainSource || answer.Record.Text != "寝室の電気を消したよ。" || answer.Record.Metadata[types.BrainRequestMetadataKey] != "req1" || !answer.Record.ShowsOnWhiteboard() || !answer.ModelAlreadyKnows {
+	if answer.Record.Source != types.BrainSource || answer.Record.Text != "寝室の電気を消したよ。" || answer.Record.Metadata[types.BrainRequestMetadataKey] != "req1" || answer.UserAlreadyKnows || !answer.ModelAlreadyKnows {
 		t.Fatal(answer)
 	}
 	first := api.payloads[0]
@@ -376,7 +376,7 @@ func TestThinkExplicitNoReply(t *testing.T) {
 	api.replies = []string{silentOutput}
 	s.think(context.Background(), types.BrainRequest{RequestID: "silent", GenerationID: s.cfg.Generation.Current()})
 	got := records(s)[0]
-	if got.Record.ShowsOnWhiteboard() || got.Record.Text != "" || got.Record.Metadata[types.BrainNoReplyMetadataKey] != true || got.Record.Metadata[types.BrainRequestMetadataKey] != "silent" {
+	if !got.UserAlreadyKnows || got.Record.Text != "" || got.Record.Metadata[types.BrainNoReplyMetadataKey] != true || got.Record.Metadata[types.BrainRequestMetadataKey] != "silent" {
 		t.Fatal(got)
 	}
 }

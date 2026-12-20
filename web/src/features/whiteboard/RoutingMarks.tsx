@@ -1,5 +1,5 @@
 import React from 'react'
-import type { ConversationRouting } from '../conversation/protocol'
+import type { HistoryEntry } from './history'
 import { activeRoutingMarks, routingMarks } from './routing'
 import './RoutingMarks.css'
 
@@ -11,9 +11,9 @@ function Glyph({ mark }: { mark: Mark }) {
   </svg>
 }
 
-export function RoutingMarks({ routing }: { routing?: ConversationRouting }) {
+export function RoutingMarks({ entry }: { entry: HistoryEntry }) {
   return <span className="history-routing-marks">
-    {activeRoutingMarks(routing).map(mark =>
+    {activeRoutingMarks(entry).map(mark =>
       <span key={mark.key} role="img" aria-label={mark.label} title={mark.label}
         style={{ gridColumn: routingMarks.indexOf(mark) + 1 }}>
         <Glyph mark={mark} />

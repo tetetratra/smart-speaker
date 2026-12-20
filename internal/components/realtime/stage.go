@@ -288,7 +288,7 @@ func (s *stage) apiError(ctx context.Context, err error) {
 
 func (s *stage) recordAPIError(ctx context.Context, err error) {
 	s.saveRecord(ctx, types.ConversationRecord{ID: fmt.Sprintf("%d/api-error/%d", s.epoch, time.Now().UnixNano()), Role: types.RoleSystem,
-		Source: types.RealtimeSource, Text: "Realtime APIの呼び出しに失敗しました。", Error: err.Error(), CreatedAt: time.Now(), Routing: &types.ConversationRouting{Whiteboard: true}})
+		Source: types.RealtimeSource, Text: "Realtime APIの呼び出しに失敗しました。", Error: err.Error(), CreatedAt: time.Now()}, false)
 }
 
 func (s *stage) disconnect(ctx context.Context, err error) {
@@ -323,7 +323,7 @@ func (s *stage) disconnect(ctx context.Context, err error) {
 func (s *stage) handle(ctx context.Context, e types.Event) {
 	switch e := e.(type) {
 	case types.EventConversationInput:
-		// 会話の流れは、応答を求めない記録だけを送ってくる。応答が要るものは頭脳AIが考え、応答依頼として届く。
+		// 会話の流れは、参考情報として追加する記録だけを送ってくる。
 		s.addContext(e.ConversationInput)
 	case types.EventVoiceTurnSettled:
 		if e.RecordID == s.voiceDelivery {
@@ -468,7 +468,7 @@ func (s *stage) hasPendingOutput() bool {
 	return false
 }
 
-// saveRecord は、接続中の会話AIへ記録を再送せず、履歴にだけ保存させる。
-func (s *stage) saveRecord(ctx context.Context, record types.ConversationRecord) {
-	s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, ModelAlreadyKnows: true}})
+// saveRecord は、モデルがもう知っている記録を記録係へ保存させる。userAlreadyKnows が false なら画面にも出る。
+func (s *stage) saveRecord(ctx context.Context, record types.ConversationRecord, userAlreadyKnows bool) {
+	s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, ModelAlreadyKnows: true, UserAlreadyKnows: userAlreadyKnows}})
 }

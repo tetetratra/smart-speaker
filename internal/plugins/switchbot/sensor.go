@@ -159,7 +159,6 @@ func (w *sensorWatcher) check(ctx context.Context) {
 				Metadata:  metadata,
 				CreatedAt: w.now(),
 				External:  true,
-				Routing:   &types.ConversationRouting{Whiteboard: true},
 			},
 			Subscribable: true,
 		}

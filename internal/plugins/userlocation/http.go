@@ -87,7 +87,6 @@ func locationChangedInput(current Record, previous *Record) types.ConversationIn
 		Metadata:  map[string]any{"place": current.Place, "previous_place": previousPlace},
 		CreatedAt: current.UpdatedAt.In(time.Local),
 		External:  true,
-		Routing:   &types.ConversationRouting{Whiteboard: true},
 	}
 	return types.ConversationInput{Record: record, Subscribable: true}
 }

@@ -263,7 +263,7 @@ func TestHistoryOnlyContextIsPreservedForAllBridgeEvents(t *testing.T) {
 				t.Fatal(*delivered)
 			}
 			prompt := (*delivered)[0]
-			if prompt.Record.ID != "bridge/event" || prompt.Record.RequestsBrain() || prompt.Record.Metadata["context"] != `{"future":{"items":[1,true]}}` || prompt.Record.Role != types.RoleBackground || !strings.Contains(prompt.Record.Text, "過去のClaude Code") {
+			if prompt.Record.ID != "bridge/event" || prompt.ModelShouldRespond || prompt.Record.Metadata["context"] != `{"future":{"items":[1,true]}}` || prompt.Record.Role != types.RoleBackground || !strings.Contains(prompt.Record.Text, "過去のClaude Code") {
 				t.Fatal(prompt)
 			}
 			if strings.Contains(prompt.Record.Text, "ユーザーに尋ね") || strings.Contains(prompt.Record.Text, "短く伝えてください") {

@@ -183,19 +183,23 @@ function reduceRecords(state: SessionState, records: ConversationRecord[]): Sess
 }
 
 function utteranceOf(record: ConversationRecord): Utterance | undefined {
-  if (record.role !== 'user' || !record.text.trim()) return undefined
+  if (record.user_already_knows || record.role !== 'user' || !record.text.trim()) return undefined
   const generation = record.generation_id
   return { text: record.text, generationId: Number.isSafeInteger(generation) && generation! > 0 ? generation : undefined }
 }
 
 // splitRecords は画面に届いた記録を、どこに出すかで分ける。
-// 吹き出し用の音声は、作成元が指定したホワイトボードの方針とは別に扱う。
+// user は音声の吹き出し、user_post を含むほかの記録はホワイトボードに出す。
 // 世代のない記録は generation_id が 0 で届くので、世代なし（undefined）として扱う。
 export function splitRecords(records: ConversationRecord[]) {
   const utterances: Utterance[] = []
   const others: ConversationRecord[] = []
   for (const record of records) {
-    if (record.routing?.whiteboard === true) others.push(record)
+    if (record.user_already_knows) continue
+    if (record.role !== 'user') {
+      others.push(record)
+      continue
+    }
     const utterance = utteranceOf(record)
     if (utterance) utterances.push(utterance)
   }

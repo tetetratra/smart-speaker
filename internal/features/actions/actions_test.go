@@ -76,7 +76,7 @@ func TestNestedPrivateActionUsesNormalToolHistory(t *testing.T) {
 		t.Fatal(*records)
 	}
 	for _, record := range *records {
-		if record.Record.RequestsBrain() || record.Subscribable || strings.Contains(record.Record.Output, "instructions") {
+		if record.ModelShouldRespond || record.Subscribable || strings.Contains(record.Record.Output, "instructions") {
 			t.Fatal(record)
 		}
 	}

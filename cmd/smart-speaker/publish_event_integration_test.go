@@ -114,6 +114,7 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 			call("test_schedule", map[string]any{"id": publisherID, "event": ""})
 
 			var eventSeen, toolSeen, subscriberSeen, answerSaved bool
+			var eventID string
 			for !eventSeen || !toolSeen || !subscriberSeen {
 				select {
 				case input := <-inputs:
@@ -121,14 +122,15 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 					case types.BrainSource:
 						answerSaved = true
 					case events.Source:
-						if !input.Subscribable || input.Record.RequestsBrain() != respond || input.Record.Title != "定例会議" ||
+						if !input.Subscribable || input.RealtimeContext || input.ModelShouldRespond != respond || input.Record.Title != "定例会議" ||
 							input.Record.Text != "定例会議の開始5分前です。" || input.Record.Metadata["kind"] != "meeting_before_start" ||
 							input.Record.ID == "" || input.Record.CreatedAt.IsZero() {
 							t.Fatalf("発行した入力が不正: %#v", input)
 						}
 						eventSeen = true
+						eventID = input.Record.ID
 					case "publish_event":
-						if input.Subscribable || input.Record.RequestsBrain() || input.Record.Role != types.RoleTool {
+						if input.Subscribable || input.ModelShouldRespond || input.Record.Role != types.RoleTool {
 							t.Fatalf("ツールの実行結果が購読または応答対象になりました: %#v", input)
 						}
 						toolSeen = true
@@ -161,12 +163,36 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 						t.Fatal("頭脳AIの返答が履歴に保存されません")
 					}
 				}
-			} else {
+			}
+			timer := time.NewTimer(100 * time.Millisecond)
+			defer timer.Stop()
+		drain:
+			for {
 				select {
 				case request := <-requests:
-					t.Fatalf("応答不要なのに頭脳AIが呼ばれました: %s", request)
-				case <-time.After(100 * time.Millisecond):
+					t.Fatalf("不要な頭脳AIへの依頼です: %s", request)
+				case input := <-inputs:
+					if input.Record.Source == "set_whiteboard" || input.Record.ID == eventID {
+						t.Fatalf("イベントの購読が一度を超えました: %#v", input)
+					}
+				case <-timer.C:
+					break drain
 				}
+			}
+			var count int
+			for _, record := range history.Snapshot() {
+				if record.ID != eventID {
+					continue
+				}
+				count++
+				if record.Subscribable == nil || !*record.Subscribable ||
+					record.ModelShouldRespond == nil || *record.ModelShouldRespond != respond ||
+					record.RealtimeContext == nil || *record.RealtimeContext {
+					t.Fatalf("イベントの購読・応答のフラグが履歴に保たれていません: %#v", record)
+				}
+			}
+			if count != 1 {
+				t.Fatalf("発行したイベントを1件だけ保存する: %d", count)
 			}
 		})
 	}

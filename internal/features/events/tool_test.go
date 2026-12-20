@@ -24,7 +24,7 @@ func TestPublishEvent(t *testing.T) {
 			if err != nil || result["accepted"] != true {
 				t.Fatalf("受付失敗: %v %v", result, err)
 			}
-			if got.Record.RequestsBrain() != respond || !got.Subscribable || got.ModelAlreadyKnows || !got.Record.ShowsOnWhiteboard() {
+			if got.ModelShouldRespond != respond || !got.Subscribable || got.ModelAlreadyKnows || got.UserAlreadyKnows {
 				t.Fatalf("入力の制御が不正: %#v", got)
 			}
 			r := got.Record

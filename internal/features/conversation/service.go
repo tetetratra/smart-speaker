@@ -39,8 +39,8 @@ func (s *Service) Submit(ctx context.Context, sender, text string) (time.Time, e
 	}
 	accepted := time.Now().UTC()
 	err := s.Deliver(ctx, types.ConversationInput{
-		Record: types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: "http", Sender: sender, Text: text, CreatedAt: accepted, External: true,
-			Routing: &types.ConversationRouting{BrainResponse: true, Whiteboard: true}},
+		Record:             types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: "http", Sender: sender, Text: text, CreatedAt: accepted, External: true},
+		ModelShouldRespond: true,
 	})
 	return accepted, err
 }
@@ -72,8 +72,9 @@ func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespon
 	accepted := time.Now().UTC()
 	err := s.Deliver(ctx, types.ConversationInput{
 		Record: types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost,
-			Source: types.TextInputSource, Text: text, Images: images, CreatedAt: accepted,
-			Routing: &types.ConversationRouting{RealtimeContext: !modelShouldRespond && text != "", BrainResponse: modelShouldRespond, Whiteboard: true}},
+			Source: types.TextInputSource, Text: text, Images: images, CreatedAt: accepted},
+		ModelShouldRespond: modelShouldRespond,
+		RealtimeContext:    !modelShouldRespond && text != "",
 	})
 	if err != nil && len(images) > 0 {
 		err = errors.Join(err, s.History.DiscardImages(images))

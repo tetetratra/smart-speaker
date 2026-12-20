@@ -45,7 +45,7 @@ func TestCommittedVoiceUsesOneResponseAndDeliversTheThreeValues(t *testing.T) {
 	}
 	got := (<-s.input.Downstream).(types.EventConversationInput)
 	if got.Record.ID != "1/admitted" || got.Record.Text != "昨日の予定は？" || got.Record.GenerationID != current ||
-		got.VoiceReply == nil || got.VoiceReply.Text != "見てみるね。" || !got.VoiceReply.DelegateToBrain || got.Record.ShowsOnWhiteboard() || !got.Record.SharesWithRealtime() || !got.Record.RequestsBrain() {
+		got.VoiceReply == nil || got.VoiceReply.Text != "見てみるね。" || !got.VoiceReply.DelegateToBrain || got.UserAlreadyKnows {
 		t.Fatal(got)
 	}
 	noCommand(t, s) // 関数の結果を返したり、二度目のモデル呼び出しをしたりしない。

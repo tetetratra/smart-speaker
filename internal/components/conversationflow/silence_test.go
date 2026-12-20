@@ -15,7 +15,7 @@ func beginSilenceTest(t *testing.T) (*stage, types.EventPlaybackAcknowledged) {
 	s.cfg.Display = display.NewStore()
 	s.cfg.Display.Join("first", "スピーカー")
 	s.cfg.Generation.Next()
-	s.record(t.Context(), types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "読んで", Routing: &types.ConversationRouting{BrainResponse: true, Whiteboard: true}}})
+	s.record(t.Context(), types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "読んで"}, ModelShouldRespond: true})
 	req := s.next(t).(types.EventBrainRequest)
 	s.brainSaid(t.Context(), types.ConversationRecord{ID: "first-reply", Text: "前の段落", Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.FollowUpOnSilenceKey: true}})
 	response := s.next(t).(types.EventResponseRequest)
@@ -76,13 +76,17 @@ func TestSilenceWaitsForOneCurrentPlaybackAndCanContinue(t *testing.T) {
 func TestSilenceCancelsForInputAndDisconnection(t *testing.T) {
 	for name, interrupt := range map[string]types.Event{
 		"話し始め": types.EventSpeechStart{},
-		"文字入力": types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "やめて"}}},
+		"文字入力": types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "やめて"}, RealtimeContext: true}},
 		"切断":   types.EventRTCPeerOutputSink{RTCPeerOutputSink: types.RTCPeerOutputSink{PeerID: "first", Connected: false}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, ack := beginSilenceTest(t)
 			s.playbackAcknowledged(ack)
 			s.handle(t.Context(), interrupt)
+			// 応答不要の文字入力なら、既存の参考情報通知だけが出る。
+			if name == "文字入力" {
+				s.next(t)
+			}
 			s.playbackAcknowledged(ack)
 			s.silenceElapsed(t.Context())
 			s.none(t)
@@ -122,7 +126,7 @@ func TestSilenceRechecksOptInAndResetsNumberOnNewInput(t *testing.T) {
 	s.silenceElapsed(ctx)
 	s.none(t)
 
-	s.record(ctx, types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "続けて", Routing: &types.ConversationRouting{BrainResponse: true, Whiteboard: true}}})
+	s.record(ctx, types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "続けて"}, ModelShouldRespond: true})
 	req := s.next(t).(types.EventBrainRequest)
 	s.brainSaid(ctx, types.ConversationRecord{ID: "new-reply", Text: "新しい返答", Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.FollowUpOnSilenceKey: true}})
 	got := s.next(t).(types.EventResponseRequest)
@@ -171,7 +175,7 @@ func TestNamedConversationDoesNotCancelUserPlaybackFollowup(t *testing.T) {
 		name  string
 		input types.ConversationInput
 	}{
-		{"直接の依頼", types.ConversationInput{Record: types.ConversationRecord{External: true, Sender: sender, Role: types.RoleUserPost, Routing: &types.ConversationRouting{BrainResponse: true, Whiteboard: true}}}},
+		{"直接の依頼", types.ConversationInput{Record: types.ConversationRecord{External: true, Sender: sender, Role: types.RoleUserPost}, ModelShouldRespond: true}},
 		{"非同期通知", types.ExternalInput(types.ConversationRecord{Role: types.RoleBackground, Source: "shell"}, []byte(`{"reply_to":"検証AI"}`))},
 	} {
 		for _, beforeAck := range []bool{true, false} {
@@ -224,7 +228,7 @@ func TestNormalBrainReplyDefaultsToNoSilenceRequest(t *testing.T) {
 			s.cfg.Display = display.NewStore()
 			s.cfg.Display.Join("speaker", "スピーカー")
 			ctx := t.Context()
-			s.handle(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "何時？", Routing: &types.ConversationRouting{BrainResponse: true, Whiteboard: true}}}})
+			s.handle(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "何時？"}, ModelShouldRespond: true}})
 			id := s.next(t).(types.EventBrainRequest).RequestID
 			meta := map[string]any{types.BrainRequestMetadataKey: id}
 			if mode == "false" {
