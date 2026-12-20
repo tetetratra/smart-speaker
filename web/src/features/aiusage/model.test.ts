@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import {strict as assert} from 'node:assert'
-import {formatCache, formatCost, formatFlow, formatUsagePeriod} from './model.ts'
+import {formatCache, formatCost, formatFlow, formatUsagePeriod, usageModelLabels} from './model.ts'
 import type {Stats} from './model.ts'
 
 test('cache rate divides aggregated token totals, and missing usage is not zero', () => {
@@ -45,4 +45,12 @@ test('終了のない会話、会話外の集計、未計測を区別する', ()
     assert.equal(period.startLabel, '最初')
     assert.equal(period.end, '対象外')
   }
+})
+
+test('呼び出しなし、モデル不明、複数IDと一部不明を分ける', () => {
+  const models = ['gpt-6-luna', 'gpt-6.3-astra']
+  assert.deepEqual(usageModelLabels(undefined), ['なし'])
+  assert.deepEqual(usageModelLabels({calls: 3}), ['不明'])
+  assert.deepEqual(usageModelLabels({calls: 3, models}), models)
+  assert.deepEqual(usageModelLabels({calls: 3, models, unknown_model: 1}), [...models, '不明'])
 })
