@@ -21,7 +21,6 @@ import (
 type Config struct {
 	Usage    *aiusage.Store
 	WakeMode *wakemode.Store
-	LocalVAD bool
 	// Display は、会話の音声を受け持つ端末。受け持つ端末の音声だけを Realtime に送る。nil なら全端末の音声を送る。
 	Display                               *display.Store
 	APIKey, Model, Endpoint, Instructions string
@@ -72,7 +71,7 @@ type stage struct {
 	// inputPeer は、最後に音声が届いた時点で受け持っていた端末。替わったら、前の端末の未確定の音声を捨てる。
 	inputPeer      string
 	inputSelection uint64
-	vad            *vadgate.Gate
+	vad            audioGate
 	vadWaitingPeer string
 	// clearing は、送った input_audio_buffer.clear のうち、input_audio_buffer.cleared がまだ届いていない数。
 	// 0 より大きい間に届く発話の始まり・終わり・確定は捨てた音声のものなので受け付けない。続けて2回捨てても、2つ目の cleared まで待つ。
@@ -102,6 +101,18 @@ type Stages struct {
 // 3つのコンポーネントを作る。イベントループは session 側が動かし、ほかの2つは受けたイベントをそのループへ渡す。
 // どのコンポーネントの出入り口を通るかを分けているだけで、状態は共有している。
 func NewStages(cfg Config) (Stages, error) {
+	return newStages(cfg, func() (audioGate, error) { return vadgate.New() })
+}
+
+type audioGate interface {
+	Waiting() bool
+	Reset()
+	Input([]byte, time.Time, time.Duration) []byte
+	Extend(time.Time, time.Duration)
+	Expire(time.Time, bool, bool) bool
+}
+
+func newStages(cfg Config, newGate func() (audioGate, error)) (Stages, error) {
 	if cfg.APIKey == "" {
 		return Stages{}, fmt.Errorf("realtime: API key is required")
 	}
@@ -132,14 +143,11 @@ func NewStages(cfg Config) (Stages, error) {
 	if cfg.QuietAfter <= 0 {
 		cfg.QuietAfter = quietFor
 	}
-	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](nil), controller: generation.NewController(cfg.Generation), peers: map[string]bool{}}
-	if cfg.LocalVAD {
-		gate, err := vadgate.New()
-		if err != nil {
-			return Stages{}, fmt.Errorf("ローカルVADの初期化: %w", err)
-		}
-		s.vad = gate
+	gate, err := newGate()
+	if err != nil {
+		return Stages{}, fmt.Errorf("ローカルVADの初期化: %w", err)
 	}
+	s := &stage{cfg: cfg, queue: eventqueue.New[incoming](nil), controller: generation.NewController(cfg.Generation), peers: map[string]bool{}, vad: gate}
 	s.session = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	s.input = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), CloseFn: func() error { return nil }}
 	s.input.Run = func(ctx context.Context) { s.forward(ctx, s.input) }

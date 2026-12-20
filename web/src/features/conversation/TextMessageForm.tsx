@@ -18,12 +18,10 @@ export function TextMessageForm() {
   const [images, setImages] = useState<Attachment[]>([])
   const [reading, setReading] = useState(false)
   const [sending, setSending] = useState(false)
-  const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
 
   const attach = async (files: File[]) => {
-    setSent(false)
     setError('')
     if (files.some(file => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) {
       setError('JPEG・PNG・WebPの画像を選んでください')
@@ -50,13 +48,11 @@ export function TextMessageForm() {
     event.preventDefault()
     if (!canSubmit) return
     setSending(true)
-    setSent(false)
     setError('')
     try {
       await requestJSON('/api/conversation/user', '送信できませんでした', { method: 'POST', body: { text, images: images.map(image => image.url), model_should_respond: text.trim() !== '' } })
       setText('')
       setImages([])
-      setSent(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : '送信できませんでした')
     } finally {
@@ -91,7 +87,7 @@ export function TextMessageForm() {
           // 日本語変換を確定するEnterでは、フォームを送信しない。
           if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault()
         }}
-        onChange={event => { setText(event.target.value); setSent(false); setError('') }}
+        onChange={event => { setText(event.target.value); setError('') }}
       />
       <button type="submit" aria-label="送信" aria-busy={sending} disabled={!canSubmit}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -106,7 +102,7 @@ export function TextMessageForm() {
         </div>)}
       </div>}
       {error && <div className="error-banner" role="alert">{error}</div>}
-      <span className="text-message-status" role="status">{reading ? '画像を読み込んでいます' : sent ? '送信しました' : ''}</span>
+      <span className="text-message-status" role="status">{reading ? '画像を読み込んでいます' : ''}</span>
     </form>
   )
 }

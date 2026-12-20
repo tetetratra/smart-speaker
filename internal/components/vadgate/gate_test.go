@@ -2,6 +2,7 @@ package vadgate
 
 import (
 	"bytes"
+	"math"
 	"testing"
 	"time"
 )
@@ -74,5 +75,20 @@ func TestWindowInitialRefreshAndTailBound(t *testing.T) {
 	}
 	if !g.Expire(end.Add(maxDrain), true, true) || !g.Waiting() {
 		t.Fatal("確定が届かない場合の猶予に上限がありません")
+	}
+}
+
+func TestInvalidModelScoreDoesNotOpenGate(t *testing.T) {
+	g := &Gate{
+		detector: &sampleDetector{hits: map[int]float32{1: .9, 2: float32(math.NaN()), 3: 4, 4: .8, 5: .9}},
+		data:     make([]byte, pcmBytesPerSecond*5),
+	}
+	frame := make([]byte, 1536)
+	now := time.Unix(120, 0)
+	if out := g.Input(bytes.Repeat(frame, 4), now, 3*time.Minute); len(out) != 0 || !g.Waiting() || !g.invalidScoreReported {
+		t.Fatal("異常な判定値は転送せず、異常を記録する必要があります")
+	}
+	if out := g.Input(frame, now, 3*time.Minute); len(out) != 5*len(frame) || g.Waiting() {
+		t.Fatal("その後に有効な発話判定が続いた場合は転送します")
 	}
 }

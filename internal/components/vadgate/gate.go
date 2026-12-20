@@ -3,6 +3,7 @@ package vadgate
 
 import (
 	"encoding/binary"
+	"log"
 	"time"
 
 	"github.com/zserge/govad"
@@ -28,15 +29,16 @@ type detector interface {
 
 // Gate は単一の音声ストリーム専用。送信中は判定器を呼ばない。
 type Gate struct {
-	detector    detector
-	data        []byte
-	next, used  int
-	model       [govad.SamplesPerFrame]float32
-	n           int
-	samples     [3]int16
-	sampleCount int
-	hits        int
-	until       time.Time
+	detector             detector
+	data                 []byte
+	next, used           int
+	model                [govad.SamplesPerFrame]float32
+	n                    int
+	samples              [3]int16
+	sampleCount          int
+	hits                 int
+	until                time.Time
+	invalidScoreReported bool
 }
 
 func New() (*Gate, error) {
@@ -85,7 +87,17 @@ func (g *Gate) Input(pcm []byte, now time.Time, timeout time.Duration) []byte {
 			continue
 		}
 		g.n = 0
-		if g.detector.Process(g.model[:]) < speechThreshold {
+		score := g.detector.Process(g.model[:])
+		// 異常な判定値を発話扱いにしない。各フレームで同じエラーを繰り返さない。
+		if !(score >= 0 && score <= 1) {
+			if !g.invalidScoreReported {
+				log.Printf("ローカルVAD: 判定値が範囲外: %v", score)
+				g.invalidScoreReported = true
+			}
+			g.hits = 0
+			continue
+		}
+		if score < speechThreshold {
 			g.hits = 0
 			continue
 		}
