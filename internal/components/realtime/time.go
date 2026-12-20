@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/conversation"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 )
 
 // sendNotice は、応答の前に日時の知らせと、この応答だけへの指示を system のメッセージで会話の末尾に足す。
@@ -19,20 +20,22 @@ func (s *stage) sendNotice(now time.Time, oneOff string) {
 }
 
 // usage は response.done に含まれる、応答1回分のトークン数。
-type usage struct {
-	InputTokens       int `json:"input_tokens"`
-	OutputTokens      int `json:"output_tokens"`
-	InputTokenDetails struct {
-		CachedTokens int `json:"cached_tokens"`
-		TextTokens   int `json:"text_tokens"`
-		AudioTokens  int `json:"audio_tokens"`
-	} `json:"input_token_details"`
-}
+type usage struct{ aiusage.Usage }
 
 // logUsage は、キャッシュの効き具合を確かめられるよう、応答ごとのトークン数をログに出す。
 func logUsage(u *usage) {
 	if u == nil {
 		return
 	}
-	log.Printf("Realtime: 使用量 入力=%d（キャッシュ=%d、テキスト=%d、音声=%d） 出力=%d", u.InputTokens, u.InputTokenDetails.CachedTokens, u.InputTokenDetails.TextTokens, u.InputTokenDetails.AudioTokens, u.OutputTokens)
+	d := u.RealtimeInput
+	if d == nil {
+		d = &aiusage.InputDetails{}
+	}
+	number := func(v *int64) any {
+		if v == nil {
+			return "不明"
+		}
+		return *v
+	}
+	log.Printf("Realtime: 使用量 入力=%v（キャッシュ=%v、テキスト=%v、音声=%v） 出力=%v", number(u.Input), number(d.Cached), number(d.Text), number(d.Audio), number(u.Output))
 }

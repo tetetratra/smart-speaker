@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/openaiapi"
 	"io"
 	"net/http"
@@ -15,10 +16,12 @@ import (
 
 // transport は一接続の送受信。送信待ちは受信側や呼び出し元へ伝えない。
 type transport struct {
-	conn     *websocket.Conn
-	commands *eventqueue.Queue[any]
-	cancel   context.CancelFunc
-	epoch    uint64
+	conn       *websocket.Conn
+	commands   *eventqueue.Queue[any]
+	cancel     context.CancelFunc
+	epoch      uint64
+	usage      *aiusage.Store
+	usageModel string
 }
 type incoming struct {
 	epoch uint64
@@ -51,7 +54,7 @@ func dial(ctx context.Context, cfg Config, epoch uint64) (*transport, error) {
 		return nil, fmt.Errorf("Realtime接続: %w", err)
 	}
 	conn.SetReadLimit(16 << 20)
-	return &transport{conn: conn, commands: eventqueue.New[any](nil), epoch: epoch}, nil
+	return &transport{conn: conn, commands: eventqueue.New[any](nil), epoch: epoch, usage: cfg.Usage, usageModel: cfg.Model}, nil
 }
 func (t *transport) run(parent context.Context, events *eventqueue.Queue[incoming]) {
 	ctx, cancel := context.WithCancel(parent)
@@ -69,7 +72,14 @@ func (t *transport) run(parent context.Context, events *eventqueue.Queue[incomin
 				return
 			}
 			writeCtx, done := context.WithTimeout(ctx, 10*time.Second)
+			var id string
+			if t.usage != nil {
+				id = t.observeWrite(v)
+			}
 			err = t.conn.Write(writeCtx, websocket.MessageText, data)
+			if err != nil && id != "" {
+				t.usage.Finish(aiusage.Call{ID: id, Status: "send_error", Class: aiusage.Mixed})
+			}
 			done()
 			if err != nil {
 				events.Push(incoming{epoch: t.epoch, err: err})
@@ -114,4 +124,20 @@ func sessionUpdate(cfg Config, instructions string) map[string]any {
 			"turn_detection":  turnDetection,
 		}},
 	}}
+}
+
+// observeWrite は、送信に進んだ生成の試行だけを計測する。
+func (t *transport) observeWrite(v any) string {
+	cmd, _ := v.(map[string]any)
+	if cmd["type"] != "response.create" {
+		return ""
+	}
+	res, _ := cmd["response"].(map[string]any)
+	meta, _ := res["metadata"].(map[string]string)
+	id := meta["voice_request"]
+	if id == "" {
+		return ""
+	}
+	t.usage.Start(aiusage.Call{ID: id, Origin: fmt.Sprintf("%d/%s", t.epoch, meta["voice_item"]), AI: aiusage.Realtime, Model: t.usageModel, Purpose: "voice", Status: "pending", Class: aiusage.Mixed})
+	return id
 }

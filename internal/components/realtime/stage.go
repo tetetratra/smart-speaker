@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
@@ -17,6 +18,7 @@ import (
 )
 
 type Config struct {
+	Usage    *aiusage.Store
 	WakeMode *wakemode.Store
 	// Display は、会話の音声を受け持つ端末。受け持つ端末の音声だけを Realtime に送る。nil なら全端末の音声を送る。
 	Display                               *display.Store
@@ -33,6 +35,9 @@ type assistantItem struct {
 	generation      types.GenerationID
 	generated, sent string
 	playbackReplyID string
+	usageOrigin     string
+	usageFollowup   bool
+	usageSent       bool
 }
 
 // stage は Realtime API との1本の会話セッション。セッションの管理（realtime-session）・音声入力（realtime-input）・
