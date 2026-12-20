@@ -49,6 +49,16 @@ type result struct {
 }
 
 func execute(ctx context.Context, work, command string) (result, error) {
+	return executeAndNotify(ctx, work, command, nil)
+}
+
+func executeAndNotify(ctx context.Context, work, command string, notify func()) (result, error) {
+	ran := false
+	defer func() {
+		if ran && notify != nil {
+			notify()
+		}
+	}()
 	dir := filepath.Join(work, "generated")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return result{}, err
@@ -88,6 +98,7 @@ func execute(ctx context.Context, work, command string) (result, error) {
 		return err
 	}
 	err = cmd.Run()
+	ran = cmd.ProcessState != nil
 	if ctx.Err() != nil {
 		return result{}, ctx.Err()
 	}
@@ -111,7 +122,12 @@ func execute(ctx context.Context, work, command string) (result, error) {
 }
 
 func runner(work string) http.Handler {
+	return runnerWithInspector(work, newInspector("/workspace/work", "/workspace/home", "/nix/store"))
+}
+
+func runnerWithInspector(work string, inspect *inspector) http.Handler {
 	mux := http.NewServeMux()
+	inspect.register(mux)
 	slots := make(chan struct{}, 4)
 	mux.HandleFunc("POST /run", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -129,7 +145,7 @@ func runner(work string) http.Handler {
 			http.Error(w, "runner is busy", http.StatusTooManyRequests)
 			return
 		}
-		result, err := execute(r.Context(), work, req.Command)
+		result, err := executeAndNotify(r.Context(), work, req.Command, inspect.notify)
 		if err != nil {
 			http.Error(w, "command could not run", http.StatusInternalServerError)
 			return

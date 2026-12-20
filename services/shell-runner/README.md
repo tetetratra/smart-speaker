@@ -16,6 +16,8 @@ docker compose -f docker-compose.yml -f docker-compose.shell.yml up -d --build
 
 Nix の環境定義とロックファイルは `/workspace/work` に置き、必要に応じて通常のシェルで `nix develop ... -c ...` などを実行します。作業ファイル・ホーム・`/nix` はボリュームに残るため、通常の再起動では消えません。`docker compose down -v` は保存データも削除します。
 
+アプリの「設定画面 → シェル実行環境」では、作業フォルダ直下の `flake.nix`、`shell.nix`、`default.nix` とプロファイルのパッケージ名、作業フォルダとホームのツリーを読み取れます。画面を開いたままにすると、シェルの実行が終わるたびに更新します。対象の Nix ファイルの内容はそのまま表示するので、認証情報は書かないでください。
+
 新しいランナーに ZIP や XML の処理で使う `python3` がなければ、ランナーの Nix プロファイルへ追加します。通常の再起動や再作成ではこのプロファイルが残ります。
 
 ```sh

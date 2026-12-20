@@ -2,7 +2,8 @@ FROM golang:1.25-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY internal/resultfile/*.go ./internal/resultfile/
-COPY services/shell-runner/main.go ./services/shell-runner/
+COPY internal/shellinspect/*.go ./internal/shellinspect/
+COPY services/shell-runner/main.go services/shell-runner/inspect.go ./services/shell-runner/
 RUN CGO_ENABLED=0 go build -trimpath -o /shell-runner ./services/shell-runner
 
 FROM nixos/nix:2.34.6
