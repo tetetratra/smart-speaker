@@ -176,7 +176,7 @@ func (s *Store) AppendToConversation(record types.ConversationRecord) (visible b
 	return true, currentStartID, s.saveLocked(s.records, s.version)
 }
 
-// pastConversation は、読み上げ済みの発話だけで本文を再現できるbrain記録を落とす。
+// pastConversation は、通知とツールの詳細を省き、読み上げ済みの発話と重複するbrain記録を落とす。
 // 再生できなかった回答・外部宛て・過去の出どころ不明の発話は別の記録で代用しない。
 func pastConversation(records []storedRecord) []storedRecord {
 	spoken := map[string]*strings.Builder{}
@@ -194,8 +194,8 @@ func pastConversation(records []storedRecord) []storedRecord {
 		spoken[replyID].WriteString(record.Text)
 	}
 	normalize := func(text string) string { return strings.Join(strings.Fields(text), "") }
-	return slices.DeleteFunc(slices.Clone(records), func(record storedRecord) bool {
-		if record.OmitFromPastHistory {
+	kept := slices.DeleteFunc(slices.Clone(records), func(record storedRecord) bool {
+		if record.OmitFromPastHistory && record.Role != types.RoleTool {
 			return true
 		}
 		delivery := spoken[record.ID]
@@ -205,6 +205,31 @@ func pastConversation(records []storedRecord) []storedRecord {
 		text := normalize(record.Text)
 		return text != "" && text == normalize(delivery.String())
 	})
+	for i := range kept {
+		record := &kept[i]
+		switch record.Role {
+		case types.RoleTool:
+			record.Text = record.Source
+			record.Reference, record.Arguments, record.Output = "", "", ""
+			record.OmitFromPastHistory = false
+			if record.Error != "" {
+				record.Error = "詳細は省略"
+			}
+		case types.RoleSystem:
+			title := strings.TrimSpace(record.Title)
+			if title == "" {
+				title, _, _ = strings.Cut(record.Text, "\n")
+				title = strings.TrimSpace(title)
+			}
+			if title != "" {
+				record.Text, record.Reference = title, ""
+				if record.Error != "" {
+					record.Error = "詳細は省略"
+				}
+			}
+		}
+	}
+	return kept
 }
 
 // saveLocked は画像の実体を除く全記録を、アーカイブ状態と一緒に置き換える。
