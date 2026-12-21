@@ -152,7 +152,7 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 func (s *stage) speak(ctx context.Context, gen types.GenerationID, req types.ResponseRequest) {
 	text := req.Text
 	id := s.addAssistantText(text)
-	s.items[id] = &assistantItem{generation: gen, generated: text, playbackReplyID: req.PlaybackReplyID, usageOrigin: req.UsageReplyID, usageFollowup: req.UsageFollowup}
+	s.items[id] = &assistantItem{responseAuthor: req.ResponseAuthor, generation: gen, generated: text, playbackReplyID: req.PlaybackReplyID, usageOrigin: req.UsageReplyID, usageFollowup: req.UsageFollowup}
 	s.itemOrder = append(s.itemOrder, id)
 	s.pendingOutput[id] = true
 	s.emit(ctx, types.EventResponseText{ResponseText: types.ResponseText{GenerationID: gen, ResponseID: id, ItemID: id, Text: text}})
@@ -199,7 +199,10 @@ func (s *stage) sent(ctx context.Context, frame types.AudioFrame) {
 	}
 	if frame.Final {
 		item.sent += frame.Text
-		record := types.ConversationRecord{ID: fmt.Sprintf("%d/%s", s.epoch, frame.SegmentID), Role: types.RoleAgent, Text: frame.Text, GenerationID: item.generation, Source: types.RealtimeSource, CreatedAt: time.Now()}
+		record := types.ConversationRecord{ID: fmt.Sprintf("%d/%s", s.epoch, frame.SegmentID), Role: types.RoleAgent, Text: frame.Text, GenerationID: item.generation, Source: types.RealtimeSource, ResponseAuthor: item.responseAuthor, CreatedAt: time.Now()}
+		if item.responseAuthor == types.ResponseAuthorBrain && item.usageOrigin != "" {
+			record.Metadata = map[string]any{types.BrainReplyIDMetadataKey: item.usageOrigin}
+		}
 		s.saveRecord(ctx, record, true)
 	}
 }

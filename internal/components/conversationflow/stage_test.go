@@ -103,7 +103,7 @@ func TestVoiceRespondsWithoutBrain(t *testing.T) {
 	s.cfg.Pause.SpeechStopped(time.Hour)
 	s.record(t.Context(), input)
 	gen := s.takeVoiceResponse(t)
-	if req := s.next(t).(types.EventResponseRequest); req.Text != "そうだったんだ。" || req.GenerationID != gen || !resumed(s.cfg.Pause) {
+	if req := s.next(t).(types.EventResponseRequest); req.Text != "そうだったんだ。" || req.ResponseAuthor != types.ResponseAuthorRealtime || req.GenerationID != gen || !resumed(s.cfg.Pause) {
 		t.Fatal(req)
 	}
 	s.settledVoice(t, "u")
@@ -131,7 +131,7 @@ func TestVoiceDelegatesOnceAfterQueuingOptionalReply(t *testing.T) {
 			s.brainSaid(ctx, types.ConversationRecord{ID: "answer", Text: "会議が1件あります。", Reference: "場所は未定。", GenerationID: gen,
 				Metadata: map[string]any{types.BrainRequestMetadataKey: request.RequestID}})
 			got := s.next(t).(types.EventResponseRequest)
-			if got.Text != "会議が1件あります。" || got.Reference != "場所は未定。" || got.GenerationID != gen {
+			if got.Text != "会議が1件あります。" || got.Reference != "場所は未定。" || got.ResponseAuthor != types.ResponseAuthorBrain || got.GenerationID != gen {
 				t.Fatal(got)
 			}
 			s.settledVoice(t, "u")

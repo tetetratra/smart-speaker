@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { conversationEvents, entryTone, historyEntries, whiteboardEvents, type HistoryEntry } from './history.ts'
+import { conversationEvents, entryTone, historyEntries, speechLabel, whiteboardEvents, type HistoryEntry } from './history.ts'
 import type { ConversationRecord } from '../conversation/protocol.ts'
 
 const tool = (id: string, overrides: Record<string, unknown> = {}): HistoryEntry => ({
@@ -125,4 +125,14 @@ test('戻り値の本文によらず引数を表示し、前後の空白と改�
   assert.deepEqual(events.find(event => event.kind === 'board'), {
     id: 'board-a', kind: 'board', content: '- 10:00 会議\n- 13:00 歯医者',
   })
+})
+
+test('発話の出どころが同じでも回答を作ったAIで見出しを分ける', () => {
+  const entries = historyEntries([
+    record('first', { role: 'agent', response_author: 'realtime' }),
+    record('second', { role: 'agent', response_author: 'brain' }),
+    record('old', { role: 'agent' }),
+    record('user', { role: 'user' }),
+  ])
+  assert.deepEqual(entries.map(speechLabel), ['会話AI', '頭脳AI', 'AI', 'ユーザー'])
 })

@@ -33,6 +33,7 @@ type Config struct {
 }
 
 type assistantItem struct {
+	responseAuthor  types.ResponseAuthor
 	generation      types.GenerationID
 	generated, sent string
 	playbackReplyID string

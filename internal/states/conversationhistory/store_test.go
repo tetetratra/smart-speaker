@@ -270,3 +270,53 @@ func TestPassiveEventsLeaveConversationOpenUntilAnInput(t *testing.T) {
 		t.Fatal(chunks)
 	}
 }
+
+func TestPastHistoryDropsOnlyDuplicatedBrainDetail(t *testing.T) {
+	s, path := newTestStore(t)
+	start := time.Unix(10, 0)
+	save := func(r types.ConversationRecord, delta time.Duration) {
+		t.Helper()
+		r.CreatedAt = start.Add(delta)
+		if err := s.Append(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	brain := func(id, text string) types.ConversationRecord {
+		return types.ConversationRecord{ID: id, Role: types.RoleBackground, Source: types.BrainSource, Text: text, Reference: "補足"}
+	}
+	spoken := func(id, reply, text string) types.ConversationRecord {
+		return types.ConversationRecord{ID: id, Role: types.RoleAgent, Source: types.RealtimeSource, ResponseAuthor: types.ResponseAuthorBrain, Text: text, Metadata: map[string]any{types.BrainReplyIDMetadataKey: reply}}
+	}
+	save(types.ConversationRecord{ID: "first", Role: types.RoleUserPost}, 0)
+	save(brain("full", "最初。 次。"), time.Second)
+	save(spoken("s1", "full", "最初。"), 2*time.Second)
+	save(spoken("s2", "full", "次。"), 3*time.Second)
+	save(brain("partial", "同じ一次応答。 残り。"), 4*time.Second)
+	save(spoken("s3", "partial", "同じ一次応答。"), 5*time.Second)
+	save(types.ConversationRecord{ID: "voice", Role: types.RoleAgent, ResponseAuthor: types.ResponseAuthorRealtime, Text: "残り。"}, 6*time.Second)
+	external := brain("external", "別の会話相手への返答。")
+	external.Recipient = "bot"
+	save(external, 7*time.Second)
+	save(brain("old", "最初。 次。"), 8*time.Second)
+	var err error
+	if s, err = NewStore(path); err != nil {
+		t.Fatal(err)
+	}
+	current, n, _ := s.ConversationSnapshot()
+	if n != 0 || len(current) != 9 || current[1].Reference == "" {
+		t.Fatal(current, n)
+	}
+	save(types.ConversationRecord{ID: "next", Role: types.RoleUserPost}, ChunkGap+time.Minute)
+	if s, err = NewStore(path); err != nil {
+		t.Fatal(err)
+	}
+	records, past, boundary := s.ConversationSnapshot()
+	var ids []string
+	for _, r := range records {
+		ids = append(ids, r.ID)
+	}
+	want := []string{"first", "s1", "s2", "partial", "s3", "voice", "external", "old", "next"}
+	if !slices.Equal(ids, want) || past != len(want)-1 || boundary != "next" || records[1].ResponseAuthor != types.ResponseAuthorBrain {
+		t.Fatal(ids, past, boundary)
+	}
+}

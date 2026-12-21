@@ -83,7 +83,7 @@ func (s *stage) finishSilence(ctx context.Context, record types.ConversationReco
 	if noReply || record.Recipient != "" || record.Error != "" || strings.TrimSpace(record.Text) == "" || !s.currentPlaybackSelection(p.peerID, p.selectionRevision) || !s.cfg.Generation.IsCurrent(p.generation) {
 		return
 	}
-	req := types.ResponseRequest{UsageReplyID: record.ID, UsageFollowup: true, GenerationID: p.generation, Text: record.Text, Reference: record.Reference}
+	req := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, UsageFollowup: true, GenerationID: p.generation, Text: record.Text, Reference: record.Reference}
 	if record.Metadata[types.FollowUpOnSilenceKey] == true {
 		s.silence.reply = record
 		s.silence.followups = p.followups + 1

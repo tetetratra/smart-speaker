@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react'
 import type { PlaybackSpeech } from '../conversation/sessionReducer'
 import { createWhiteboardAutoScroll, whiteboardScrollSpeed, WHITEBOARD_FIXED_SPEED, type SpeechTiming, type WhiteboardAutoScroll } from './autoScroll'
-import { conversationEvents, entryTone, whiteboardEvents, type HistoryEntry } from './history'
+import { conversationEvents, entryTone, speechLabel, whiteboardEvents, type HistoryEntry } from './history'
 import { apiURL } from '../../shared/backend'
 import { RoutingMarks } from './RoutingMarks'
 import './Whiteboard.css'
@@ -81,7 +81,7 @@ export function Whiteboard({ tools, pastTools, speech, history = false }: { tool
           }
           const entry = event.entry
           const isSpeech = history && entry.name !== 'http' && entry.kind === 'inbound' && (entry.role === 'user' || entry.role === 'agent')
-          const name = isSpeech ? (entry.role === 'user' ? 'ユーザー' : 'AI') : entry.name
+          const name = isSpeech ? speechLabel(entry) : entry.name
           const title = (isSpeech && entry.kind === 'inbound' ? entry.text : entry.title)?.trim() ||
             (entry.kind === 'inbound' && !entry.text?.trim() && entry.images?.length ? '画像のみ' : undefined)
           const tone = !history && (entry.role === 'user' || entry.role === 'agent') && !entry.error ? 'system' : entryTone(entry)

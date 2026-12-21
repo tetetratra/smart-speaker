@@ -24,7 +24,7 @@ type InboundEntry = {
   started_at: string
 }
 export type HistoryEntry = (ToolEntry | InboundEntry) &
-  Pick<ConversationRecord, 'realtime_context' | 'model_should_respond' | 'user_already_knows' | 'model_already_knows' | 'subscribable' | 'omit_from_past_history'>
+  Pick<ConversationRecord, 'response_author' | 'realtime_context' | 'model_should_respond' | 'user_already_knows' | 'model_already_knows' | 'subscribable' | 'omit_from_past_history'>
 
 // historyEntries は記録から表示用の履歴を組み立てる。
 // ツールの記録（tool）は呼び出しと結果を1件で持つので、引数と出力を出す。
@@ -33,8 +33,8 @@ export type HistoryEntry = (ToolEntry | InboundEntry) &
 // 名前付きのHTTP入力と返答は、折りたたんだまま相手を識別できるよう見出しに添える。
 export function historyEntries(records: Iterable<ConversationRecord>): HistoryEntry[] {
   return [...records].map((record): HistoryEntry => {
-    const { id, role, realtime_context, model_should_respond, user_already_knows, model_already_knows, subscribable, omit_from_past_history } = record
-    const base = { id, role, realtime_context, model_should_respond, user_already_knows, model_already_knows, subscribable, omit_from_past_history }
+    const { id, role, response_author, realtime_context, model_should_respond, user_already_knows, model_already_knows, subscribable, omit_from_past_history } = record
+    const base = { id, role, response_author, realtime_context, model_should_respond, user_already_knows, model_already_knows, subscribable, omit_from_past_history }
     return role === 'tool' ? {
       ...base, kind: 'tool', call_id: record.call_id ?? '', name: record.source,
       title: record.title, arguments: record.arguments ?? '', output: record.output ?? '',
@@ -50,6 +50,13 @@ function conversationTitle(record: ConversationRecord): string | undefined {
   if (record.source === 'http' && record.sender) return `${record.sender}から`
   if (record.source === 'brain' && record.recipient) return `${record.recipient}宛て`
   return record.title
+}
+
+export function speechLabel(entry: HistoryEntry): string {
+  if (entry.role === 'user') return 'ユーザー'
+  if (entry.response_author === 'realtime') return '会話AI'
+  if (entry.response_author === 'brain') return '頭脳AI'
+  return 'AI'
 }
 
 export type EntryTone = 'tool' | 'background' | 'system' | 'failed' | 'user' | 'user_post' | 'agent'
