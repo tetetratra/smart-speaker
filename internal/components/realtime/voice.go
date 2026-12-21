@@ -188,9 +188,9 @@ func (s *stage) voiceResponseDone(ctx context.Context, e serverEvent) {
 	// 書き起こしの記録と、その後の応答は会話の進行係に任せる。
 	s.emit(ctx, types.EventVoiceDecision{
 		Record: types.ConversationInput{ID: recordID, Role: types.RoleUser, Title: "ユーザー: " + result.transcript,
-			Source: types.RealtimeSource, CreatedAt: time.Now(), Record: types.ConversationRecord{Text: result.transcript,
-				GenerationID: p.generation}},
-		Reply: result.reply, DelegateToBrain: result.delegate, Context: p.ctx,
+			Source: types.RealtimeSource, CreatedAt: time.Now(), Record: types.ConversationRecord{Text: result.transcript}},
+		GenerationID: p.generation,
+		Reply:        result.reply, DelegateToBrain: result.delegate, Context: p.ctx,
 	})
 }
 

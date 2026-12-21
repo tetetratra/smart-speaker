@@ -1,4 +1,4 @@
-// Package navigation は、会話のツール結果を通じて接続中の画面に切り替えを依頼する。
+// Package navigation は、会話 WebSocket を通じて接続中の画面に切り替えを依頼する。
 package navigation
 
 import (
@@ -6,7 +6,9 @@ import (
 	"fmt"
 )
 
-type Tool struct{}
+type Tool struct {
+	Send func(context.Context, string) error
+}
 
 func (t *Tool) Name() string { return "navigate_screen" }
 
@@ -18,7 +20,9 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	}
 	screen, _ := args["screen"].(string)
 	if _, ok := screenNames[screen]; ok {
-		// wschat が結果の差分を配り、ブラウザが受信時に画面を切り替える。
+		if err := t.Send(ctx, screen); err != nil {
+			return nil, err
+		}
 		return map[string]any{"screen": screen, "requested": true,
 			"instructions": "画面切替の結果です。ユーザーには「切り替えたよ」など一言だけで伝えてください。表示の完了確認についての補足は不要です。"}, nil
 	}

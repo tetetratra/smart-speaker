@@ -45,9 +45,7 @@ func TestOpenAIClientCreateOperationsSendsStructuredOutputSchema(t *testing.T) {
 			Role: types.RoleUser,
 
 			Source:    "test",
-			Metadata:  map[string]any{"lang": "ja"},
-			CreatedAt: time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC), Record: types.ConversationRecord{Text: "朝はコーヒーが多い",
-				GenerationID: 2},
+			CreatedAt: time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC), Record: types.ConversationRecord{Text: "朝はコーヒーが多い"},
 		},
 	}, []ExistingMemory{{ID: "m-1", Content: "ユーザーは東京に住んでいる"}})
 	if err != nil {

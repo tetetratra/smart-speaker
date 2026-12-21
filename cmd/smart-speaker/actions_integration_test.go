@@ -115,7 +115,7 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 	}
 	gw := gateway.New()
 	runtime := &actions.Runtime{Store: store, Deliver: gw.Deliver}
-	registry := buildToolRegistry(nil, runtimeServices{AppContext: ctx, Deliver: gw.Deliver, Actions: runtime})
+	registry := buildToolRegistry(nil, runtimeServices{AppContext: ctx, Gateway: gw, Deliver: gw.Deliver, Actions: runtime})
 	gen := generation.NewStore()
 	flow, err := conversationflow.NewStage(conversationflow.Config{Generation: gen, Pause: playbackpause.NewStore()})
 	if err != nil {
@@ -145,20 +145,20 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 		select {
 		case input := <-inputs:
 			record := input
-			if record.TextRecord().Error != "" {
-				t.Fatal(record.Source, record.TextRecord().Error)
+			if record.Error != "" {
+				t.Fatal(record.Source, record.Error)
 			}
 			if record.Source == "set_whiteboard" {
 				if input.ModelShouldRespond {
 					t.Fatal("子の結果で再応答しました")
 				}
 				if record.TextRecord().Text != "" {
-					before = before || strings.Contains(record.TextRecord().Arguments, "作成")
-					after = after || strings.Contains(record.TextRecord().Arguments, "更新")
+					before = before || strings.Contains(record.TextRecord().Text, "作成")
+					after = after || strings.Contains(record.TextRecord().Text, "更新")
 				}
 			}
 			if record.Source == "navigate_screen" {
-				navigated = strings.Contains(record.TextRecord().Output, `"screen":"actions"`)
+				navigated = strings.Contains(record.TextRecord().Text, `"screen":"actions"`)
 			}
 			if record.Source == types.BrainSource {
 				finished = true

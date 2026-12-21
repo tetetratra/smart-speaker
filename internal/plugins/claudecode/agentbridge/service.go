@@ -88,9 +88,9 @@ func (s *Service) HandleEvent(ctx context.Context, event Event) error {
 		// 完了・失敗の通知は、何の作業だったかが分かるよう、依頼文を件名にする。
 		prompt.Title = clip(event.Request, maxTitle)
 		if event.Type == EventFailed {
-			record.Error = event.Error
-			if record.Error == "" {
-				record.Error = s.Agent().Text("Claude Codeの作業が失敗しました")
+			prompt.Error = event.Error
+			if prompt.Error == "" {
+				prompt.Error = s.Agent().Text("Claude Codeの作業が失敗しました")
 			}
 		}
 	}
@@ -100,10 +100,12 @@ func (s *Service) HandleEvent(ctx context.Context, event Event) error {
 		prompt.Title = s.Agent().Label() + ": " + prompt.Title
 	}
 	if types.HistoryOnly(event.Context) {
-		record.Text = s.Agent().Text("[過去のClaude Codeの通知]\n"+dataNotice) + "\n" + encode(event)
+		historyEvent := event
+		historyEvent.Context = nil
+		record.Text = s.Agent().Text("[過去のClaude Codeの通知]\n"+dataNotice) + "\n" + encode(historyEvent)
 	}
 	prompt.Record = record
-	if err := s.deliver(ctx, types.ExternalInput(prompt, event.Context)); err != nil {
+	if err := s.deliver(types.WithDeliveryReplyTo(ctx, event.Context), types.ExternalInput(prompt, event.Context)); err != nil {
 		return err
 	}
 	s.rememberEvent(event.EventID)

@@ -64,7 +64,7 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 	} else if !registered {
 		result = map[string]any{"error": "unknown function: " + req.Name}
 	} else {
-		out, err := handler.Run(context.WithValue(context.WithValue(ctx, requestKey{}, req), startedAtKey{}, startedAt), args)
+		out, err := handler.Run(context.WithValue(ctx, requestKey{}, req), args)
 		if err != nil {
 			result = map[string]any{"error": err.Error()}
 		} else {

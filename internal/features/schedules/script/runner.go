@@ -62,7 +62,7 @@ func (r *Runner) run(parent context.Context, id, name, source string, event json
 	}
 	defer func() {
 		if runErr != nil {
-			_ = publish(parent, types.ConversationInput{ID: "end", Role: types.RoleSystem, Title: "スケジュール失敗：" + name, Record: types.ConversationRecord{Text: "[スケジュール失敗: " + name + "] " + runErr.Error(), Error: runErr.Error()}})
+			_ = publish(parent, types.ConversationInput{ID: "end", Role: types.RoleSystem, Title: "スケジュール失敗：" + name, Record: types.ConversationRecord{Text: "[スケジュール失敗: " + name + "] " + runErr.Error()}, Error: runErr.Error()})
 		}
 	}()
 	ctx, cancel := context.WithTimeout(parent, r.timeout)

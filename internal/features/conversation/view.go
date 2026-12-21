@@ -25,20 +25,10 @@ func RecordMessage(input types.ConversationInput) map[string]any {
 	if record, ok := input.Record.(types.ConversationRecord); ok {
 		// 既存のHTTP利用者とWeb画面は本文の項目を行の直下から読む。
 		message["record"] = map[string]string{"kind": "text"}
-		message["generation_id"] = uint64(record.GenerationID)
 		message["text"] = record.Text
-		message["call_id"] = record.CallID
-		message["arguments"] = record.Arguments
-		message["output"] = record.Output
-		message["error"] = record.Error
-		if record.ResponseAuthor != "" {
-			message["response_author"] = record.ResponseAuthor
-		}
-		if !record.StartedAt.IsZero() {
-			message["started_at"] = record.StartedAt
-		}
 	} else if record, err := input.ConversationRecordJSON(); err == nil {
 		message["record"] = record
 	}
+	message["error"] = input.Error
 	return message
 }

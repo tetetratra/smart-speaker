@@ -159,7 +159,7 @@ func TestCompletionInvalidatesPendingPermissionsAndQuotesData(t *testing.T) {
 	}
 	// 失敗だけ Error を埋める。Role と Source は通知の種類によらず同じ。
 	for i, want := range []string{"", "", "作業を中止しました"} {
-		if record := (*delivered)[i]; record.Role != types.RoleBackground || record.Source != "claude_code" || record.TextRecord().Error != want {
+		if record := (*delivered)[i]; record.Role != types.RoleBackground || record.Source != "claude_code" || record.Error != want {
 			t.Fatal(i, record)
 		}
 	}
@@ -263,7 +263,7 @@ func TestHistoryOnlyContextIsPreservedForAllBridgeEvents(t *testing.T) {
 				t.Fatal(*delivered)
 			}
 			prompt := (*delivered)[0]
-			if prompt.ID != "bridge/event" || prompt.ModelShouldRespond || prompt.Metadata["context"] != `{"future":{"items":[1,true]}}` || prompt.Role != types.RoleBackground || !strings.Contains(prompt.TextRecord().Text, "過去のClaude Code") {
+			if prompt.ID != "bridge/event" || prompt.ModelShouldRespond || prompt.Role != types.RoleBackground || !strings.Contains(prompt.TextRecord().Text, "過去のClaude Code") {
 				t.Fatal(prompt)
 			}
 			if strings.Contains(prompt.TextRecord().Text, "ユーザーに尋ね") || strings.Contains(prompt.TextRecord().Text, "短く伝えてください") {

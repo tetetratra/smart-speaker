@@ -3,7 +3,7 @@ import { Whiteboard } from '../features/whiteboard/Whiteboard'
 import { historyEntries } from '../features/whiteboard/history'
 import { SpeechBubble } from '../features/conversation/SpeechBubble'
 import { TextMessageForm } from '../features/conversation/TextMessageForm'
-import { bubbleOf, splitRecords, type SessionState } from '../features/conversation/sessionReducer'
+import { bubbleOf, whiteboardRecords, type SessionState } from '../features/conversation/sessionReducer'
 import type { WakeModeState } from '../features/wakemode/useWakeMode'
 import type { Screen } from './routes'
 import './LiveScreen.css'
@@ -17,7 +17,7 @@ export function LiveScreen(props: {
   navigate: (screen: Screen) => void
 }) {
   const { session, connect, selectDisplay, wakeMode, navigate } = props
-  const tools = useMemo(() => historyEntries(splitRecords([...session.records.values()]).others), [session.records])
+  const tools = useMemo(() => historyEntries(whiteboardRecords([...session.records.values()])), [session.records])
   const bubble = bubbleOf(session)
   const connected = session.connection === 'online'
   const offline = session.connection === 'offline'

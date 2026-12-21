@@ -129,7 +129,7 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 	for _, record := range []types.ConversationInput{
 		{ID: "user", Role: types.RoleUser, CreatedAt: at, Record: types.ConversationRecord{Text: "買い物メモを書いて"}},
 		{ID: "agent", Role: types.RoleAgent, CreatedAt: at, Record: types.ConversationRecord{Text: "書いたよ"}},
-		{ID: "tool", Role: types.RoleTool, Source: "set_whiteboard", Title: "買い物", CreatedAt: at, Record: types.ConversationRecord{CallID: "c1", StartedAt: at, Arguments: `{"content":"牛乳"}`, Output: `{"content":"牛乳"}`}},
+		{ID: "tool", Role: types.RoleTool, Source: "set_whiteboard", Title: "買い物", CreatedAt: at, Record: types.ConversationRecord{Text: `set_whiteboard: {"content":"牛乳"} → {"content":"牛乳"}`}},
 	} {
 		var err error
 		if record.ID == "agent" {
@@ -160,7 +160,7 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 		}
 	}
 	tool := response.Records[2]
-	if tool["retain_title_only"] != true || tool["call_id"] != "c1" || tool["title"] != "買い物" || tool["arguments"] != `{"content":"牛乳"}` || tool["output"] != `{"content":"牛乳"}` || tool["started_at"] == nil {
+	if tool["retain_title_only"] != true || tool["title"] != "買い物" || tool["text"] != `set_whiteboard: {"content":"牛乳"} → {"content":"牛乳"}` || tool["call_id"] != nil || tool["arguments"] != nil || tool["output"] != nil || tool["started_at"] != nil {
 		t.Fatal(tool)
 	}
 }

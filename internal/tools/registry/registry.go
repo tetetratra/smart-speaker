@@ -41,6 +41,7 @@ type entry struct {
 // Config はツールの生成に必要な設定を持ちます。
 type Config struct {
 	AppContext context.Context
+	Navigate   func(context.Context, string) error
 	Actions    *actions.Runtime
 	WakeMode   *wakemode.Store
 	Theme      *theme.Store
@@ -60,12 +61,14 @@ func New(cfg Config) *Registry {
 	var entries []entry
 
 	whiteboardTool := whiteboard.New()
-	navigationTool := &navigation.Tool{}
 	sendText := sendtext.Tool{}
 	toolEntries := []entry{
 		{def: whiteboardTool.Definition(), handler: whiteboardTool},
-		{def: navigationTool.Definition(), handler: navigationTool},
 		{def: sendText.Definition(), handler: sendText},
+	}
+	if cfg.Navigate != nil {
+		t := &navigation.Tool{Send: cfg.Navigate}
+		toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 	}
 	if cfg.History != nil && cfg.Deliver != nil {
 		t := historyimage.Tool{History: cfg.History, Deliver: cfg.Deliver}

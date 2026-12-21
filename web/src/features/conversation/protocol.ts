@@ -14,16 +14,9 @@ export type ConversationRecord = {
   role: string
   text?: string
   source: string
-  response_author?: 'realtime' | 'brain'
   sender?: string
   recipient?: string
-  // 世代のない記録は 0 で届く。
-  generation_id?: number
   title?: string
-  call_id?: string
-  started_at?: string
-  arguments?: string
-  output?: string
   error?: string
   retain_title_only?: boolean
   created_at: string

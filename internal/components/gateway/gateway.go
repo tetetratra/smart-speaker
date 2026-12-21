@@ -4,6 +4,9 @@ package gateway
 
 import (
 	"context"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/graph"
@@ -34,7 +37,21 @@ func (g *Gateway) Deliver(ctx context.Context, input types.ConversationInput) er
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	g.queue.Push(types.EventConversationInput{ConversationInput: input})
+	if input.ID == "" {
+		input.ID = "input/" + uuid.NewString()
+	}
+	if input.CreatedAt.IsZero() {
+		input.CreatedAt = time.Now()
+	}
+	return g.Publish(ctx, types.EventConversationDelivery{ConversationInput: input, ReplyTo: types.DeliveryReplyTo(ctx), ScheduleMetadata: types.ScheduleMetadata(ctx)})
+}
+
+// Publish は履歴を経由しないイベントも同じキューへ積む。
+func (g *Gateway) Publish(ctx context.Context, event types.Event) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	g.queue.Push(event)
 	return nil
 }
 

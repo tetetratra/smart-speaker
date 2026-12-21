@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -40,17 +39,10 @@ func DeliverInput(ctx context.Context, fallback InputDelivery, input types.Conve
 	return deliver(ctx, input)
 }
 
-type startedAtKey struct{}
-
-// CompletionDelivery は呼び出し時の送り先と開始時刻を、会話ターンより長く動く処理に渡す。
+// CompletionDelivery は呼び出し時の送り先を、会話ターンより長く動く処理に渡す。
 func CompletionDelivery(ctx context.Context, deliver InputDelivery) func(context.Context, types.ConversationInput) error {
-	startedAt, _ := ctx.Value(startedAtKey{}).(time.Time)
 	destination := DeliveryContext(ctx)
 	return func(appCtx context.Context, record types.ConversationInput) error {
-		if text, ok := record.Record.(types.ConversationRecord); ok {
-			text.StartedAt = startedAt
-			record.Record = text
-		}
-		return deliver(appCtx, types.ExternalInput(record, destination))
+		return deliver(types.WithDeliveryReplyTo(appCtx, destination), types.ExternalInput(record, destination))
 	}
 }

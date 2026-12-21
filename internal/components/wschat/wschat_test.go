@@ -42,15 +42,19 @@ func TestMessageForAudioSentIncludesSegmentDuration(t *testing.T) {
 	}
 }
 
-// 画面がチャット欄の発話を応答と組にできるよう、記録には世代を載せる。
-func TestMessageForRecordIncludesGeneration(t *testing.T) {
-	msg, _, ok := messageForEvent(types.EventConversationRecordAdded{ConversationInput: types.ConversationInput{ID: "1/user1", Role: types.RoleUser, Record: types.ConversationRecord{Text: "おはよう", GenerationID: 3}}})
+// 履歴は世代を持たず、表示中の発話は同じ WebSocket の別メッセージで世代を伝える。
+func TestLiveUtteranceCarriesGenerationWithoutHistory(t *testing.T) {
+	msg, _, ok := messageForEvent(types.EventConversationRecordAdded{ConversationInput: types.ConversationInput{ID: "1/user1", Role: types.RoleUser, Record: types.ConversationRecord{Text: "おはよう"}}})
 	if !ok {
 		t.Fatal("messageForEvent returned ok=false")
 	}
 	records := msg["records"].([]map[string]any)
-	if msg["type"] != "conversation_records" || len(records) != 1 || records[0]["generation_id"] != uint64(3) || records[0]["role"] != types.RoleUser {
+	if msg["type"] != "conversation_records" || len(records) != 1 || records[0]["generation_id"] != nil || records[0]["role"] != types.RoleUser {
 		t.Fatal(msg)
+	}
+	live, _, ok := messageForEvent(types.EventVoiceDecision{Record: types.ConversationInput{Record: types.ConversationRecord{Text: "おはよう"}}, GenerationID: 3})
+	if !ok || live["type"] != "user_utterance" || live["generation_id"] != types.GenerationID(3) || live["text"] != "おはよう" {
+		t.Fatal(live)
 	}
 }
 

@@ -1,6 +1,7 @@
 package types
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 )
@@ -41,21 +42,41 @@ func HistoryOnly(raw json.RawMessage) bool {
 
 // ExternalInput は、会話の外から届いた入力を、記録係（conversationrecorder）へ渡す形にする。
 // deliveryContext はツールの実行や agent-bridge が運ぶ通知の context（JSON）。
-// history_only なら情報追加だけ、それ以外は応答も依頼する。delivery は制御情報なので履歴には残さず、
-// ほかの項目（スケジュールの識別情報など）は記録の付随情報として残す。
-// Role は送り元が決めて渡す。外から届いた入力はユーザーがまだ知らないので、画面に出す。
+// history_only なら情報追加だけ、それ以外は応答も依頼する。
 func ExternalInput(record ConversationInput, deliveryContext json.RawMessage) ConversationInput {
-	var metadata map[string]json.RawMessage
-	_ = json.Unmarshal(deliveryContext, &metadata)
-	fromSilence := string(metadata[SilenceDeliveryContextKey]) == "true"
-	delete(metadata, "delivery")
-	delete(metadata, SilenceDeliveryContextKey)
-	if len(metadata) > 0 {
-		raw, _ := json.Marshal(metadata)
-		record.Metadata = map[string]any{"context": string(raw)}
+	var control struct {
+		Silence bool `json:"silence_followup"`
 	}
+	_ = json.Unmarshal(deliveryContext, &control)
 	record.External = true
-	return record.WithFlags(ConversationFlags{ModelShouldRespond: !fromSilence && !HistoryOnly(deliveryContext)})
+	return record.WithFlags(ConversationFlags{ModelShouldRespond: !control.Silence && !HistoryOnly(deliveryContext)})
+}
+
+type deliveryReplyToKey struct{}
+type scheduleMetadataKey struct{}
+
+// WithDeliveryReplyTo は通知元が引き継いだ返答先を Gateway まで運ぶ。
+func WithDeliveryReplyTo(ctx context.Context, raw json.RawMessage) context.Context {
+	var control struct {
+		ReplyTo string `json:"reply_to"`
+	}
+	_ = json.Unmarshal(raw, &control)
+	return context.WithValue(ctx, deliveryReplyToKey{}, control.ReplyTo)
+}
+
+func DeliveryReplyTo(ctx context.Context) string {
+	replyTo, _ := ctx.Value(deliveryReplyToKey{}).(string)
+	return replyTo
+}
+
+// WithScheduleMetadata は購読スクリプトへのデータを Gateway まで運ぶ。
+func WithScheduleMetadata(ctx context.Context, metadata map[string]any) context.Context {
+	return context.WithValue(ctx, scheduleMetadataKey{}, metadata)
+}
+
+func ScheduleMetadata(ctx context.Context) map[string]any {
+	metadata, _ := ctx.Value(scheduleMetadataKey{}).(map[string]any)
+	return metadata
 }
 
 // OutputError は、ツールの出力（JSON）の error を、記録の Error に入れる文字列にする。

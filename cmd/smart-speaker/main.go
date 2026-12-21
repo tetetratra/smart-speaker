@@ -298,7 +298,13 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 
 func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *registry.Registry {
 	plugins := services.Plugins
-	reg := registry.New(registry.Config{AppContext: services.AppContext,
+	var navigate func(context.Context, string) error
+	if services.Gateway != nil {
+		navigate = func(ctx context.Context, screen string) error {
+			return services.Gateway.Publish(ctx, types.EventScreenNavigation{Screen: screen})
+		}
+	}
+	reg := registry.New(registry.Config{AppContext: services.AppContext, Navigate: navigate,
 		WakeMode:  services.WakeMode,
 		TTS:       services.TTS,
 		Theme:     services.Theme,
@@ -337,6 +343,7 @@ func wireGraph(g *graph.Graph, s appStages) {
 	connect(g, session, recorder, types.EventConversationInput{})
 	connect(g, response, recorder, types.EventConversationInput{})
 	connect(g, brainNode, recorder, types.EventConversationInput{})
+	connect(g, brainNode, flow, types.EventBrainDecision{})
 	connect(g, recorder, flow, types.EventConversationInput{})
 	connect(g, recorder, response, types.EventConversationInput{})
 	// 会話の時計は、返答したり頭脳AIに任せたりした発話と、タップなどでの半覚醒、リマインダーからの話しかけで進む。
@@ -348,13 +355,15 @@ func wireGraph(g *graph.Graph, s appStages) {
 	// 割り込みと判定して世代を進めたら、画面にも読み上げの停止を知らせる。
 	connect(g, flow, chat, types.EventGenerationChanged{})
 	connect(g, input, flow, types.EventSpeechStart{}, types.EventVoiceDecision{})
+	connect(g, input, chat, types.EventVoiceDecision{})
 	connect(g, response, chat, types.EventPlaybackMarker{})
 	connect(g, chat, flow, types.EventPlaybackAcknowledged{})
 	connect(g, peer, flow, types.EventRTCPeerOutputSink{})
 	gw := add(s.gateway)
-	connect(g, gw, recorder, types.EventConversationInput{})
+	connect(g, gw, flow, types.EventConversationDelivery{})
+	connect(g, gw, chat, types.EventScreenNavigation{})
 	schedule := add(s.schedule)
-	connect(g, recorder, schedule, types.EventConversationInput{})
+	connect(g, flow, schedule, types.EventScheduleTrigger{})
 	connect(g, schedule, recorder, types.EventConversationInput{})
 	connect(g, recorder, chat, types.EventConversationRecordAdded{})
 	output := add(s.output)

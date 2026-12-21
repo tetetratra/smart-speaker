@@ -18,10 +18,8 @@ type recordView struct {
 	ID        string    `json:"id"`
 	Role      string    `json:"role"`
 	Source    string    `json:"source"`
-	CallID    string    `json:"call_id"`
-	StartedAt time.Time `json:"started_at"`
-	Arguments string    `json:"arguments"`
-	Output    string    `json:"output"`
+	CreatedAt time.Time `json:"created_at"`
+	Text      string    `json:"text"`
 }
 
 func TestConversationRecordsOnlySendDiff(t *testing.T) {
@@ -85,11 +83,11 @@ func TestConversationRecordsOnlySendDiff(t *testing.T) {
 	}
 	first, second := connect(), connect()
 	startedAt := time.Now()
-	result := types.ConversationInput{ID: "result", Role: types.RoleBackground, Source: "web_search", Record: types.ConversationRecord{CallID: "c1", Output: long, StartedAt: startedAt}}
+	result := types.ConversationInput{ID: "result", Role: types.RoleBackground, Source: "web_search", CreatedAt: startedAt, Record: types.ConversationRecord{Text: long}}
 	stage.Upstream <- types.EventConversationRecordAdded{ConversationInput: result}
 	for _, conn := range []*websocket.Conn{first, second} {
 		records := read(conn)
-		if len(records) != 1 || records[0].ID != "result" || records[0].Source != "web_search" || records[0].CallID != "c1" || records[0].Output != long || !records[0].StartedAt.Equal(startedAt) {
+		if len(records) != 1 || records[0].ID != "result" || records[0].Source != "web_search" || records[0].Text != long || !records[0].CreatedAt.Equal(startedAt) {
 			t.Fatal("差分が届きません", records)
 		}
 	}
@@ -99,7 +97,7 @@ func TestConversationRecordsOnlySendDiff(t *testing.T) {
 	stage.Upstream <- types.EventConversationRecordAdded{ConversationInput: result}
 	for _, conn := range []*websocket.Conn{first, second, third} {
 		records := read(conn)
-		if len(records) != 1 || records[0].ID != "next-result" || records[0].Output != long {
+		if len(records) != 1 || records[0].ID != "next-result" || records[0].Text != long {
 			t.Fatal("接続後の差分以外が届きました", records)
 		}
 	}

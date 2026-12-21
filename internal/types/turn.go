@@ -2,7 +2,6 @@ package types
 
 import (
 	"context"
-	"encoding/json"
 )
 
 // 会話の流れ（conversationflow）と、頭脳AI（brain）・読み上げ（realtime-response）のやりとり。
@@ -11,7 +10,8 @@ import (
 type BrainRequest struct {
 	RequestID string
 	// Inputは今回応答する記録。同時に届いた別の記録を対象にしないために渡す。
-	Input *ConversationInput
+	Input           *ConversationInput
+	DeliveryReplyTo string
 	// RealtimeHandoff は会話AIから依頼とここまでの応答を引き継いだ場合だけ入る。
 	RealtimeHandoff *RealtimeHandoff
 	// Silence は再生完了後に返答がなく、続きを考える依頼。新しい入力が来ると Context を取り消す。
@@ -31,12 +31,7 @@ func (req BrainRequest) ReplyTo() string {
 	if req.Input.Sender != "" {
 		return req.Input.Sender
 	}
-	contextText, _ := req.Input.Metadata["context"].(string)
-	var context struct {
-		ReplyTo string `json:"reply_to"`
-	}
-	_ = json.Unmarshal([]byte(contextText), &context)
-	return context.ReplyTo
+	return req.DeliveryReplyTo
 }
 
 type SilenceFollowup struct {
@@ -74,6 +69,7 @@ type EventResponseRequest struct{ ResponseRequest }
 // 次の発話や端末切替で Context が取り消されたら、返答や委譲を行わない。
 type EventVoiceDecision struct {
 	Record          ConversationInput
+	GenerationID    GenerationID
 	Reply           string
 	DelegateToBrain bool
 	Context         context.Context
@@ -98,17 +94,14 @@ const SessionStartSource = "realtime_session"
 // BrainSource は、頭脳AIが出した「話す内容」の記録の Source。
 const BrainSource = "brain"
 
-// BrainRequestMetadataKey は、頭脳AIの話す内容の記録に、どの依頼への答えかを入れる Metadata のキー。
-const BrainRequestMetadataKey = "brain_request"
+// EventBrainDecision は応答の進行にだけ使う情報を頭脳AIから会話の進行係へ渡す。
+type EventBrainDecision struct {
+	Record                           ConversationInput
+	RequestID                        string
+	GenerationID                     GenerationID
+	Reference                        string
+	NoReply, FollowUpOnSilence, Wake bool
+	UsageInputID, UsageSource        string
+}
 
-// BrainNoReplyMetadataKey は、頭脳AIが明示的に無応答を選んだことを示す。
-const BrainNoReplyMetadataKey = "brain_no_reply"
-
-// FollowUpOnSilenceKey は頭脳AIが今回の返答について無音の通知を希望したことを示す。
-const FollowUpOnSilenceKey = "follow_up_on_silence"
-
-// WakeMetadataKey は、頭脳AIの答えを話すときに半覚醒にすることを伝える Metadata のキー。値は true。
-const WakeMetadataKey = "wake"
-
-const UsageOriginMetadataKey = "usage_origin"
-const UsageSourceMetadataKey = "usage_source"
+func (EventBrainDecision) isEvent() {}

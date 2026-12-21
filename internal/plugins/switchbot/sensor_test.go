@@ -29,14 +29,17 @@ func TestSensorWatcherDeliversChangedLevels(t *testing.T) {
 	defer server.Close()
 
 	var got []types.ConversationInput
-	watcher := newSensorWatcher(newTestClient(server), "hub-device", func(_ context.Context, input types.ConversationInput) error {
+	var metadata []map[string]any
+	watcher := newSensorWatcher(newTestClient(server), "hub-device", func(ctx context.Context, input types.ConversationInput) error {
 		got = append(got, input)
+		metadata = append(metadata, types.ScheduleMetadata(ctx))
 		return nil
 	})
 	check := func(b map[string]any, want ...string) {
 		t.Helper()
 		body = b
 		got = nil
+		metadata = nil
 		watcher.check(context.Background())
 		var texts []string
 		for _, input := range got {
@@ -52,10 +55,10 @@ func TestSensorWatcherDeliversChangedLevels(t *testing.T) {
 	first := got[0]
 	if first.Source != TemperatureSource || first.Title != "室温 25℃" || !first.Subscribable ||
 		first.ModelShouldRespond || first.ModelAlreadyKnows || first.UserAlreadyKnows || !first.External ||
-		first.Role != types.RoleSystem || first.Metadata["temperature"] != 24.6 {
+		first.Role != types.RoleSystem || metadata[0]["temperature"] != 24.6 {
 		t.Fatalf("温度の記録 = %#v", first)
 	}
-	if light := got[2]; light.Source != LightSource || light.Title != "明るさ 4/20" || light.Metadata["light_level"] != 3.0 {
+	if light := got[2]; light.Source != LightSource || light.Title != "明るさ 4/20" || metadata[2]["light_level"] != 3.0 {
 		t.Fatalf("明るさの記録 = %#v", light)
 	}
 

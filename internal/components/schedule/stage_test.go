@@ -30,15 +30,12 @@ func TestSubscribableRecordRunsMatchingSchedule(t *testing.T) {
 	s := New(service)
 	go s.Stage().Run(ctx)
 	created := time.Date(2026, 11, 15, 18, 0, 0, 0, time.UTC)
-	record := types.ConversationInput{Source: "user_location", Title: "自宅", Metadata: map[string]any{"place": "自宅", "previous_place": "会社"}, CreatedAt: created, Record:
-	// 購読可能でない記録や、Source の違う記録では動かない。
-	types.ConversationRecord{Text: "変わった"}}
-
-	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: record}
+	record := types.EventScheduleTrigger{Source: "user_location", Title: "自宅", Text: "変わった", Metadata: map[string]any{"place": "自宅", "previous_place": "会社"}, CreatedAt: created}
+	s.Stage().Upstream <- types.EventConversationInput{}
 	other := record
 	other.Source = "web_search"
-	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: other.WithFlags(types.ConversationFlags{Subscribable: true})}
-	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: record.WithFlags(types.ConversationFlags{Subscribable: true})}
+	s.Stage().Upstream <- other
+	s.Stage().Upstream <- record
 	select {
 	case d := <-ran:
 		var payload map[string]any

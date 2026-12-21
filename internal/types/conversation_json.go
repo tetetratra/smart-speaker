@@ -55,11 +55,17 @@ func (input *ConversationInput) UnmarshalJSON(data []byte) error {
 	sm := ConversationInput(wire.conversationInputJSON)
 	switch tag.Kind {
 	case "text":
-		var record ConversationRecord
+		var record struct {
+			ConversationRecord
+			Error string
+		}
 		if err := json.Unmarshal(wire.Record, &record); err != nil {
 			return err
 		}
-		sm.Record = record
+		sm.Record = record.ConversationRecord
+		if sm.Error == "" {
+			sm.Error = record.Error
+		}
 	case "media":
 		var record ConversationMediaRecord
 		if err := json.Unmarshal(wire.Record, &record); err != nil {

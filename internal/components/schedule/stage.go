@@ -1,5 +1,5 @@
 // Package schedule は、スケジュールをグラフに載せるコンポーネント。
-// 時刻で動くスケジュールに加えて、記録係（conversationrecorder）から届いた購読可能な記録で動くスケジュールを動かす。
+// 時刻で動くスケジュールに加えて、Gateway から届いた購読可能なイベントで動くスケジュールを動かす。
 // スケジュールの実行結果（開始・remind・ツールの呼び出しと結果・スクリプトの失敗）は、gateway を通さず記録係（conversationrecorder）へ直接送る。
 package schedule
 
@@ -21,13 +21,13 @@ type Stage struct {
 	node    *graph.Stage
 	service *schedules.Service
 	// records は、届いた購読可能な記録の待機列。スケジュールの実行中もグラフからの受け取りを止めないために使う。
-	records *eventqueue.Queue[types.ConversationInput]
+	records *eventqueue.Queue[types.EventScheduleTrigger]
 	// outputs は、記録係（conversationrecorder）へ送るスケジュールの実行結果の待機列。
 	outputs *eventqueue.Queue[types.Event]
 }
 
 func New(service *schedules.Service) *Stage {
-	s := &Stage{service: service, records: eventqueue.New[types.ConversationInput](nil), outputs: eventqueue.New[types.Event](nil)}
+	s := &Stage{service: service, records: eventqueue.New[types.EventScheduleTrigger](nil), outputs: eventqueue.New[types.Event](nil)}
 	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s
 }
@@ -63,9 +63,9 @@ func (s *Stage) run(ctx context.Context) {
 			if !ok {
 				return
 			}
-			// 記録係（conversationrecorder）からは、会話に入る記録がすべて届く。購読可能なものだけを扱う。
-			if input, ok := e.(types.EventConversationInput); ok && input.Subscribable {
-				s.records.Push(input.ConversationInput)
+			// Gateway からは、購読スクリプトの実行に必要なイベントだけが届く。
+			if input, ok := e.(types.EventScheduleTrigger); ok {
+				s.records.Push(input)
 			}
 		}
 	}()
@@ -93,8 +93,8 @@ func (s *Stage) run(ctx context.Context) {
 	}
 }
 
-func (s *Stage) handle(ctx context.Context, record types.ConversationInput) {
-	payload, err := json.Marshal(recordPayload{Source: record.Source, Title: record.Title, Text: record.TextRecord().Text, Metadata: record.Metadata, CreatedAt: record.CreatedAt})
+func (s *Stage) handle(ctx context.Context, record types.EventScheduleTrigger) {
+	payload, err := json.Marshal(recordPayload{Source: record.Source, Title: record.Title, Text: record.Text, Metadata: record.Metadata, CreatedAt: record.CreatedAt})
 	if err != nil {
 		log.Printf("スケジュール: 記録の中身を JSON にできません source=%s: %v", record.Source, err)
 		return

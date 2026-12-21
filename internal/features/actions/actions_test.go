@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -76,7 +75,7 @@ func TestNestedPrivateActionUsesNormalToolHistory(t *testing.T) {
 		t.Fatal(*records)
 	}
 	for _, record := range *records {
-		if record.ModelShouldRespond || record.Subscribable || strings.Contains(record.TextRecord().Output, "instructions") {
+		if record.ModelShouldRespond || record.Subscribable || strings.Contains(record.TextRecord().Text, "instructions") {
 			t.Fatal(record)
 		}
 	}
@@ -160,7 +159,7 @@ func TestScheduleCollectsNestedFailuresEvenWhenHandled(t *testing.T) {
 	}
 }
 
-func TestScheduleRecordsActionsInCallOrder(t *testing.T) {
+func TestScheduleRecordsActionsInResultOrder(t *testing.T) {
 	for _, code := range []string{
 		`nested_note(args); return nested_note({text: ""});`,
 		`[args, {text: ""}].map(value => nested_note(value)); return {};`,
@@ -183,20 +182,15 @@ func TestScheduleRecordsActionsInCallOrder(t *testing.T) {
 			var calls []types.ConversationInput
 			for _, input := range *records {
 				if input.Role == types.RoleTool {
-					if input.TextRecord().StartedAt.IsZero() {
-						t.Fatal("呼び出し時刻がありません", input)
-					}
 					calls = append(calls, input)
 				}
 			}
-			// 結果は子から届くが、画面では親・子・内蔵関数を呼び出し順の1列に並べる。
-			sort.SliceStable(calls, func(i, j int) bool { return calls[i].TextRecord().StartedAt.Before(calls[j].TextRecord().StartedAt) })
 			var names []string
 			for _, call := range calls {
 				names = append(names, call.Source)
 			}
-			want := []string{"parent_note", "nested_note", "set_whiteboard", "nested_note", "set_whiteboard"}
-			if !reflect.DeepEqual(names, want) || calls[len(calls)-1].TextRecord().Error == "" {
+			want := []string{"set_whiteboard", "nested_note", "set_whiteboard", "nested_note", "parent_note"}
+			if !reflect.DeepEqual(names, want) || calls[2].Error == "" {
 				t.Fatal(calls)
 			}
 		})

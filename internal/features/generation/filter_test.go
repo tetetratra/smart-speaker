@@ -70,7 +70,7 @@ func TestEnqueueDropsStaleResultsAndPreservesOtherEvents(t *testing.T) {
 		q.Push(stale)
 	}
 	control := types.EventRealtimeStatus{RealtimeStatus: types.RealtimeStatus{Status: "connected"}}
-	history := types.EventConversationRecordAdded{ConversationInput: types.ConversationInput{ID: "history", Record: types.ConversationRecord{GenerationID: 1}}}
+	history := types.EventConversationRecordAdded{ConversationInput: types.ConversationInput{ID: "history", Record: types.ConversationRecord{}}}
 	current := types.EventTimelineItem{TimelineItem: types.TimelineItem{GenerationID: 2}}
 	end := types.EventAgentTimelineEnd{AgentTimelineEnd: types.AgentTimelineEnd{GenerationID: 2}}
 	q.Push(control)
