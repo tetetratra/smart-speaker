@@ -146,7 +146,7 @@ func (s *stage) voiceReplied(ctx context.Context, input types.ConversationRecord
 	s.emit(ctx, types.EventConversationActive{Source: "voice", RecordID: input.ID})
 
 	if reply.Text != "" {
-		s.emit(ctx, types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: gen, Text: reply.Text, UsageReplyID: input.ID}})
+		s.emit(ctx, types.EventResponseRequest{ResponseRequest: types.ResponseRequest{ResponseAuthor: types.ResponseAuthorRealtime, GenerationID: gen, Text: reply.Text, UsageReplyID: input.ID}})
 	}
 	if !reply.DelegateToBrain {
 		s.release(ctx)
@@ -187,7 +187,7 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 			s.endTurn(ctx)
 			return
 		}
-		answer := types.ResponseRequest{UsageReplyID: record.ID, GenerationID: t.generation, Text: record.Text, Reference: record.Reference,
+		answer := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, GenerationID: t.generation, Text: record.Text, Reference: record.Reference,
 			PlaybackReplyID: s.trackPlayback(requestID, record)}
 		s.emit(ctx, types.EventResponseRequest{ResponseRequest: answer})
 		s.endTurn(ctx)
@@ -201,7 +201,7 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 	wake, _ := record.Metadata[types.WakeMetadataKey].(bool)
 	origin, _ := record.Metadata[types.UsageOriginMetadataKey].(string)
 	source, _ := record.Metadata[types.UsageSourceMetadataKey].(string)
-	req := types.ResponseRequest{UsageReplyID: record.ID, UsageInputID: origin, UsageSource: source, Text: record.Text, Reference: record.Reference, NewGeneration: true, Wake: wake,
+	req := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, UsageInputID: origin, UsageSource: source, Text: record.Text, Reference: record.Reference, NewGeneration: true, Wake: wake,
 		PlaybackReplyID: s.trackPlayback(requestID, record)}
 	if s.turn != nil {
 		s.held = append(s.held, req)

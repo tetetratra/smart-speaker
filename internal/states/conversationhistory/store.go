@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -163,9 +164,7 @@ func (s *Store) AppendToConversation(record types.ConversationRecord) (visible b
 			return false, currentStartID, nil
 		}
 		if startsConversation(record) && record.CreatedAt.Sub(s.lastConversationActivity()) >= ChunkGap {
-			kept := slices.DeleteFunc(slices.Clone(s.records[s.currentStart:]), func(old storedRecord) bool {
-				return old.OmitFromPastHistory
-			})
+			kept := pastConversation(s.records[s.currentStart:])
 			s.records = append(slices.Clone(s.records[:s.currentStart]), kept...)
 			s.currentStart = len(s.records)
 			currentStartID = record.ID
@@ -175,6 +174,37 @@ func (s *Store) AppendToConversation(record types.ConversationRecord) (visible b
 	}
 	s.records = append(s.records, storedRecord{ConversationRecord: cloneRecord(record)})
 	return true, currentStartID, s.saveLocked(s.records, s.version)
+}
+
+// pastConversation は、読み上げ済みの発話だけで本文を再現できるbrain記録を落とす。
+// 再生できなかった回答・外部宛て・過去の出どころ不明の発話は別の記録で代用しない。
+func pastConversation(records []storedRecord) []storedRecord {
+	spoken := map[string]*strings.Builder{}
+	for _, record := range records {
+		if record.Role != types.RoleAgent || record.ResponseAuthor != types.ResponseAuthorBrain {
+			continue
+		}
+		replyID, _ := record.Metadata[types.BrainReplyIDMetadataKey].(string)
+		if replyID == "" {
+			continue
+		}
+		if spoken[replyID] == nil {
+			spoken[replyID] = new(strings.Builder)
+		}
+		spoken[replyID].WriteString(record.Text)
+	}
+	normalize := func(text string) string { return strings.Join(strings.Fields(text), "") }
+	return slices.DeleteFunc(slices.Clone(records), func(record storedRecord) bool {
+		if record.OmitFromPastHistory {
+			return true
+		}
+		delivery := spoken[record.ID]
+		if record.Role != types.RoleBackground || record.Source != types.BrainSource || record.Recipient != "" || record.Error != "" || delivery == nil {
+			return false
+		}
+		text := normalize(record.Text)
+		return text != "" && text == normalize(delivery.String())
+	})
 }
 
 // saveLocked は画像の実体を除く全記録を、アーカイブ状態と一緒に置き換える。

@@ -14,6 +14,7 @@ export type ConversationRecord = {
   text: string
   images?: { id: string; media_type: string; size: number }[] | null
   source: string
+  response_author?: 'realtime' | 'brain'
   sender?: string
   recipient?: string
   // 世代のない記録は 0 で届く。

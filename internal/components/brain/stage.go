@@ -221,7 +221,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				// 音声から委譲された場合だけ、待機を解除するための背景記録を流す。
 				s.emit(ctx, types.ConversationRecord{
 					ID: "brain/" + req.RequestID + "/no-reply", Role: types.RoleBackground,
-					Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(), GenerationID: req.GenerationID,
+					Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(), GenerationID: req.GenerationID, OmitFromPastHistory: true,
 					Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.BrainNoReplyMetadataKey: true},
 				}, true)
 				return

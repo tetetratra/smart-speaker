@@ -51,6 +51,7 @@ type RealtimeHandoff struct {
 
 // ResponseRequest は、文をRealtimeの会話に足して、そのまま読み上げる依頼。
 type ResponseRequest struct {
+	ResponseAuthor                          ResponseAuthor
 	UsageReplyID, UsageInputID, UsageSource string
 	UsageFollowup                           bool
 	GenerationID                            GenerationID

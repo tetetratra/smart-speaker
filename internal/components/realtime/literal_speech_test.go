@@ -14,8 +14,8 @@ import (
 func TestRequestWithTextSpeaksIt(t *testing.T) {
 	s := newTestStage(t)
 	gen := s.cfg.Generation.Current()
-	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: gen, Text: "予定をのぞいてみるね"}})
-	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: gen, Text: "会議が1件あるよ。"}})
+	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: gen, ResponseAuthor: types.ResponseAuthorRealtime, Text: "予定をのぞいてみるね"}})
+	s.handle(context.Background(), types.EventResponseRequest{ResponseRequest: types.ResponseRequest{GenerationID: gen, ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: "brain/test", Text: "会議が1件あるよ。"}})
 	create := popCommand(t, s, "conversation.item.create")
 	item := create["item"].(map[string]any)
 	id := item["id"].(string)
@@ -40,7 +40,14 @@ func TestRequestWithTextSpeaksIt(t *testing.T) {
 	noCommand(t, s)
 	s.sent(context.Background(), types.AudioFrame{GenerationID: gen, ItemID: id, SegmentID: id + "/0", Final: true, Text: "予定をのぞいてみるね"})
 	record := (<-s.response.Downstream).(types.EventConversationInput).Record
-	if record.Role != types.RoleAgent || record.Text != "予定をのぞいてみるね" || record.ID != fmt.Sprintf("%d/%s/0", s.epoch, id) {
+	if record.Role != types.RoleAgent || record.ResponseAuthor != types.ResponseAuthorRealtime || len(record.Metadata) != 0 || record.Text != "予定をのぞいてみるね" || record.ID != fmt.Sprintf("%d/%s/0", s.epoch, id) {
 		t.Fatal(record)
 	}
+	brainID := answerText.ItemID
+	s.sent(context.Background(), types.AudioFrame{GenerationID: gen, ItemID: brainID, SegmentID: brainID + "/0", Final: true, Text: answerText.Text})
+	spoken := (<-s.response.Downstream).(types.EventConversationInput).Record
+	if spoken.ResponseAuthor != types.ResponseAuthorBrain || spoken.Source != types.RealtimeSource || spoken.Metadata[types.BrainReplyIDMetadataKey] != "brain/test" {
+		t.Fatal(spoken)
+	}
+
 }

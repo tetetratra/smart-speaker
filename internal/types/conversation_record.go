@@ -26,6 +26,17 @@ const (
 // Role は送り元の種類で決める。スケジュールから呼ばれたか（history_only）では変えない。
 // 古い履歴ファイルには tool_call / tool_result の記録が残っているが、変換はしない。
 
+// ResponseAuthor は発話を作ったAI。音声を配信する Source とは別。
+type ResponseAuthor string
+
+const (
+	ResponseAuthorRealtime ResponseAuthor = "realtime"
+	ResponseAuthorBrain    ResponseAuthor = "brain"
+)
+
+// BrainReplyIDMetadataKey は発話と重複する元のbrain記録を特定するための内部キー。
+const BrainReplyIDMetadataKey = "brain_reply_id"
+
 // ConversationRecord は LLM に渡す会話履歴の1件です。
 type ConversationRecord struct {
 	ID   string
@@ -40,9 +51,10 @@ type ConversationRecord struct {
 	GenerationID GenerationID
 	// Source は記録の中身を作った機能。ツールの記録ならツール名、それ以外は schedule・claude_code・realtime など。
 	// ツール名に合わせて、スネークケースの1語にする。
-	Source    string
-	Metadata  map[string]any
-	CreatedAt time.Time
+	Source         string
+	ResponseAuthor ResponseAuthor `json:"response_author,omitempty"`
+	Metadata       map[string]any
+	CreatedAt      time.Time
 	// 記録時の ConversationInput のフラグ。nil は古い記録に項目がなく、値が分からないことを表す。
 	ModelAlreadyKnows  *bool `json:"model_already_knows,omitempty"`
 	ModelShouldRespond *bool `json:"model_should_respond,omitempty"`
