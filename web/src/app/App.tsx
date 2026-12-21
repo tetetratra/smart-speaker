@@ -1,6 +1,7 @@
 import React, { useCallback } from 'react'
 import { useVoiceSession } from '../features/conversation/useVoiceSession'
 import { useWakeMode } from '../features/wakemode/useWakeMode'
+import { useScreenSocket } from '../shared/useScreenSocket'
 import { useTheme } from '../features/theme/useTheme'
 import { PageNavigationContext } from '../shared/ui/PageLayout'
 import { UsageScreen } from '../features/aiusage/UsageScreen'
@@ -20,7 +21,8 @@ import { ShellInspectorScreen } from '../plugins/shell/ShellInspectorScreen'
 export function App() {
   const [screen, navigate] = useScreen()
   const [playbackVolumeLevel, setPlaybackVolumeLevel] = usePlaybackVolume()
-  const theme = useTheme()
+  const screenSocket = useScreenSocket()
+  const theme = useTheme(screenSocket)
   const onMessage = useCallback((message: unknown) => {
     const next = screenFromMessage(message)
     if (next) navigate(next)
@@ -36,7 +38,7 @@ export function App() {
       </div>
       {screen === 'history' && <ConversationHistoryScreen records={voice.state.records} currentConversationStartId={voice.state.currentConversationStartId} connection={voice.state.connection} onBack={goLive} />}
       {screen === 'usage' && <UsageScreen onBack={goLive} />}
-      {screen === 'shell' && <ShellInspectorScreen onBack={goLive} />}
+      {screen === 'shell' && <ShellInspectorScreen watch={screenSocket.watch} onBack={goLive} />}
       {screen === 'memory' && <MemoryScreen onBack={goLive} />}
       {screen === 'actions' && <ActionScreen onBack={goLive} />}
       {screen === 'schedules' && <ScheduleScreen onBack={goLive} />}

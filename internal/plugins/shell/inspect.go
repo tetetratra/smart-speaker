@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/shellinspect"
 )
 
@@ -27,7 +28,6 @@ func inspectionTransport(socket string) *http.Transport {
 
 func (p *Plugin) RegisterHTTP(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/shell/status", p.status)
-	mux.HandleFunc("GET /api/shell/updates", p.updates)
 }
 
 // inspectionResponse はパスと宛先を画面から受け取らない。リダイレクトやブラウザーの認証情報も渡さない。
@@ -77,42 +77,58 @@ func (p *Plugin) status(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(status)
 }
 
-func (p *Plugin) updates(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	if r.URL.RawQuery != "" {
-		http.Error(w, "パスは指定できません", http.StatusBadRequest)
-		return
-	}
+func (p *Plugin) ResourceWatches() map[string]plugin.WatchResource {
 	if p.socket == "" {
-		w.WriteHeader(http.StatusNoContent)
-		return
+		return nil
 	}
-	ctx, cancel := context.WithCancel(r.Context())
+	return map[string]plugin.WatchResource{"shell.status": p.watchUpdates}
+}
+
+func (p *Plugin) watchUpdates(ctx context.Context, notify func(bool)) {
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(p.ctx, cancel)
 	defer stop()
+	// 切れたのがランナー側だけなら、テーマを含む画面の接続まで切らず、購読だけを再接続する。
+	for attempt := 0; ctx.Err() == nil; attempt++ {
+		if p.consumeUpdates(ctx, notify) {
+			attempt = 0
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		notify(false)
+		if attempt >= 8 {
+			return
+		}
+		timer := time.NewTimer(time.Second << attempt)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+}
+
+func (p *Plugin) consumeUpdates(ctx context.Context, notify func(bool)) bool {
 	body, err := p.inspectionResponse(ctx, shellinspect.UpdatesPath, "text/event-stream")
 	if err != nil {
-		http.Error(w, "シェル実行環境の更新に接続できません", http.StatusBadGateway)
-		return
+		return false
 	}
 	defer body.Close()
-	w.Header().Set("Content-Type", "text/event-stream")
 	scan := bufio.NewScanner(body)
 	scan.Buffer(make([]byte, 128), 128)
+	received := false
 	for scan.Scan() {
 		if scan.Text() == "" {
 			continue
 		}
 		if scan.Text() != shellinspect.UpdateLine {
-			return
+			break
 		}
-		// ランナーからは固定の通知だけを転送する。ファイル名・本文や任意のイベントは載せない。
-		if _, err := fmt.Fprint(w, shellinspect.UpdateLine+"\n\n"); err != nil {
-			return
-		}
-		if err := http.NewResponseController(w).Flush(); err != nil {
-			return
-		}
+		received = true
+		notify(true)
 	}
+	return received
 }
