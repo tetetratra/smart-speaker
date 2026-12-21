@@ -32,3 +32,8 @@ test('見出しだけを残す記録にだけゴミ箱を出す', () => {
   const entries = historyEntries([record, { ...record, retain_title_only: false }, { ...record, retain_title_only: true }])
   assert.deepEqual(entries.map(entry => activeRoutingMarks(entry).map(mark => mark.key)), [[], [], ['retain_title_only']])
 })
+
+test('AI側の処理の印はAIが生成と表示する', () => {
+  const [mark] = activeRoutingMarks({ role: 'system', model_already_knows: true })
+  assert.equal(mark.label, 'AIが生成')
+})
