@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -237,8 +238,12 @@ func testImageResponse(t *testing.T, respond *bool) {
 		if actual.Bounds().Size() != image.Pt(480, 960) || color.RGBAModel.Convert(actual.At(240, 480)) != (color.RGBA{R: 255, A: 255}) {
 			t.Fatal("大きい画像の縦横比か内容が違います", actual.Bounds())
 		}
-		if !strings.Contains(text.String(), "user_post(text_input):") {
-			t.Fatal("投稿がユーザー入力として頭脳AIへ渡りません", text.String())
+		want := "user_post(text_input) 見出し=" + strconv.Quote(record.Title)
+		if record.Text != "" {
+			want += ": " + record.Text
+		}
+		if record.Title == "" || !strings.Contains(text.String(), want+"\n") {
+			t.Fatal("投稿の種類・見出し・本文が頭脳AIに渡りません", text.String())
 		}
 		// 本文の直後に、ID付きの画像が順に並ぶ。後続の返信や発話の後ろにまとめて送らない。
 		first := imagePositions[0]
