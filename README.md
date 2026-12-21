@@ -282,7 +282,7 @@ flowchart LR
     recorder -->|"EventConversationInput<br/>保存した記録"| flow
     flow -->|"EventConversationActive<br/>会話AIが返答するか、頭脳AIに任せた"| clock
     rtIn -->|"EventConversationActive<br/>タップでの半覚醒・リマインダーからの話しかけ"| clock
-    clock -->|"TalkAction<br/>会話のたびに最後の会話の時刻を知らせる<br/>（張り直すかは realtime-session が決める）"| rtSession
+    clock -->|"TalkAction<br/>最後の会話時刻を通知"| rtSession
     rtSession -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>会話AIの文脈が変わる目印"| recorder
     clock -->|"IdleAction<br/>会話が途切れたら、古い会話をメモリ化させる"| memoryCreator
     chat -->|"EventPlaybackAcknowledged<br/>会話する端末からの再生完了確認"| flow
