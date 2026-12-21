@@ -44,21 +44,6 @@ func TestHistoryOnlyReminderDoesNotRequestResponse(t *testing.T) {
 	s.none(t)
 }
 
-func TestRealtimeReceivesOnlyOptedInText(t *testing.T) {
-	s := testStage()
-	input := types.EventConversationInput{ConversationInput: types.ConversationInput{
-		Record: types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "参考情報"},
-	}}
-	s.handle(t.Context(), input)
-	s.none(t) // 出どころや本文から、明示されなかったフラグを補わない。
-	input.RealtimeContext = true
-	s.handle(t.Context(), input)
-	if got := s.next(t).(types.EventConversationInput); !got.RealtimeContext || got.ModelShouldRespond {
-		t.Fatal(got)
-	}
-	s.none(t)
-}
-
 // resumed は、一時停止が解けているかを、一時停止の hook を付けたステージで音声フレームを受け取れるかで確かめる。
 func resumed(pause *playbackpause.Store) bool {
 	st := &graph.Stage{Upstream: make(chan types.Event, 1)}
@@ -70,10 +55,64 @@ func resumed(pause *playbackpause.Store) bool {
 	return ok
 }
 
-func spokenInput(ctx context.Context, id, text, reply string, gen types.GenerationID, delegate bool) types.ConversationInput {
-	return types.ConversationInput{
-		Record:            types.ConversationRecord{ID: id, Role: types.RoleUser, Source: types.RealtimeSource, Text: text, GenerationID: gen},
-		ModelAlreadyKnows: true, VoiceReply: &types.VoiceReply{Text: reply, DelegateToBrain: delegate, Context: ctx},
+func spokenInput(ctx context.Context, id, text, reply string, gen types.GenerationID, delegate bool) types.EventVoiceDecision {
+	return types.EventVoiceDecision{
+		Record: types.ConversationRecord{ID: id, Role: types.RoleUser, Source: types.RealtimeSource, Text: text, GenerationID: gen},
+		Reply:  reply, DelegateToBrain: delegate, Context: ctx,
+	}
+}
+
+// recordVoice は、記録係に渡したイベントがそのまま戻ってくるところまで進める。
+func (s *stage) recordVoice(t *testing.T, ctx context.Context, input types.EventVoiceDecision) {
+	t.Helper()
+	s.handle(ctx, input)
+	record, ok := s.next(t).(types.EventConversationInput)
+	if !ok || record.Record.ID != input.Record.ID || record.Record.Text != input.Record.Text || !record.ModelAlreadyKnows || record.ModelShouldRespond {
+		t.Fatal(record)
+	}
+	s.none(t)
+	s.handle(ctx, record)
+}
+
+func TestVoiceDecisionWaitsForOwnRecord(t *testing.T) {
+	s := testStage()
+	ctx := t.Context()
+	result := spokenInput(ctx, "u", "明日の予定は？", "確認するね。", s.cfg.Generation.Current(), true)
+	s.handle(ctx, result)
+	record := s.next(t).(types.EventConversationInput)
+	s.none(t)
+
+	other := record
+	other.Record.ID = "other"
+	s.handle(ctx, other)
+	s.none(t)
+
+	s.handle(ctx, record)
+	s.takeVoiceResponse(t)
+	if got := s.next(t).(types.EventResponseRequest); got.Text != result.Reply {
+		t.Fatal(got)
+	}
+	if got := s.next(t).(types.EventBrainRequest); got.Input == nil || got.Input.ID != result.Record.ID {
+		t.Fatal(got)
+	}
+	s.handle(ctx, record)
+	s.none(t)
+}
+
+func TestVoiceDecisionCanceledWhileWaitingForRecord(t *testing.T) {
+	s := testStage()
+	ctx := t.Context()
+	voice, cancel := context.WithCancel(ctx)
+	result := spokenInput(voice, "u", "古い依頼", "確認するね。", s.cfg.Generation.Current(), true)
+	s.handle(ctx, result)
+	record := s.next(t).(types.EventConversationInput)
+	cancel()
+
+	s.handle(ctx, record)
+	s.settledVoice(t, "u")
+	s.none(t)
+	if len(s.voiceDecisions) != 0 || s.cfg.Generation.Current() != result.Record.GenerationID {
+		t.Fatal("取り消された発話のために世代を進めたか、判定を保持した")
 	}
 }
 
@@ -101,7 +140,7 @@ func TestVoiceRespondsWithoutBrain(t *testing.T) {
 	input := spokenInput(t.Context(), "u", "うん", "そうだったんだ。", s.cfg.Generation.Current(), false)
 	s.cfg.Pause.SpeechStarted()
 	s.cfg.Pause.SpeechStopped(time.Hour)
-	s.record(t.Context(), input)
+	s.recordVoice(t, t.Context(), input)
 	gen := s.takeVoiceResponse(t)
 	if req := s.next(t).(types.EventResponseRequest); req.Text != "そうだったんだ。" || req.ResponseAuthor != types.ResponseAuthorRealtime || req.GenerationID != gen || !resumed(s.cfg.Pause) {
 		t.Fatal(req)
@@ -116,7 +155,7 @@ func TestVoiceDelegatesOnceAfterQueuingOptionalReply(t *testing.T) {
 			s := testStage()
 			ctx := t.Context()
 			input := spokenInput(ctx, "u", "明日の予定は？", first, s.cfg.Generation.Current(), true)
-			s.record(ctx, input)
+			s.recordVoice(t, ctx, input)
 			gen := s.takeVoiceResponse(t)
 			if first != "" {
 				if req := s.next(t).(types.EventResponseRequest); req.Text != first || req.GenerationID != gen {
@@ -143,19 +182,19 @@ func TestVoiceDelegatesOnceAfterQueuingOptionalReply(t *testing.T) {
 func TestBackchannelAndCanceledVoiceDoNotInterruptBrain(t *testing.T) {
 	s := testStage()
 	ctx := t.Context()
-	s.record(ctx, spokenInput(ctx, "u", "明日の天気は？", "", s.cfg.Generation.Current(), true))
+	s.recordVoice(t, ctx, spokenInput(ctx, "u", "明日の天気は？", "", s.cfg.Generation.Current(), true))
 	gen := s.takeVoiceResponse(t)
 	req := s.next(t).(types.EventBrainRequest)
 
 	s.cfg.Pause.SpeechStarted()
 	s.cfg.Pause.SpeechStopped(time.Hour)
-	s.record(ctx, spokenInput(ctx, "backchannel", "うん", "", gen, false))
+	s.recordVoice(t, ctx, spokenInput(ctx, "backchannel", "うん", "", gen, false))
 	if !resumed(s.cfg.Pause) {
 		t.Fatal("相槌のあとは読み上げを再開する")
 	}
 	stale, cancel := context.WithCancel(ctx)
 	cancel()
-	s.record(ctx, spokenInput(stale, "old", "別の検索", "調べます", gen, true))
+	s.recordVoice(t, ctx, spokenInput(stale, "old", "別の検索", "調べます", gen, true))
 	s.settledVoice(t, "old")
 	s.none(t)
 	s.brainSaid(ctx, types.ConversationRecord{Text: "晴れです。", GenerationID: gen, Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID}})
@@ -168,7 +207,7 @@ func TestBackchannelAndCanceledVoiceDoNotInterruptBrain(t *testing.T) {
 func TestBrainNoReplyEndsOnlyMatchingTurnWithoutSpeaking(t *testing.T) {
 	s := testStage()
 	ctx := t.Context()
-	s.record(ctx, spokenInput(ctx, "u", "返答しないで", "", s.cfg.Generation.Current(), true))
+	s.recordVoice(t, ctx, spokenInput(ctx, "u", "返答しないで", "", s.cfg.Generation.Current(), true))
 	gen := s.takeVoiceResponse(t)
 	req := s.next(t).(types.EventBrainRequest)
 	s.brainSaid(ctx, types.ConversationRecord{Recipient: "別の相手", Metadata: map[string]any{types.BrainRequestMetadataKey: "other"}})
@@ -187,7 +226,7 @@ func TestBrainNoReplyEndsOnlyMatchingTurnWithoutSpeaking(t *testing.T) {
 func TestOutOfTurnWakeIsRetainedWhileBrainIsThinking(t *testing.T) {
 	s := testStage()
 	ctx := t.Context()
-	s.record(ctx, spokenInput(ctx, "u", "明日の予定は？", "", s.cfg.Generation.Current(), true))
+	s.recordVoice(t, ctx, spokenInput(ctx, "u", "明日の予定は？", "", s.cfg.Generation.Current(), true))
 	gen := s.takeVoiceResponse(t)
 	req := s.next(t).(types.EventBrainRequest)
 	for _, source := range []string{"remind", types.TextInputSource, "claude_code", "custom_event"} {
@@ -215,10 +254,10 @@ func TestOutOfTurnWakeIsRetainedWhileBrainIsThinking(t *testing.T) {
 func TestAnswerOfInterruptedBrainTurnIsDropped(t *testing.T) {
 	s := testStage()
 	ctx := t.Context()
-	s.record(ctx, spokenInput(ctx, "first", "一つ目の情報は？", "", s.cfg.Generation.Current(), true))
+	s.recordVoice(t, ctx, spokenInput(ctx, "first", "一つ目の情報は？", "", s.cfg.Generation.Current(), true))
 	gen := s.takeVoiceResponse(t)
 	req := s.next(t).(types.EventBrainRequest)
-	s.record(ctx, spokenInput(ctx, "second", "ありがとう", "どういたしまして。", gen, false))
+	s.recordVoice(t, ctx, spokenInput(ctx, "second", "ありがとう", "どういたしまして。", gen, false))
 	s.takeVoiceResponse(t)
 	s.next(t)
 	s.settledVoice(t, "second")

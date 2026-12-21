@@ -185,13 +185,12 @@ func (s *stage) voiceResponseDone(ctx context.Context, e serverEvent) {
 		// 通知などの応答で先に世代を進めると、会話の進行へ配送中の返答が古いものとして捨てられる。
 		s.voiceDelivery = recordID
 	}
-	// 書き起こしを先に保存する。返答文や委譲の印は記録に混ぜず、一緒に会話の進行に渡す。
-	s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{
+	// 書き起こしの記録と、その後の応答は会話の進行係に任せる。
+	s.emit(ctx, types.EventVoiceDecision{
 		Record: types.ConversationRecord{ID: recordID, Role: types.RoleUser, Title: "ユーザー: " + result.transcript, Text: result.transcript,
 			GenerationID: p.generation, Source: types.RealtimeSource, CreatedAt: time.Now()},
-		ModelAlreadyKnows: true,
-		VoiceReply:        &types.VoiceReply{Text: result.reply, DelegateToBrain: result.delegate, Context: p.ctx},
-	}})
+		Reply: result.reply, DelegateToBrain: result.delegate, Context: p.ctx,
+	})
 }
 
 type voiceFields struct {

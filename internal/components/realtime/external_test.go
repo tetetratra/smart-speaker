@@ -147,6 +147,17 @@ func TestPassiveInputAllowlist(t *testing.T) {
 			if len(s.externalOrder) != 0 {
 				t.Fatalf("許可していない記録を保持: %v", s.externalOrder)
 			}
+			for _, flags := range []types.ConversationInput{
+				{ModelAlreadyKnows: true, RealtimeContext: true},
+				{ModelShouldRespond: true, RealtimeContext: true},
+				{},
+			} {
+				flags.Record = testInput("not-context", "参考情報にしない").Record
+				s.handle(t.Context(), types.EventConversationInput{ConversationInput: flags})
+			}
+			if len(s.externalOrder) != 0 {
+				t.Fatalf("参考情報を許可しないフラグの記録を保持: %v", s.externalOrder)
+			}
 			post := testInput("post", "確認済み")
 			post.Record.Metadata = map[string]any{"note": "非公開の付随情報"}
 			post.Record.Images = []types.ConversationImage{{ID: "image"}}

@@ -37,6 +37,8 @@ type stage struct {
 	// held は、頭脳AIの返答を待っている間に届いた、別の依頼からの読み上げを保持する。
 	held    []types.ResponseRequest
 	silence silenceState
+	// 記録係が同じ発話を返すまで、一次返答と委譲判断を発話の ID で保持する。
+	voiceDecisions map[string]types.EventVoiceDecision
 }
 
 func NewStage(cfg Config) (*graph.Stage, error) {
@@ -85,6 +87,14 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 	switch e := e.(type) {
 	case types.EventConversationInput:
 		s.record(ctx, e.ConversationInput)
+	case types.EventVoiceDecision:
+		if s.voiceDecisions == nil {
+			s.voiceDecisions = make(map[string]types.EventVoiceDecision)
+		}
+		s.voiceDecisions[e.Record.ID] = e
+		s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{
+			Record: e.Record, ModelAlreadyKnows: true,
+		}})
 	case types.EventSpeechStart:
 		s.cancelSilence()
 	case types.EventPlaybackAcknowledged:
@@ -111,29 +121,28 @@ func (s *stage) record(ctx context.Context, input types.ConversationInput) {
 			s.expectBrainReply(request.RequestID)
 		}
 		s.emit(ctx, types.EventBrainRequest{BrainRequest: request})
-	case !input.ModelAlreadyKnows:
-		if input.RealtimeContext {
-			s.emit(ctx, types.EventConversationInput{ConversationInput: input})
-		}
-	case record.Source == types.BrainSource:
+	case record.Source == types.BrainSource && input.ModelAlreadyKnows:
 		s.brainSaid(ctx, record)
-	case input.VoiceReply != nil:
-		s.voiceReplied(ctx, record, *input.VoiceReply)
+	default:
+		if result, ok := s.voiceDecisions[record.ID]; ok {
+			delete(s.voiceDecisions, record.ID)
+			s.voiceReplied(ctx, record, result)
+		}
 	}
 }
 
 // voiceReplied は、記録係が書き起こしを保存してから、同じ応答で返った文章と委譲判断を使う。
-func (s *stage) voiceReplied(ctx context.Context, input types.ConversationRecord, reply types.VoiceReply) {
+func (s *stage) voiceReplied(ctx context.Context, input types.ConversationRecord, reply types.EventVoiceDecision) {
 	delegated := false
 	defer func() {
-		if !delegated && (reply.Text != "" || reply.DelegateToBrain) {
+		if !delegated && (reply.Reply != "" || reply.DelegateToBrain) {
 			s.emit(ctx, types.EventVoiceTurnSettled{RecordID: input.ID})
 		}
 	}()
 	if reply.Context.Err() != nil || !s.cfg.Generation.IsCurrent(input.GenerationID) {
 		return
 	}
-	if reply.Text == "" && !reply.DelegateToBrain {
+	if reply.Reply == "" && !reply.DelegateToBrain {
 		// 相槌や独り言では世代を進めず、止めていた読み上げや用意中の頭脳AIの答えを捨てない。
 		s.cfg.Pause.Resume()
 		return
@@ -145,8 +154,8 @@ func (s *stage) voiceReplied(ctx context.Context, input types.ConversationRecord
 	s.cfg.Pause.Resume()
 	s.emit(ctx, types.EventConversationActive{Source: "voice", RecordID: input.ID})
 
-	if reply.Text != "" {
-		s.emit(ctx, types.EventResponseRequest{ResponseRequest: types.ResponseRequest{ResponseAuthor: types.ResponseAuthorRealtime, GenerationID: gen, Text: reply.Text, UsageReplyID: input.ID}})
+	if reply.Reply != "" {
+		s.emit(ctx, types.EventResponseRequest{ResponseRequest: types.ResponseRequest{ResponseAuthor: types.ResponseAuthorRealtime, GenerationID: gen, Text: reply.Reply, UsageReplyID: input.ID}})
 	}
 	if !reply.DelegateToBrain {
 		s.release(ctx)
@@ -158,7 +167,7 @@ func (s *stage) voiceReplied(ctx context.Context, input types.ConversationRecord
 	s.expectBrainReply(id)
 	s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{
 		RequestID: id, GenerationID: gen, Input: &input,
-		RealtimeHandoff: &types.RealtimeHandoff{SpokenReply: reply.Text},
+		RealtimeHandoff: &types.RealtimeHandoff{SpokenReply: reply.Reply},
 	}})
 }
 

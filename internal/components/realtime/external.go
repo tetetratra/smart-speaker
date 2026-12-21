@@ -9,7 +9,7 @@ import (
 // addContext は、応答を求めない記録のうち本人のテキスト投稿だけを会話の参考にする。
 // ほかの記録は履歴に残るので、情報が必要な質問には頭脳AIが答えられる。
 func (s *stage) addContext(input types.ConversationInput) {
-	if !input.RealtimeContext || input.Record.Role != types.RoleUserPost || input.Record.Source != types.TextInputSource || strings.TrimSpace(input.Record.Text) == "" {
+	if input.ModelAlreadyKnows || input.ModelShouldRespond || !input.RealtimeContext || input.Record.Role != types.RoleUserPost || input.Record.Source != types.TextInputSource || strings.TrimSpace(input.Record.Text) == "" {
 		return
 	}
 	if s.externalRecords == nil {

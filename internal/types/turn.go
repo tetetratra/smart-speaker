@@ -70,6 +70,17 @@ type ResponseRequest struct {
 type EventBrainRequest struct{ BrainRequest }
 type EventResponseRequest struct{ ResponseRequest }
 
+// EventVoiceDecision は、会話AIが確定した発話と一次返答・委譲判断を会話の進行係に渡す。
+// 次の発話や端末切替で Context が取り消されたら、返答や委譲を行わない。
+type EventVoiceDecision struct {
+	Record          ConversationRecord
+	Reply           string
+	DelegateToBrain bool
+	Context         context.Context
+}
+
+func (EventVoiceDecision) isEvent() {}
+
 // EventVoiceTurnSettled は、その音声に答える依頼を読み上げへ渡し終えたか、無応答で終えたことを知らせる。
 type EventVoiceTurnSettled struct{ RecordID string }
 

@@ -178,7 +178,7 @@ func (s *stage) emit(ctx context.Context, e types.Event) {
 	switch e := e.(type) {
 	case types.EventRealtimeStatus, types.EventVADWaiting:
 		node = s.session
-	case types.EventGenerationChanged, types.EventSpeechStart, types.EventSpeechEnd, types.EventConversationActive:
+	case types.EventGenerationChanged, types.EventSpeechStart, types.EventSpeechEnd, types.EventConversationActive, types.EventVoiceDecision:
 		node = s.input
 	case types.EventConversationInput:
 		switch {
@@ -384,7 +384,7 @@ func (s *stage) disconnect(ctx context.Context, err error) {
 func (s *stage) handle(ctx context.Context, e types.Event) {
 	switch e := e.(type) {
 	case types.EventConversationInput:
-		// 会話の流れは、参考情報として追加する記録だけを送ってくる。
+		// 記録係から届く記録のうち、参考情報にするものだけを追加する。
 		s.addContext(e.ConversationInput)
 	case types.EventVoiceTurnSettled:
 		if e.RecordID == s.voiceDelivery {

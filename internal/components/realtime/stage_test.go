@@ -190,8 +190,8 @@ func createRigWithStages(t *testing.T, initialText string, inbound <-chan types.
 				if !ok {
 					return
 				}
-				// 会話の流れと同じく、応答を求めない記録と履歴の同期だけを応答生成側へ渡す。
-				if input, ok := e.(types.EventConversationInput); ok && (input.ModelAlreadyKnows || input.ModelShouldRespond) {
+				// 本体と同じく、記録係から届いた記録のうち何を参考情報にするかは Realtime 側で決める。
+				if _, ok := e.(types.EventConversationInput); !ok {
 					continue
 				}
 				select {
@@ -215,9 +215,13 @@ func createRigWithStages(t *testing.T, initialText string, inbound <-chan types.
 					if !ok {
 						return
 					}
-					switch e.(type) {
+					switch e := e.(type) {
 					case types.EventConversationInput:
 						managerQueue.Push(e)
+					case types.EventVoiceDecision:
+						managerQueue.Push(types.EventConversationInput{ConversationInput: types.ConversationInput{
+							Record: e.Record, ModelAlreadyKnows: true,
+						}})
 					}
 
 					select {
@@ -343,13 +347,8 @@ func (r *rig) voiceReply(id, text, reply string, metadata any) {
 	r.send(voiceWireEvent("response.done", id, "completed", metadata, voiceFunctionBody(text, reply, false)))
 }
 
-func (r *rig) waitVoiceInput() types.ConversationInput {
-	for {
-		input := r.event(types.EventConversationInput{}).(types.EventConversationInput).ConversationInput
-		if input.VoiceReply != nil {
-			return input
-		}
-	}
+func (r *rig) waitVoiceInput() types.EventVoiceDecision {
+	return r.event(types.EventVoiceDecision{}).(types.EventVoiceDecision)
 }
 
 func (r *rig) speak(text string) types.ResponseText {
@@ -357,7 +356,7 @@ func (r *rig) speak(text string) types.ResponseText {
 	return r.event(types.EventResponseText{}).(types.EventResponseText).ResponseText
 }
 
-func TestAudioInputAndVoiceReplyAreRecordedBeforeSpeech(t *testing.T) {
+func TestAudioInputAndResponseProduceHistoryRecords(t *testing.T) {
 	r := newRigWithSpeech(t)
 	r.node.Upstream <- types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}}
 	audio := r.wait("input_audio_buffer.append")
@@ -369,10 +368,10 @@ func TestAudioInputAndVoiceReplyAreRecordedBeforeSpeech(t *testing.T) {
 	request, _ := r.waitResponse()
 	r.voiceReply("response1", "おはよう", "こんにちは。", request["metadata"])
 	voice := r.waitVoiceInput()
-	if voice.Record.Text != "おはよう" || voice.VoiceReply.Text != "こんにちは。" || voice.UserAlreadyKnows {
+	if voice.Record.Text != "おはよう" || voice.Reply != "こんにちは。" {
 		t.Fatal(voice)
 	}
-	spoken := r.speak(voice.VoiceReply.Text)
+	spoken := r.speak(voice.Reply)
 	r.node.Upstream <- types.EventAudioSent{AudioFrame: types.AudioFrame{GenerationID: spoken.GenerationID, ItemID: spoken.ItemID, SegmentID: "s1", Final: true, Text: spoken.Text}}
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
@@ -500,11 +499,8 @@ func TestReconnectDoesNotRestoreHistoryAndAcceptsNextTurn(t *testing.T) {
 	r.utterance("user1")
 	request1, _ := r.waitResponse()
 	r.voiceReply("r1", "前の会話を覚えて", "", request1["metadata"])
-	for {
-		input := r.event(types.EventConversationInput{}).(types.EventConversationInput)
-		if input.Record.Role == types.RoleUser {
-			break
-		}
+	if input := r.waitVoiceInput(); input.Record.Text != "前の会話を覚えて" {
+		t.Fatal(input)
 	}
 	r.send(map[string]any{"type": "error", "error": map[string]any{"code": "server_error", "message": "一時的な切断"}})
 	select {
