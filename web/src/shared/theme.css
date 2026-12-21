@@ -38,7 +38,7 @@ body {
   color: var(--live-text);
   font-family: "IBM Plex Sans", system-ui, sans-serif;
 }
-/* ダークはサーバーの設定（/ws/theme）で html に data-theme="dark" が付いたときだけ。OS の設定には連動しない。 */
+/* ダークはサーバーの設定（/ws/chat）で html に data-theme="dark" が付いたときだけ。OS の設定には連動しない。 */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --ui-accent: #2563eb;

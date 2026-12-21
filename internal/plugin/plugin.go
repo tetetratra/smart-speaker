@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -49,16 +50,27 @@ type HTTPRegistrar interface {
 	RegisterHTTP(mux *http.ServeMux)
 }
 
-// WatchResource は画面を開いている間だけ変更を通知する。初回・再接続時にも true、通知元の切断時は false を知らせる。
-// 値やファイル内容を通知に含めず、画面が既存の HTTP API から最新値を読み直す。
-type WatchResource func(ctx context.Context, notify func(available bool))
-
-type ResourceWatcher interface {
-	ResourceWatches() map[string]WatchResource
+// ScreenSettingsProvider は、会話 WebSocket で画面と同期する設定を持つプラグイン。
+type ScreenSettingsProvider interface {
+	ScreenSettings() []screenupdates.Setting
 }
 
-func ResourceWatches(plugins []Plugin) map[string]WatchResource {
-	watches := map[string]WatchResource{}
+func ScreenSettings(plugins []Plugin) []screenupdates.Setting {
+	var settings []screenupdates.Setting
+	for _, p := range plugins {
+		if provider, ok := p.(ScreenSettingsProvider); ok {
+			settings = append(settings, provider.ScreenSettings()...)
+		}
+	}
+	return settings
+}
+
+type ResourceWatcher interface {
+	ResourceWatches() map[string]screenupdates.WatchResource
+}
+
+func ResourceWatches(plugins []Plugin) map[string]screenupdates.WatchResource {
+	watches := map[string]screenupdates.WatchResource{}
 	for _, p := range plugins {
 		if provider, ok := p.(ResourceWatcher); ok {
 			for key, watch := range provider.ResourceWatches() {

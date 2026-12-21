@@ -1,14 +1,14 @@
-import React, { useCallback } from 'react'
+import React, { useCallback, useEffect } from 'react'
 import { useVoiceSession } from '../features/conversation/useVoiceSession'
 import { useWakeMode } from '../features/wakemode/useWakeMode'
-import { useScreenSocket } from '../shared/useScreenSocket'
+import { useMessageListeners } from '../shared/useMessageListeners'
 import { useTheme } from '../features/theme/useTheme'
 import { PageNavigationContext } from '../shared/ui/PageLayout'
 import { UsageScreen } from '../features/aiusage/UsageScreen'
 import { MemoryScreen } from '../features/memory/MemoryScreen'
 import { ActionScreen } from '../features/actions/ActionScreen'
 import { ScheduleScreen } from '../features/schedules/ScheduleScreen'
-import { playbackVolumeGains, usePlaybackVolume } from '../plugins/playbackvolume/usePlaybackVolume'
+import { defaultPlaybackVolumeLevel, playbackVolumeGains, usePlaybackVolume } from '../plugins/playbackvolume/usePlaybackVolume'
 import { SceneScreen } from '../plugins/switchbot/SceneScreen'
 import { screenFromMessage, useScreen } from './routes'
 import { LiveScreen } from './LiveScreen'
@@ -20,15 +20,19 @@ import { ShellInspectorScreen } from '../plugins/shell/ShellInspectorScreen'
 // 再生音量を音声接続の音量へ、受信メッセージを画面の切り替えへつなぐ。
 export function App() {
   const [screen, navigate] = useScreen()
-  const [playbackVolumeLevel, setPlaybackVolumeLevel] = usePlaybackVolume()
-  const screenSocket = useScreenSocket()
-  const theme = useTheme(screenSocket)
+  const { listen, receive } = useMessageListeners()
   const onMessage = useCallback((message: unknown) => {
+    receive(message)
     const next = screenFromMessage(message)
     if (next) navigate(next)
-  }, [navigate])
-  const voice = useVoiceSession(playbackVolumeGains[playbackVolumeLevel], onMessage)
-  const wakeMode = useWakeMode(voice.state.connection === 'online')
+  }, [receive, navigate])
+  const voice = useVoiceSession(playbackVolumeGains[defaultPlaybackVolumeLevel], onMessage)
+  const screenConnection = { listen, send: voice.send, connected: voice.state.connection === 'online' }
+  const theme = useTheme(screenConnection)
+  const wakeMode = useWakeMode(screenConnection)
+  const [playbackVolumeLevel, setPlaybackVolumeLevel] = usePlaybackVolume(screenConnection)
+  const setVolume = voice.setVolume
+  useEffect(() => setVolume(playbackVolumeGains[playbackVolumeLevel]), [setVolume, playbackVolumeLevel])
   const goLive = useCallback(() => navigate('live'), [navigate])
   return (
     <PageNavigationContext.Provider value={navigate}>
@@ -38,7 +42,7 @@ export function App() {
       </div>
       {screen === 'history' && <ConversationHistoryScreen records={voice.state.records} currentConversationStartId={voice.state.currentConversationStartId} connection={voice.state.connection} onBack={goLive} />}
       {screen === 'usage' && <UsageScreen onBack={goLive} />}
-      {screen === 'shell' && <ShellInspectorScreen watch={screenSocket.watch} onBack={goLive} />}
+      {screen === 'shell' && <ShellInspectorScreen connection={screenConnection} onBack={goLive} />}
       {screen === 'memory' && <MemoryScreen onBack={goLive} />}
       {screen === 'actions' && <ActionScreen onBack={goLive} />}
       {screen === 'schedules' && <ScheduleScreen onBack={goLive} />}

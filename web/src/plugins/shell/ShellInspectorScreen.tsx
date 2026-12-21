@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react'
-import type { WatchResource } from '../../shared/useScreenSocket'
+import React, { useEffect, useRef, useState } from 'react'
+import type { ScreenConnection } from '../../shared/useMessageListeners'
 import { requestJSON } from '../../shared/backend'
 import { PageLayout } from '../../shared/ui/PageLayout'
 import './ShellInspectorScreen.css'
@@ -11,10 +11,11 @@ type Status = { enabled: boolean; configs?: Config[]; profile?: Profile; volumes
 
 const failure = 'シェル実行環境の状態を取得できませんでした'
 
-export function ShellInspectorScreen({ onBack, watch }: { onBack: () => void; watch: WatchResource }) {
+export function ShellInspectorScreen({ onBack, connection: { connected, listen, send } }: { onBack: () => void; connection: ScreenConnection }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [error, setError] = useState('')
   const [watching, setWatching] = useState(false)
+  const refreshStatus = useRef<() => void>()
 
   useEffect(() => {
     let closed = false
@@ -37,18 +38,32 @@ export function ShellInspectorScreen({ onBack, watch }: { onBack: () => void; wa
         if (queued) { queued = false; void refresh() }
       }
     }
-    // 未接続でも初回表示する。購読開始・再接続時の通知で、その間の変更を取り直す。
-    const unwatch = watch('shell.status', available => {
-      setWatching(available)
-      if (available) void refresh()
-    })
+    // 未接続でも初回表示する。購読開始・再接続時は通知を受けて取り直す。
+    refreshStatus.current = refresh
     void refresh()
     return () => {
       closed = true
-      unwatch()
+      refreshStatus.current = undefined
       pending?.abort()
     }
-  }, [watch])
+  }, [])
+
+  useEffect(() => {
+    if (!connected) {
+      setWatching(false)
+      return
+    }
+    const unlisten = listen('resource_update', ({ resource, available }) => {
+      if (resource !== 'shell.status' || typeof available !== 'boolean') return
+      setWatching(available)
+      if (available) refreshStatus.current?.()
+    })
+    send({ type: 'watch_resource', resource: 'shell.status' })
+    return () => {
+      unlisten()
+      send({ type: 'watch_resource', resource: '' })
+    }
+  }, [connected, listen, send])
 
   return (
     <PageLayout onBack={onBack}>

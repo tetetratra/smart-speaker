@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/tetetratra/smart-speaker/internal/plugin"
+	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"github.com/tetetratra/smart-speaker/internal/shellinspect"
 )
 
@@ -77,11 +77,11 @@ func (p *Plugin) status(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(status)
 }
 
-func (p *Plugin) ResourceWatches() map[string]plugin.WatchResource {
+func (p *Plugin) ResourceWatches() map[string]screenupdates.WatchResource {
 	if p.socket == "" {
 		return nil
 	}
-	return map[string]plugin.WatchResource{"shell.status": p.watchUpdates}
+	return map[string]screenupdates.WatchResource{"shell.status": p.watchUpdates}
 }
 
 func (p *Plugin) watchUpdates(ctx context.Context, notify func(bool)) {
@@ -89,7 +89,7 @@ func (p *Plugin) watchUpdates(ctx context.Context, notify func(bool)) {
 	defer cancel()
 	stop := context.AfterFunc(p.ctx, cancel)
 	defer stop()
-	// 切れたのがランナー側だけなら、テーマを含む画面の接続まで切らず、購読だけを再接続する。
+	// 切れたのがランナー側だけなら、会話 WebSocket は閉じず、ランナー側の購読だけを再接続する。
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		if p.consumeUpdates(ctx, notify) {
 			attempt = 0

@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { wsURL } from '../../shared/backend'
-import { createSocket, type Socket } from '../../shared/socket'
+import { useCallback, useEffect, useState } from 'react'
+import type { ScreenConnection } from '../../shared/useMessageListeners'
 
 // サーバーの internal/plugins/playbackvolume と同じ段階・同じ既定値にする。
 export const playbackVolumeLevels = ['mute', 'quiet', 'low', 'normal', 'boost'] as const
@@ -20,30 +19,18 @@ function isPlaybackVolumeLevel(value: unknown): value is PlaybackVolumeLevel {
   return playbackVolumeLevels.includes(value as PlaybackVolumeLevel)
 }
 
-// 再生音量は全端末で共通の値をサーバーが持ち、/ws/playback-volume で接続時と変更時に届く。
-// 画面からの変更もサーバーへ送り、ほかの端末へ配られる。切断中の変更はこの画面だけに効き、再接続でサーバーの値に戻る。
-export function usePlaybackVolume(): [PlaybackVolumeLevel, (level: PlaybackVolumeLevel) => void] {
+// 再生音量は全端末で共通の値をサーバーが持ち、会話 WebSocket から接続時と変更時に届く。
+// 切断中の変更はこの画面だけに効き、再接続でサーバーの値に戻る。
+export function usePlaybackVolume({ listen, send }: ScreenConnection): [PlaybackVolumeLevel, (level: PlaybackVolumeLevel) => void] {
   const [level, setLevel] = useState<PlaybackVolumeLevel>(defaultPlaybackVolumeLevel)
-  const socketRef = useRef<Socket | null>(null)
-
-  useEffect(() => {
-    const socket = createSocket(wsURL('/ws/playback-volume'), {
-      onMessage: (message: { type?: string; level?: unknown }) => {
-        if (message.type === 'playback_volume' && isPlaybackVolumeLevel(message.level)) setLevel(message.level)
-      },
-      retryDelay: () => 2000,
-    })
-    socketRef.current = socket
-    return () => {
-      socketRef.current = null
-      socket.close()
-    }
-  }, [])
+  useEffect(() => listen('playback_volume', ({ level: next }) => {
+    if (isPlaybackVolumeLevel(next)) setLevel(next)
+  }), [listen])
 
   const change = useCallback((next: PlaybackVolumeLevel) => {
     setLevel(next)
-    socketRef.current?.send({ type: 'set_playback_volume', level: next })
-  }, [])
+    send({ type: 'set_playback_volume', level: next })
+  }, [send])
 
   return [level, change]
 }

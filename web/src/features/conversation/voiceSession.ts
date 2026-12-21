@@ -15,6 +15,8 @@ export type VoiceSession = {
   connect(): void
   // 切断し、自動再接続もやめる。何度呼んでもよく、その後また connect できる。
   disconnect(): void
+  // 会話接続を使う画面のメッセージを送る。接続していなければ捨てる。
+  send(message: unknown): void
   // 再生音量（倍率）を変える。接続し直しても引き継ぐ。
   setVolume(gain: number): void
   // 会話の音声（マイク入力と読み上げ）を受け持つ端末を選ぶ。接続していなければ何もしない。
@@ -144,6 +146,9 @@ export function createVoiceSession(options: {
       socket = null
       stopPeer()
       onEvent({ type: 'disconnected' })
+    },
+    send(message) {
+      socket?.send(message)
     },
     setVolume(gain) {
       volume = gain

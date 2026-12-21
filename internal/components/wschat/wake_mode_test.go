@@ -3,6 +3,7 @@ package wschat
 import (
 	"context"
 	"encoding/json"
+	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -22,12 +23,12 @@ func TestWakeModeSyncAndExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	RegisterWakeMode(mux, store, nil)
+	NewStage(mux, nil, nil, "test-version", screenupdates.Config{Settings: []screenupdates.Setting{store.ScreenSetting(nil)}})
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	connect := func() *websocket.Conn {
 		t.Helper()
-		conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/ws/wake-mode", nil)
+		conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/ws/chat", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,15 +43,19 @@ func TestWakeModeSyncAndExpiry(t *testing.T) {
 	}
 	read := func(conn *websocket.Conn) state {
 		t.Helper()
-		_, data, err := conn.Read(ctx)
-		if err != nil {
-			t.Fatal(err)
+		for {
+			_, data, err := conn.Read(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got state
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Type == "wake_mode" || got.Type == "wake_mode_result" {
+				return got
+			}
 		}
-		var got state
-		if err := json.Unmarshal(data, &got); err != nil {
-			t.Fatal(err)
-		}
-		return got
 	}
 	send := func(conn *websocket.Conn, body string) {
 		t.Helper()

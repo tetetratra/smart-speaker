@@ -34,8 +34,16 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 	memory.RegisterHTTP(mux, memoryStore, operations)
 	registerTTSAPI(mux, services.TTS)
 	wakemode.RegisterHTTP(mux, services.WakeMode)
-	wschat.RegisterWakeMode(mux, services.WakeMode, operations)
-	screenupdates.RegisterWS(mux, services.Theme, operations, plugin.ResourceWatches(services.Plugins))
+	screens := screenupdates.Config{
+		Settings: plugin.ScreenSettings(services.Plugins),
+		Watches:  plugin.ResourceWatches(services.Plugins),
+	}
+	if services.Theme != nil {
+		screens.Settings = append(screens.Settings, services.Theme.ScreenSetting(operations))
+	}
+	if services.WakeMode != nil {
+		screens.Settings = append(screens.Settings, services.WakeMode.ScreenSetting(operations))
+	}
 	schedules.RegisterHTTP(mux, services.Schedules, operations)
 	actions.RegisterHTTP(mux, services.Actions)
 	frontendVersion, err := registerWebUI(mux, cfg.WebDistDir)
@@ -47,7 +55,7 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 		Addr:    cfg.WSAddr,
 		Handler: mux,
 	}
-	chat := wschat.NewStage(mux, services.Displays, operations, frontendVersion)
+	chat := wschat.NewStage(mux, services.Displays, operations, frontendVersion, screens)
 	return server, chat, nil
 }
 

@@ -252,3 +252,30 @@ test('再接続を待つ間にも旧ソケットの再生通知で吹き出し�
     env.restore()
   }
 })
+
+test('画面の操作は会話のソケットで送り、切断中の操作は再接続後にも送らない', () => {
+  const env = setup()
+  const raw: unknown[] = []
+  const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {},
+    onEvent: () => {}, onRawMessage: message => raw.push(message) })
+  try {
+    session.connect()
+    env.sockets[0].open()
+    const watch = { type: 'watch_resource', resource: 'shell.status' }
+    session.send(watch)
+    const theme = { type: 'theme', mode: 'dark' }
+    env.sockets[0].receive(theme)
+    assert.deepEqual(env.sockets[0].sent, [watch])
+    assert.deepEqual(raw.at(-1), theme)
+    assert.equal(env.sockets.length, 1)
+    session.disconnect()
+    session.send({ type: 'set_theme', mode: 'light' })
+    session.connect()
+    env.sockets[1].open()
+    assert.deepEqual(env.sockets[1].sent, [])
+    assert.ok(env.sockets.every(socket => socket.url.endsWith('/ws/chat')))
+  } finally {
+    session.disconnect()
+    env.restore()
+  }
+})

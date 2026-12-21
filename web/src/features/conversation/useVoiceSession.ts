@@ -6,10 +6,12 @@ import { refreshDisplayNameCookie } from '../display/displayName'
 declare const __FRONTEND_VERSION__: string
 
 // useVoiceSession は音声接続（createVoiceSession）を持ち、その出来事から画面に出す会話の状態を作る。
-// volume は再生音量の倍率。onRawMessage には受け取ったメッセージを加工前のまま渡す。
-export function useVoiceSession(volume: number, onRawMessage: (message: unknown) => void): {
+// initialVolume は初期の再生音量の倍率。onRawMessage には受け取ったメッセージを加工前のまま渡す。
+export function useVoiceSession(initialVolume: number, onRawMessage: (message: unknown) => void): {
   state: SessionState
   connect: () => void
+  send: (message: unknown) => void
+  setVolume: (gain: number) => void
   disconnect: () => void
   selectDisplay: (name: string) => void
   setDisplayName: (name: string) => void
@@ -19,8 +21,7 @@ export function useVoiceSession(volume: number, onRawMessage: (message: unknown)
   // 最新のものを ref 経由で呼び、セッションを作り直さない。
   const onRawMessageRef = useRef(onRawMessage)
   onRawMessageRef.current = onRawMessage
-  const volumeRef = useRef(volume)
-  volumeRef.current = volume
+  const volumeRef = useRef(initialVolume)
 
   useEffect(() => {
     const session = createVoiceSession({
@@ -39,9 +40,11 @@ export function useVoiceSession(volume: number, onRawMessage: (message: unknown)
     }
   }, [])
 
-  useEffect(() => {
-    sessionRef.current?.setVolume(volume)
-  }, [volume])
+  const send = useCallback((message: unknown) => sessionRef.current?.send(message), [])
+  const setVolume = useCallback((gain: number) => {
+    volumeRef.current = gain
+    sessionRef.current?.setVolume(gain)
+  }, [])
 
   // 新しい発話や読み上げで期限を更新し、発話中・再生中は止める。
   const { utterance, speech, waitingForResponse, speaking, mic } = state
@@ -57,5 +60,5 @@ export function useVoiceSession(volume: number, onRawMessage: (message: unknown)
   const disconnect = useCallback(() => sessionRef.current?.disconnect(), [])
   const selectDisplay = useCallback((name: string) => sessionRef.current?.selectDisplay(name), [])
   const setDisplayName = useCallback((name: string) => sessionRef.current?.setDisplayName(name), [])
-  return { state, connect, disconnect, selectDisplay, setDisplayName }
+  return { state, connect, disconnect, send, setVolume, selectDisplay, setDisplayName }
 }
