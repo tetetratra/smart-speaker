@@ -66,7 +66,8 @@ func (s *Service) HandleEvent(ctx context.Context, event Event) error {
 	}
 	// Claude Code の通知は、呼び出し元（スケジュールからか）によらず background にする。
 	// 通知の種類（承認の依頼・完了・失敗）は本文と Error で分かるので、Source には含めない。
-	prompt := types.ConversationRecord{ID: "bridge/" + event.EventID, Role: types.RoleBackground, Source: s.Agent().Source(), Title: event.Title}
+	prompt := types.ConversationInput{ID: "bridge/" + event.EventID, Role: types.RoleBackground, Source: s.Agent().Source(), Title: event.Title}
+	record := types.ConversationRecord{}
 	switch event.Type {
 	case EventPermissionRequest:
 		s.mu.Lock()
@@ -80,16 +81,16 @@ func (s *Service) HandleEvent(ctx context.Context, event Event) error {
 			s.rememberEvent(event.EventID)
 			return nil
 		}
-		prompt.Text = permissionText(s.Agent(), event)
+		record.Text = permissionText(s.Agent(), event)
 	case EventCompleted, EventFailed:
 		s.forgetTask(event.TaskID)
-		prompt.Text = resultText(s.Agent(), event)
+		record.Text = resultText(s.Agent(), event)
 		// 完了・失敗の通知は、何の作業だったかが分かるよう、依頼文を件名にする。
 		prompt.Title = clip(event.Request, maxTitle)
 		if event.Type == EventFailed {
-			prompt.Error = event.Error
-			if prompt.Error == "" {
-				prompt.Error = s.Agent().Text("Claude Codeの作業が失敗しました")
+			record.Error = event.Error
+			if record.Error == "" {
+				record.Error = s.Agent().Text("Claude Codeの作業が失敗しました")
 			}
 		}
 	}
@@ -99,8 +100,9 @@ func (s *Service) HandleEvent(ctx context.Context, event Event) error {
 		prompt.Title = s.Agent().Label() + ": " + prompt.Title
 	}
 	if types.HistoryOnly(event.Context) {
-		prompt.Text = s.Agent().Text("[過去のClaude Codeの通知]\n"+dataNotice) + "\n" + encode(event)
+		record.Text = s.Agent().Text("[過去のClaude Codeの通知]\n"+dataNotice) + "\n" + encode(event)
 	}
+	prompt.Record = record
 	if err := s.deliver(ctx, types.ExternalInput(prompt, event.Context)); err != nil {
 		return err
 	}

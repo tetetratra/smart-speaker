@@ -137,28 +137,28 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- g.Run(ctx) }()
 	defer func() { cancel(); <-done; _ = g.Close() }()
-	if err := gw.Deliver(ctx, types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleSystem, Source: "test", Text: "アクションを作成、実行、更新、削除してください"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}}); err != nil {
+	if err := gw.Deliver(ctx, types.ConversationInput{Role: types.RoleSystem, Source: "test", Record: types.ConversationRecord{Text: "アクションを作成、実行、更新、削除してください"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}}); err != nil {
 		t.Fatal(err)
 	}
 	var before, after, navigated, finished bool
 	for !finished {
 		select {
 		case input := <-inputs:
-			record := input.Record
-			if record.Error != "" {
-				t.Fatal(record.Source, record.Error)
+			record := input
+			if record.TextRecord().Error != "" {
+				t.Fatal(record.Source, record.TextRecord().Error)
 			}
 			if record.Source == "set_whiteboard" {
 				if input.ModelShouldRespond {
 					t.Fatal("子の結果で再応答しました")
 				}
-				if record.Text != "" {
-					before = before || strings.Contains(record.Arguments, "作成")
-					after = after || strings.Contains(record.Arguments, "更新")
+				if record.TextRecord().Text != "" {
+					before = before || strings.Contains(record.TextRecord().Arguments, "作成")
+					after = after || strings.Contains(record.TextRecord().Arguments, "更新")
 				}
 			}
 			if record.Source == "navigate_screen" {
-				navigated = strings.Contains(record.Output, `"screen":"actions"`)
+				navigated = strings.Contains(record.TextRecord().Output, `"screen":"actions"`)
 			}
 			if record.Source == types.BrainSource {
 				finished = true

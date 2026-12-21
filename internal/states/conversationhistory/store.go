@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 const (
 	initialVersion  = 1
 	archivedVersion = 2
+	mediaVersion    = 3
 	// ChunkGap は新しい会話と、メモリ化する会話の塊を分ける同じ境目。
 	ChunkGap = 30 * time.Minute
 )
@@ -27,7 +29,6 @@ const (
 type Store struct {
 	mu           sync.RWMutex
 	path         string
-	version      int
 	records      []storedRecord
 	currentStart int // 今の会話の先頭位置。保存するのは位置ではなく記録ID。
 	firstActive  int // 先頭のアーカイブ済み記録を通常の読み出しで走査しないための位置。
@@ -40,43 +41,33 @@ type filePayload struct {
 }
 
 type storedRecord struct {
-	types.ConversationRecord
-	*types.ConversationFlags
-	Archived bool `json:"archived,omitempty"`
+	Input    types.ConversationInput `json:"input"`
+	Archived bool                    `json:"archived,omitempty"`
 }
 
 // NewStore は path の履歴を読み込む。ファイルがなければ空の履歴から始める。
 func NewStore(path string) (*Store, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return &Store{path: path, version: initialVersion}, nil
+		return &Store{path: path}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var disk struct {
-		filePayload
-		SegmentPointer string `json:"archive"` // 分割保存していた旧ドラフトの参照。読み飛ばすと原本を失う。
-	}
-	if err := json.Unmarshal(raw, &disk); err != nil {
+	disk, err := readHistory(raw)
+	if err != nil {
 		return nil, fmt.Errorf("会話履歴の読み込み %s: %w", path, err)
 	}
-	if disk.SegmentPointer != "" {
-		return nil, fmt.Errorf("会話履歴の分割保存形式には対応していません: %s", path)
-	}
-	if disk.Version != initialVersion && disk.Version != archivedVersion {
-		return nil, fmt.Errorf("会話履歴の形式に未対応です: version %d", disk.Version)
-	}
-	store := &Store{path: path, version: disk.Version, records: disk.Records}
+	store := &Store{path: path, records: disk.Records}
 	store.advanceFirstActive()
 	store.currentStart = store.firstActive
 	for i := store.firstActive; i < len(store.records); i++ {
 		if disk.CurrentStartID != "" {
-			if store.records[i].ID == disk.CurrentStartID {
+			if store.records[i].Input.ID == disk.CurrentStartID {
 				store.currentStart = i
 				break
 			}
-		} else if i > store.firstActive && store.records[i].CreatedAt.Sub(store.records[i-1].CreatedAt) >= ChunkGap {
+		} else if i > store.firstActive && store.records[i].Input.CreatedAt.Sub(store.records[i-1].Input.CreatedAt) >= ChunkGap {
 			store.currentStart = i
 		}
 	}
@@ -90,56 +81,35 @@ func (s *Store) advanceFirstActive() {
 }
 
 // Snapshot は通常の応答・画面・メモリ化に使う、退避前の履歴だけを返す。
-func (s *Store) Snapshot() []types.ConversationRecord {
+func (s *Store) Snapshot() []types.ConversationInput {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.snapshotLocked()
 }
 
-func (s *Store) snapshotLocked() []types.ConversationRecord {
-	out := make([]types.ConversationRecord, 0, len(s.records)-s.firstActive)
+func (s *Store) snapshotLocked() []types.ConversationInput {
+	out := make([]types.ConversationInput, 0, len(s.records)-s.firstActive)
 	for _, rec := range s.records[s.firstActive:] {
 		if !rec.Archived {
-			out = append(out, cloneRecord(rec.ConversationRecord))
+			out = append(out, cloneInput(rec.Input))
 		}
 	}
 	return out
 }
 
-func cloneRecord(record types.ConversationRecord) types.ConversationRecord {
-	record.Images = append([]types.ConversationImage(nil), record.Images...)
-	if record.Metadata != nil {
-		metadata := make(map[string]any, len(record.Metadata))
-		for key, value := range record.Metadata {
-			metadata[key] = value
-		}
-		record.Metadata = metadata
-	}
-	return record
-}
-
-// ConversationSnapshotWithFlags は画面とメモリ化が使うフラグも、同じ履歴の読み出しに含める。
-func (s *Store) ConversationSnapshotWithFlags() (records []types.ConversationRecord, pastCount int, currentStartID string, flags map[string]types.ConversationFlags) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	records, pastCount, currentStartID = s.conversationSnapshotLocked()
-	flags = make(map[string]types.ConversationFlags)
-	for _, r := range s.records[s.firstActive:] {
-		if !r.Archived && r.ConversationFlags != nil {
-			flags[r.ID] = *r.ConversationFlags
-		}
-	}
-	return
+func cloneInput(input types.ConversationInput) types.ConversationInput {
+	input.Metadata = maps.Clone(input.Metadata)
+	return input
 }
 
 // ConversationSnapshot は過去と今回を同じ読み出し時点から返す。
-func (s *Store) ConversationSnapshot() (records []types.ConversationRecord, pastCount int, currentStartID string) {
+func (s *Store) ConversationSnapshot() (records []types.ConversationInput, pastCount int, currentStartID string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.conversationSnapshotLocked()
 }
 
-func (s *Store) conversationSnapshotLocked() (records []types.ConversationRecord, pastCount int, currentStartID string) {
+func (s *Store) conversationSnapshotLocked() (records []types.ConversationInput, pastCount int, currentStartID string) {
 	records = s.snapshotLocked()
 	for i := s.firstActive; i < s.currentStart; i++ {
 		if !s.records[i].Archived {
@@ -147,50 +117,51 @@ func (s *Store) conversationSnapshotLocked() (records []types.ConversationRecord
 		}
 	}
 	if s.currentStart < len(s.records) {
-		currentStartID = s.records[s.currentStart].ID
+		currentStartID = s.records[s.currentStart].Input.ID
 	}
 	return
 }
 
 // Append は記録を末尾に足す。
-func (s *Store) Append(record types.ConversationRecord) error {
-	_, err := s.appendRecord(record, nil)
+func (s *Store) Append(input types.ConversationInput) error {
+	_, err := s.AppendToConversation(input)
 	return err
 }
 
 // AppendToConversation は次の会話が始まったときだけ、前の会話を確定する。
 func (s *Store) AppendToConversation(input types.ConversationInput) (currentStartID string, err error) {
-	return s.appendRecord(input.Record, &input.ConversationFlags)
-}
-
-func (s *Store) appendRecord(record types.ConversationRecord, flags *types.ConversationFlags) (currentStartID string, err error) {
+	if input.Record == nil {
+		return "", errors.New("会話履歴に保存する記録がありません")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.currentStart < len(s.records) {
 		current := s.records[s.currentStart]
-		currentStartID = current.ID
-		if startsConversation(record, flags != nil && flags.ModelShouldRespond) && record.CreatedAt.Sub(s.lastConversationActivity()) >= ChunkGap {
+		currentStartID = current.Input.ID
+		if startsConversation(input) && input.CreatedAt.Sub(s.lastConversationActivity()) >= ChunkGap {
 			kept := pastConversation(s.records[s.currentStart:])
 			s.records = append(slices.Clone(s.records[:s.currentStart]), kept...)
 			s.currentStart = len(s.records)
-			currentStartID = record.ID
+			currentStartID = input.ID
 		}
 	} else {
-		currentStartID = record.ID
+		currentStartID = input.ID
 	}
-	s.records = append(s.records, storedRecord{ConversationRecord: cloneRecord(record), ConversationFlags: flags})
-	return currentStartID, s.saveLocked(s.records, s.version)
+	s.records = append(s.records, storedRecord{Input: cloneInput(input)})
+	return currentStartID, s.saveLocked(s.records)
 }
 
 // pastConversation は、通知とツールの詳細を省き、読み上げ済みの発話と重複するbrain記録を落とす。
 // 再生できなかった回答・外部宛て・過去の出どころ不明の発話は別の記録で代用しない。
 func pastConversation(records []storedRecord) []storedRecord {
 	spoken := map[string]*strings.Builder{}
-	for _, record := range records {
-		if record.Role != types.RoleAgent || record.ResponseAuthor != types.ResponseAuthorBrain {
+	for _, saved := range records {
+		input := saved.Input
+		record := input.TextRecord()
+		if input.Role != types.RoleAgent || record.ResponseAuthor != types.ResponseAuthorBrain {
 			continue
 		}
-		replyID, _ := record.Metadata[types.BrainReplyIDMetadataKey].(string)
+		replyID, _ := input.Metadata[types.BrainReplyIDMetadataKey].(string)
 		if replyID == "" {
 			continue
 		}
@@ -200,39 +171,41 @@ func pastConversation(records []storedRecord) []storedRecord {
 		spoken[replyID].WriteString(record.Text)
 	}
 	normalize := func(text string) string { return strings.Join(strings.Fields(text), "") }
-	kept := slices.DeleteFunc(slices.Clone(records), func(record storedRecord) bool {
-		delivery := spoken[record.ID]
-		if record.Role != types.RoleBackground || record.Source != types.BrainSource || record.Recipient != "" || record.Error != "" || delivery == nil {
+	kept := slices.DeleteFunc(slices.Clone(records), func(saved storedRecord) bool {
+		input := saved.Input
+		record := input.TextRecord()
+		delivery := spoken[input.ID]
+		if input.Role != types.RoleBackground || input.Source != types.BrainSource || input.Recipient != "" || record.Error != "" || delivery == nil {
 			return false
 		}
 		text := normalize(record.Text)
 		return text != "" && text == normalize(delivery.String())
 	})
 	for i := range kept {
-		record := &kept[i]
+		input := &kept[i].Input
 		// 本文を残す発言などは変更しない。詳細を落とす記録には、発行元が作った見出しだけを残す。
-		if record.ConversationFlags == nil || !record.RetainTitleOnly {
+		record, ok := input.Record.(types.ConversationRecord)
+		if !ok || !input.RetainTitleOnly {
 			continue
 		}
 		record.Text = ""
 		record.Reference, record.Arguments, record.Output = "", "", ""
-		flags := *record.ConversationFlags
-		flags.RetainTitleOnly = false
-		record.ConversationFlags = &flags
+		input.RetainTitleOnly = false
 		if record.Error != "" {
 			record.Error = "詳細は省略"
 		}
+		input.Record = record
 	}
 	return kept
 }
 
 // saveLocked は画像の実体を除く全記録を、アーカイブ状態と一緒に置き換える。
-func (s *Store) saveLocked(records []storedRecord, version int) error {
+func (s *Store) saveLocked(records []storedRecord) error {
 	startID := ""
 	if s.currentStart < len(records) && !records[s.currentStart].Archived {
-		startID = records[s.currentStart].ID
+		startID = records[s.currentStart].Input.ID
 	}
-	raw, err := json.Marshal(filePayload{Version: version, Records: records, CurrentStartID: startID})
+	raw, err := json.Marshal(filePayload{Version: mediaVersion, Records: records, CurrentStartID: startID})
 	if err != nil {
 		return err
 	}

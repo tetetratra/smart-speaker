@@ -28,8 +28,10 @@ func TestOnlyRecordedImageIsReattachedThroughRespondingInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Append(types.ConversationRecord{ID: "record", Images: []types.ConversationImage{images[0], images[2]}}); err != nil {
-		t.Fatal(err)
+	for _, ind := range []int{0, 2} {
+		if err := h.Append(types.ConversationInput{ID: uuid.NewString(), Record: images[ind]}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := h.ArchivePrefix(h.Snapshot()); err != nil {
 		t.Fatal(err)
@@ -40,13 +42,13 @@ func TestOnlyRecordedImageIsReattachedThroughRespondingInput(t *testing.T) {
 	var inputs []types.ConversationInput
 	tool := historyimage.Tool{History: h, Deliver: func(_ context.Context, in types.ConversationInput) error {
 		inputs = append(inputs, in)
-		return h.Append(in.Record)
+		return h.Append(in)
 	}}
 	ctx := execution.WithDeliveryContext(t.Context(), json.RawMessage(`{"reply_to":"質問した相手"}`))
-	args := map[string]any{"image_id": images[0].ID}
+	args := map[string]any{"image_id": images[0].MediaID}
 	for _, bad := range []map[string]any{
-		{"image_id": "not-a-uuid"}, {"image_id": uuid.NewString()}, {"image_id": images[1].ID}, {"image_id": images[2].ID},
-		{"image_id": images[0].ID, "extra": true},
+		{"image_id": "not-a-uuid"}, {"image_id": uuid.NewString()}, {"image_id": images[1].MediaID}, {"image_id": images[2].MediaID},
+		{"image_id": images[0].MediaID, "extra": true},
 	} {
 		if _, err := tool.Run(ctx, bad); err == nil || len(inputs) != 0 {
 			t.Fatal("拒否されたIDで添付が発行されました")
@@ -61,17 +63,17 @@ func TestOnlyRecordedImageIsReattachedThroughRespondingInput(t *testing.T) {
 	if _, err := failing.Run(ctx, args); err == nil {
 		t.Fatal("配送に失敗したのに成功しました")
 	}
-	if _, _, err := h.Image(images[0].ID); !errors.Is(err, os.ErrNotExist) {
+	if _, _, err := h.Image(images[0].MediaID); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("再添付前に退避済みIDを画面から取得できました", err)
 	}
 	if output, err := tool.Run(ctx, args); err != nil || len(output) != 1 || output["accepted"] != true || len(inputs) != 1 {
 		t.Fatal(output, err)
 	}
 	in := inputs[0]
-	if len(in.Record.Images) != 1 || in.Record.Images[0] != images[0] || !in.ModelShouldRespond || in.Record.Role != types.RoleBackground || (types.BrainRequest{Input: &in.Record}).ReplyTo() != "質問した相手" {
+	if in.Record != images[0] || !in.UserAlreadyKnows || in.TextRecord().Text != "" || !in.ModelShouldRespond || in.Role != types.RoleBackground || (types.BrainRequest{Input: &in}).ReplyTo() != "質問した相手" {
 		t.Fatal(in)
 	}
-	if data, media, err := h.Image(images[0].ID); err != nil || media != "image/png" || !bytes.Equal(data, []byte("archived")) {
+	if data, media, err := h.Image(images[0].MediaID); err != nil || media != "image/png" || !bytes.Equal(data, []byte("archived")) {
 		t.Fatal("再添付後に元IDで画像を取得できません", err)
 	}
 	files, err := os.ReadDir(filepath.Join(dir, "conversation-images"))

@@ -21,6 +21,8 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/localverify"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
+	"github.com/tetetratra/smart-speaker/internal/types"
+
 	opus "gopkg.in/hraban/opus.v2"
 	"io"
 	"net/http"
@@ -64,14 +66,16 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 			return
 		}
 		var saved struct {
-			Records []struct{ Role, Text string }
+			Records []struct {
+				Input types.ConversationInput `json:"input"`
+			}
 		}
 		if err := json.Unmarshal(raw, &saved); err != nil {
 			t.Errorf("会話履歴を解析できません: %v", err)
 			return
 		}
 		for _, record := range saved.Records {
-			if record.Role == "user" && record.Text == delegatedSpeech {
+			if record.Input.Role == "user" && record.Input.TextRecord().Text == delegatedSpeech {
 				return
 			}
 		}
@@ -538,7 +542,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		}
 		for _, record := range m["records"].([]any) {
 			r := record.(map[string]any)
-			if images, _ := r["images"].([]any); r["role"] == "user_post" && len(images) == 1 {
+			if payload, _ := r["record"].(map[string]any); r["role"] == "user_post" && payload["kind"] == "media" && payload["mediaId"] != "" {
 				saved = true
 			}
 		}
@@ -605,7 +609,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	for _, record := range history.Snapshot() {
 		if record.Role == "tool" && record.Source == "send_text" {
 			toolRecords++
-			if record.Arguments != "" || strings.Contains(record.Text, audioText) || record.CallID != "read-aloud-once" || record.Output != `{"accepted":true}` {
+			if record.TextRecord().Arguments != "" || strings.Contains(record.TextRecord().Text, audioText) || record.TextRecord().CallID != "read-aloud-once" || record.TextRecord().Output != `{"accepted":true}` {
 				t.Fatalf("音読の記録に本文または2回目の実行が含まれています: %+v", record)
 			}
 		}

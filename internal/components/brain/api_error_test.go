@@ -23,17 +23,17 @@ func TestAPIErrorIsRecordedWithCauseAndSender(t *testing.T) {
 			defer api.Close()
 			s := testStage(t, &fakeAPI{}, &lightTool{})
 			s.cfg.Endpoint = api.URL
-			input := types.ConversationRecord{Sender: "確認用AI", Text: "調べて"}
+			input := types.ConversationInput{Sender: "確認用AI", Record: types.ConversationRecord{Text: "調べて"}}
 			s.think(context.Background(), types.BrainRequest{RequestID: "credit", Input: &input, Wake: true})
 			got := records(s)
 			if len(got) != 1 {
 				t.Fatal(got)
 			}
-			record := got[0].Record
+			record := got[0]
 			if record.Recipient != "確認用AI" || record.Metadata[types.BrainRequestMetadataKey] != "credit" || record.Metadata[types.WakeMetadataKey] != true {
 				t.Fatal(record)
 			}
-			if record.Text != failedText || !strings.Contains(record.Error, "API request failed") || !strings.Contains(record.Error, code) {
+			if record.TextRecord().Text != failedText || !strings.Contains(record.TextRecord().Error, "API request failed") || !strings.Contains(record.TextRecord().Error, code) {
 				t.Fatal(record)
 			}
 		})
@@ -53,7 +53,7 @@ func TestImageDataInModelArgumentsAndAPIErrorsDoesNotEnterRecordsOrLogs(t *testi
 	defer log.SetOutput(previous)
 	s.think(t.Context(), types.BrainRequest{RequestID: "bad"})
 	rows := records(s)
-	if len(rows) != 2 || rows[0].Record.Arguments != "" || rows[0].Record.Error == "" || rows[1].Record.Error == "" {
+	if len(rows) != 2 || rows[0].TextRecord().Arguments != "" || rows[0].TextRecord().Error == "" || rows[1].TextRecord().Error == "" {
 		t.Fatal("不正引数とプロバイダー失敗の記録が正しくありません")
 	}
 	raw, _ := json.Marshal(rows)

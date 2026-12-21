@@ -26,18 +26,17 @@ func (t Tool) Run(ctx context.Context, args map[string]any) (map[string]any, err
 	if !ok || len(args) != 1 || err != nil || parsed.String() != id {
 		return nil, fmt.Errorf("履歴の添付画像IDを1個だけ指定してください")
 	}
-	input := types.ExternalInput(types.ConversationRecord{
-		Role: types.RoleBackground, Source: Name, Title: "過去の添付画像",
-		Text: "履歴の添付画像 " + id + " を読み直しました。添付を見て元の依頼に答えてください。同じ画像を取り直す必要はありません。",
-	}, execution.DeliveryContext(ctx))
-	if !input.ModelShouldRespond {
-		return nil, fmt.Errorf("履歴への追加だけを行う呼び出しでは、画像を添付して応答を依頼できません")
-	}
 	image, err := t.History.RecordedImageRef(id)
 	if err != nil {
 		return nil, fmt.Errorf("その添付画像は履歴から読み出せません")
 	}
-	input.Record.Images = []types.ConversationImage{image}
+	input := types.ExternalInput(types.ConversationInput{
+		Role: types.RoleBackground, Source: Name, Title: "画像", Record: image,
+	}, execution.DeliveryContext(ctx))
+	if !input.ModelShouldRespond {
+		return nil, fmt.Errorf("履歴への追加だけを行う呼び出しでは、画像を添付して応答を依頼できません")
+	}
+	input.UserAlreadyKnows = true
 	if err := execution.DeliverInput(ctx, t.Deliver, input); err != nil {
 		return nil, err
 	}

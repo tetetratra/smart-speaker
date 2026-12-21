@@ -39,15 +39,15 @@ func TestOpenAIClientCreateOperationsSendsStructuredOutputSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewOpenAIClient() error = %v", err)
 	}
-	got, err := client.CreateOperations(context.Background(), []types.ConversationRecord{
+	got, err := client.CreateOperations(context.Background(), []types.ConversationInput{
 		{
-			ID:           "rec-1",
-			Role:         types.RoleUser,
-			Text:         "朝はコーヒーが多い",
-			GenerationID: 2,
-			Source:       "test",
-			Metadata:     map[string]any{"lang": "ja"},
-			CreatedAt:    time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC),
+			ID:   "rec-1",
+			Role: types.RoleUser,
+
+			Source:    "test",
+			Metadata:  map[string]any{"lang": "ja"},
+			CreatedAt: time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC), Record: types.ConversationRecord{Text: "朝はコーヒーが多い",
+				GenerationID: 2},
 		},
 	}, []ExistingMemory{{ID: "m-1", Content: "ユーザーは東京に住んでいる"}})
 	if err != nil {
@@ -123,13 +123,13 @@ func TestOpenAIClientCreateOperationsSendsOnlyConversationTurns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewOpenAIClient() error = %v", err)
 	}
-	_, err = client.CreateOperations(context.Background(), []types.ConversationRecord{
-		{Role: types.RoleUser, Text: "予定を教えて"},
-		{Role: types.RoleUserPost, Text: "朝はコーヒーを飲む"},
-		{Role: types.RoleTool, Text: `{"name":"calendar_list"}`},
-		{Role: types.RoleBackground, Text: `{"calendar":"primary","timezone":"Asia/Tokyo"}`},
-		{Role: types.RoleSystem, Text: "(system: ユーザーに状況を尋ねてください)"},
-		{Role: types.RoleAgent, Text: "今日は予定がありません"},
+	_, err = client.CreateOperations(context.Background(), []types.ConversationInput{
+		{Role: types.RoleUser, Record: types.ConversationRecord{Text: "予定を教えて"}},
+		{Role: types.RoleUserPost, Record: types.ConversationRecord{Text: "朝はコーヒーを飲む"}},
+		{Role: types.RoleTool, Record: types.ConversationRecord{Text: `{"name":"calendar_list"}`}},
+		{Role: types.RoleBackground, Record: types.ConversationRecord{Text: `{"calendar":"primary","timezone":"Asia/Tokyo"}`}},
+		{Role: types.RoleSystem, Record: types.ConversationRecord{Text: "(system: ユーザーに状況を尋ねてください)"}},
+		{Role: types.RoleAgent, Record: types.ConversationRecord{Text: "今日は予定がありません"}},
 	}, nil)
 	if err != nil {
 		t.Fatalf("CreateOperations() error = %v", err)
@@ -152,7 +152,7 @@ func TestOpenAIClientCreateOperationsSendsOnlyConversationTurns(t *testing.T) {
 }
 
 func TestConversationTurnsFormatsCreatedAtInJapanTime(t *testing.T) {
-	turns := conversationTurns([]types.ConversationRecord{{Role: types.RoleUser, Text: "おはよう", CreatedAt: time.Date(2026, 11, 6, 23, 30, 0, 0, time.UTC)}})
+	turns := conversationTurns([]types.ConversationInput{{Role: types.RoleUser, CreatedAt: time.Date(2026, 11, 6, 23, 30, 0, 0, time.UTC), Record: types.ConversationRecord{Text: "おはよう"}}})
 	if len(turns) != 1 || turns[0].CreatedAt != "2026-11-07T08:30:00+09:00" {
 		t.Fatalf("turns = %#v, want created_at in +09:00", turns)
 	}
@@ -160,9 +160,9 @@ func TestConversationTurnsFormatsCreatedAtInJapanTime(t *testing.T) {
 
 func TestOpenAIClientCreateOperationsSkipsWithoutConversationTurns(t *testing.T) {
 	client := &OpenAIClient{apiKey: "test-key", model: "test-model", endpoint: "http://127.0.0.1:1", client: &http.Client{}}
-	got, err := client.CreateOperations(context.Background(), []types.ConversationRecord{
-		{Role: types.RoleBackground, Text: `{"ok":true}`},
-		{Role: types.RoleUser, Text: "   "},
+	got, err := client.CreateOperations(context.Background(), []types.ConversationInput{
+		{Role: types.RoleBackground, Record: types.ConversationRecord{Text: `{"ok":true}`}},
+		{Role: types.RoleUser, Record: types.ConversationRecord{Text: "   "}},
 	}, nil)
 	if err != nil {
 		t.Fatalf("CreateOperations() error = %v", err)
@@ -207,7 +207,7 @@ func TestOpenAIClientCreateOperationsReadsOutputContentText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewOpenAIClient() error = %v", err)
 	}
-	got, err := client.CreateOperations(context.Background(), []types.ConversationRecord{{Role: types.RoleUser, Text: "照明はSwitchBot"}}, nil)
+	got, err := client.CreateOperations(context.Background(), []types.ConversationInput{{Role: types.RoleUser, Record: types.ConversationRecord{Text: "照明はSwitchBot"}}}, nil)
 	if err != nil {
 		t.Fatalf("CreateOperations() error = %v", err)
 	}
@@ -231,7 +231,7 @@ func TestOpenAIClientCreateOperationsNormalizesOperations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewOpenAIClient() error = %v", err)
 	}
-	got, err := client.CreateOperations(context.Background(), []types.ConversationRecord{{Role: types.RoleUser, Text: "test"}}, nil)
+	got, err := client.CreateOperations(context.Background(), []types.ConversationInput{{Role: types.RoleUser, Record: types.ConversationRecord{Text: "test"}}}, nil)
 	if err != nil {
 		t.Fatalf("CreateOperations() error = %v", err)
 	}
@@ -273,7 +273,7 @@ func TestOpenAIClientCreateOperationsReturnsErrors(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewOpenAIClient() error = %v", err)
 			}
-			_, err = client.CreateOperations(context.Background(), []types.ConversationRecord{{Role: types.RoleUser, Text: "test"}}, nil)
+			_, err = client.CreateOperations(context.Background(), []types.ConversationInput{{Role: types.RoleUser, Record: types.ConversationRecord{Text: "test"}}}, nil)
 			if err == nil || !strings.Contains(err.Error(), tt.wantText) {
 				t.Fatalf("err = %v, want it to contain %q", err, tt.wantText)
 			}

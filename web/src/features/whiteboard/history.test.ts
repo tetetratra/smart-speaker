@@ -136,3 +136,22 @@ test('発話も発行元が決めた見出しだけを使う', () => {
   ])
   assert.deepEqual(entries.map(entry => entry.title), ['会話AI: こんにちは', '頭脳AI: 明日の予定', undefined, undefined])
 })
+
+test('メディアの種類はタイトルや本文ではなく record.kind で判定し、フラグと時刻を保つ', () => {
+  const media = { kind: 'media', mediaId: 'attachment-1', mediaType: 'image/png', sizeBytes: 42 } as const
+  const entries = historyEntries([
+    record('image', { role: 'user_post', title: '資料', record: media, user_already_knows: true, model_should_respond: false }),
+    record('text', { role: 'user_post', title: '画像', record: { kind: 'text' }, text: 'この資料を説明して' }),
+  ])
+
+  assert.deepEqual(entries.map(entry => entry.kind), ['media', 'inbound'])
+  const [image, text] = entries
+  assert.ok(image.kind === 'media' && text.kind === 'inbound')
+  assert.deepEqual(image.media, media)
+  assert.equal(image.title, '資料')
+  assert.equal(image.started_at, text.started_at)
+  assert.equal(image.user_already_knows, true)
+  assert.equal(image.model_should_respond, false)
+  assert.equal(text.text, 'この資料を説明して')
+  assert.deepEqual(conversationEvents(entries).map(event => event.entry.id), ['image', 'text'])
+})

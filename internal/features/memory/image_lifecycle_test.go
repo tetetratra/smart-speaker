@@ -23,7 +23,7 @@ type imageOperationReporter struct {
 	done   chan error
 }
 
-func (c imageOperationReporter) CreateOperations(ctx context.Context, records []types.ConversationRecord, existing []ExistingMemory) ([]Operation, error) {
+func (c imageOperationReporter) CreateOperations(ctx context.Context, records []types.ConversationInput, existing []ExistingMemory) ([]Operation, error) {
 	ops, err := c.client.CreateOperations(ctx, records, existing)
 	c.done <- err
 	return ops, err
@@ -43,10 +43,13 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := history.Append(types.ConversationRecord{ID: "photo", Role: types.RoleUserPost, Text: "育てている植物です", Images: images, CreatedAt: testNow.Add(-time.Hour)}); err != nil {
+			if err := history.Append(types.ConversationInput{ID: "photo", Role: types.RoleUserPost, CreatedAt: testNow.Add(-time.Hour), Record: images[0]}); err != nil {
 				t.Fatal(err)
 			}
-			if err := history.Append(types.ConversationRecord{ID: "next", Role: types.RoleUserPost, Text: "次の会話", CreatedAt: testNow}); err != nil {
+			if err := history.Append(types.ConversationInput{ID: "photo-text", Role: types.RoleUserPost, CreatedAt: testNow.Add(-time.Hour), Record: types.ConversationRecord{Text: "育てている植物です"}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := history.Append(types.ConversationInput{ID: "next", Role: types.RoleUserPost, CreatedAt: testNow, Record: types.ConversationRecord{Text: "次の会話"}}); err != nil {
 				t.Fatal(err)
 			}
 			payloads := make(chan []map[string]any, 1)
@@ -93,7 +96,7 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("画像がメモリ化へ届きません")
 			}
-			if len(parts) != 3 || !strings.Contains(parts[0]["text"].(string), images[0].ID) || !strings.Contains(parts[1]["text"].(string), images[0].ID) || parts[2]["image_url"] != url {
+			if len(parts) != 3 || !strings.Contains(parts[0]["text"].(string), images[0].MediaID) || !strings.Contains(parts[1]["text"].(string), images[0].MediaID) || parts[2]["image_url"] != url {
 				t.Fatal("画像と発言の対応が違います")
 			}
 			select {
@@ -113,25 +116,25 @@ func TestImageMemoryArchivesOriginalOnlyAfterExtraction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var originals []types.ConversationRecord
-			if err := history.WalkOriginals(func(r types.ConversationRecord) bool {
+			var originals []types.ConversationInput
+			if err := history.WalkOriginals(func(r types.ConversationInput) bool {
 				originals = append(originals, r)
 				return true
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if len(originals) != 2 || originals[1].Text != "育てている植物です" || len(originals[1].Images) != 1 || originals[1].Images[0] != images[0] {
+			if len(originals) != 3 || originals[1].TextRecord().Text != "育てている植物です" || originals[2].Record != images[0] {
 				t.Fatal("再起動後の会話と画像の対応が違います", originals)
 			}
-			if urls, err := history.ImageURLs(originals); err != nil || urls[images[0].ID] != url {
+			if urls, err := history.ImageURLs(originals); err != nil || urls[images[0].MediaID] != url {
 				t.Fatal("再起動後に元の画像が読めません", err)
 			}
 			if fail {
-				if _, _, err := history.Image(images[0].ID); err != nil || len(history.Snapshot()) != 2 {
+				if _, _, err := history.Image(images[0].MediaID); err != nil || len(history.Snapshot()) != 3 {
 					t.Fatal("API失敗で元画像を失いました", err)
 				}
 			} else {
-				if _, _, err := history.Image(images[0].ID); err == nil || len(history.Snapshot()) != 1 || len(memories.Snapshot()) != 1 {
+				if _, _, err := history.Image(images[0].MediaID); err == nil || len(history.Snapshot()) != 1 || len(memories.Snapshot()) != 1 {
 					t.Fatal("画像か記憶の寿命が違います", err)
 				}
 			}

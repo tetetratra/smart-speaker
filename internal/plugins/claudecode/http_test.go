@@ -130,8 +130,8 @@ func TestAgentEventsRouteToSelectedAgent(t *testing.T) {
 				if len(delivered) != before+1 {
 					t.Fatal(delivered)
 				}
-				record := delivered[len(delivered)-1].Record
-				if record.Source != test.source || !strings.Contains(record.Text, "Claude Codeという元の結果") {
+				record := delivered[len(delivered)-1]
+				if record.Source != test.source || !strings.Contains(record.TextRecord().Text, "Claude Codeという元の結果") {
 					t.Fatal(record)
 				}
 			} else if len(delivered) != before {

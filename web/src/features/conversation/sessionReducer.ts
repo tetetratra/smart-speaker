@@ -191,7 +191,7 @@ function reduceRecords(state: SessionState, records: ConversationRecord[], start
 }
 
 function utteranceOf(record: ConversationRecord): Utterance | undefined {
-  if (record.user_already_knows || record.role !== 'user' || !record.text.trim()) return undefined
+  if (record.user_already_knows || record.role !== 'user' || !record.text?.trim()) return undefined
   const generation = record.generation_id
   return { text: record.text, generationId: Number.isSafeInteger(generation) && generation! > 0 ? generation : undefined }
 }

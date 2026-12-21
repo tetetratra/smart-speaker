@@ -44,7 +44,7 @@ func HistoryOnly(raw json.RawMessage) bool {
 // history_only なら情報追加だけ、それ以外は応答も依頼する。delivery は制御情報なので履歴には残さず、
 // ほかの項目（スケジュールの識別情報など）は記録の付随情報として残す。
 // Role は送り元が決めて渡す。外から届いた入力はユーザーがまだ知らないので、画面に出す。
-func ExternalInput(record ConversationRecord, deliveryContext json.RawMessage) ConversationInput {
+func ExternalInput(record ConversationInput, deliveryContext json.RawMessage) ConversationInput {
 	var metadata map[string]json.RawMessage
 	_ = json.Unmarshal(deliveryContext, &metadata)
 	fromSilence := string(metadata[SilenceDeliveryContextKey]) == "true"
@@ -55,7 +55,7 @@ func ExternalInput(record ConversationRecord, deliveryContext json.RawMessage) C
 		record.Metadata = map[string]any{"context": string(raw)}
 	}
 	record.External = true
-	return ConversationInput{Record: record, ConversationFlags: ConversationFlags{ModelShouldRespond: !fromSilence && !HistoryOnly(deliveryContext)}}
+	return record.WithFlags(ConversationFlags{ModelShouldRespond: !fromSilence && !HistoryOnly(deliveryContext)})
 }
 
 // OutputError は、ツールの出力（JSON）の error を、記録の Error に入れる文字列にする。

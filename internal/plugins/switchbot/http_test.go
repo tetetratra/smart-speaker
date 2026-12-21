@@ -118,7 +118,7 @@ func TestSceneRecordsOnlySuccessfulScreenExecution(t *testing.T) {
 			t.Fatal(response.Code, response.Body)
 		}
 	}
-	if len(records) != 1 || !strings.Contains(records[0].Record.Text, "検証用の照明") || records[0].Record.Role != types.RoleSystem {
+	if len(records) != 1 || !strings.Contains(records[0].TextRecord().Text, "検証用の照明") || records[0].Role != types.RoleSystem {
 		t.Fatal(records)
 	}
 }

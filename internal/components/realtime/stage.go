@@ -51,7 +51,7 @@ type stage struct {
 	awaitingInputCommit string
 	itemOrder           []string
 	externalApplied     map[string]bool
-	externalRecords     map[string]types.ConversationRecord
+	externalRecords     map[string]types.ConversationInput
 	externalOrder       []string
 	pendingOutput       map[string]bool
 	// session・input・response は、グラフ上の3つのコンポーネント。
@@ -182,9 +182,9 @@ func (s *stage) emit(ctx context.Context, e types.Event) {
 		node = s.input
 	case types.EventConversationInput:
 		switch {
-		case e.Record.Source == types.SessionStartSource:
+		case e.ConversationInput.Source == types.SessionStartSource:
 			node = s.session
-		case e.Record.Role == types.RoleUser:
+		case e.ConversationInput.Role == types.RoleUser:
 			node = s.input
 		}
 	}
@@ -343,8 +343,8 @@ func (s *stage) apiError(ctx context.Context, err error) {
 }
 
 func (s *stage) recordAPIError(ctx context.Context, err error) {
-	s.saveRecord(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: fmt.Sprintf("%d/api-error/%d", s.epoch, time.Now().UnixNano()), Role: types.RoleSystem,
-		Source: types.RealtimeSource, Title: "Realtime APIの呼び出しに失敗", Text: "Realtime APIの呼び出しに失敗しました。", Error: err.Error(), CreatedAt: time.Now()}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: true}})
+	s.saveRecord(ctx, types.ConversationInput{ID: fmt.Sprintf("%d/api-error/%d", s.epoch, time.Now().UnixNano()), Role: types.RoleSystem,
+		Source: types.RealtimeSource, Title: "Realtime APIの呼び出しに失敗", CreatedAt: time.Now(), Record: types.ConversationRecord{Text: "Realtime APIの呼び出しに失敗しました。", Error: err.Error()}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: true}})
 }
 
 func (s *stage) disconnect(ctx context.Context, err error) {

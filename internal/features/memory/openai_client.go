@@ -25,7 +25,7 @@ type OpenAIClientConfig struct {
 	Model      string
 	Endpoint   string
 	HTTPClient *http.Client
-	ImageURLs  func([]types.ConversationRecord) (map[string]string, error)
+	ImageURLs  func([]types.ConversationInput) (map[string]string, error)
 }
 
 type OpenAIClient struct {
@@ -34,7 +34,7 @@ type OpenAIClient struct {
 	model     string
 	endpoint  string
 	client    *http.Client
-	imageURLs func([]types.ConversationRecord) (map[string]string, error)
+	imageURLs func([]types.ConversationInput) (map[string]string, error)
 	// now は今の日時。古くなった記憶を判断する基準として渡す。テストで差し替える。
 	now func() time.Time
 }
@@ -93,7 +93,7 @@ func NewOpenAIClient(cfg OpenAIClientConfig) (*OpenAIClient, error) {
 	}, nil
 }
 
-func (c *OpenAIClient) CreateOperations(ctx context.Context, records []types.ConversationRecord, existing []ExistingMemory) ([]Operation, error) {
+func (c *OpenAIClient) CreateOperations(ctx context.Context, records []types.ConversationInput, existing []ExistingMemory) ([]Operation, error) {
 	conversation := conversationTurns(records)
 	if len(conversation) == 0 {
 		return nil, nil
@@ -103,9 +103,9 @@ func (c *OpenAIClient) CreateOperations(ctx context.Context, records []types.Con
 		return nil, err
 	}
 	var content any = inputJSON
-	var imageRecords []types.ConversationRecord
+	var imageRecords []types.ConversationInput
 	for _, record := range records {
-		if (record.Role == types.RoleUser || record.Role == types.RoleUserPost || record.Role == types.RoleAgent) && len(record.Images) > 0 {
+		if _, ok := record.Record.(types.ConversationMediaRecord); ok && isMemoryRole(record.Role) {
 			imageRecords = append(imageRecords, record)
 		}
 	}
@@ -279,20 +279,19 @@ type operationInput struct {
 
 // conversationTurns はユーザーの発話・投稿とアシスタントの発話だけを残す。
 // ツール呼び出し・結果や system メッセージは、ユーザー自身の事実ではないため抽出に渡さない。
-func conversationTurns(records []types.ConversationRecord) []conversationTurn {
+func conversationTurns(records []types.ConversationInput) []conversationTurn {
 	turns := make([]conversationTurn, 0, len(records))
 	for _, record := range records {
 		role := strings.TrimSpace(record.Role)
-		if role != types.RoleUser && role != types.RoleUserPost && role != types.RoleAgent {
+		if !isMemoryRole(role) {
 			continue
 		}
-		text := strings.TrimSpace(record.Text)
-		if text == "" {
-			continue
-		}
+		text := strings.TrimSpace(record.TextRecord().Text)
 		turn := conversationTurn{Role: role, Text: text}
-		for _, image := range record.Images {
-			turn.Images = append(turn.Images, image.ID)
+		if media, ok := record.Record.(types.ConversationMediaRecord); ok {
+			turn.Images = []string{media.MediaID}
+		} else if text == "" {
+			continue
 		}
 		if !record.CreatedAt.IsZero() {
 			turn.CreatedAt = record.CreatedAt.In(japanLocation).Format(time.RFC3339)
@@ -300,6 +299,10 @@ func conversationTurns(records []types.ConversationRecord) []conversationTurn {
 		turns = append(turns, turn)
 	}
 	return turns
+}
+
+func isMemoryRole(role string) bool {
+	return role == types.RoleUser || role == types.RoleUserPost || role == types.RoleAgent
 }
 
 func encodeOperationInput(now time.Time, conversation []conversationTurn, existing []ExistingMemory) (string, error) {

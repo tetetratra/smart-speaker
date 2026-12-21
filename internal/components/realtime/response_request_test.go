@@ -75,8 +75,8 @@ func TestInterruptionIsRecordedWhenFlowAdvancesGeneration(t *testing.T) {
 	s.itemOrder = []string{"a1"}
 	s.pendingOutput["a1"] = true
 	s.handle(context.Background(), types.EventGenerationChanged{GenerationChanged: types.GenerationChanged{GenerationID: s.cfg.Generation.Next()}})
-	record := (<-s.response.Downstream).(types.EventConversationInput).Record
-	if record.Text != interruptedText || record.GenerationID != gen {
+	record := (<-s.response.Downstream).(types.EventConversationInput).ConversationInput
+	if record.TextRecord().Text != interruptedText || record.TextRecord().GenerationID != gen {
 		t.Fatal(record)
 	}
 }

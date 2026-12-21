@@ -37,43 +37,25 @@ const (
 // BrainReplyIDMetadataKey は発話と重複する元のbrain記録を特定するための内部キー。
 const BrainReplyIDMetadataKey = "brain_reply_id"
 
-// ConversationRecord は LLM に渡す会話履歴の1件です。
+// ConversationRecord はテキストの記録。共通情報は ConversationInput にある。
 type ConversationRecord struct {
-	ID   string
-	Role string
 	Text string
 	// Reference は読み上げず、後の会話の回答に使う補足。
-	Reference string              `json:",omitempty"`
-	Images    []ConversationImage `json:",omitempty"`
-	// SenderとRecipientは外部の会話相手の識別名。Recipientが空ならユーザー宛て。
-	Sender       string `json:",omitempty"`
-	Recipient    string `json:",omitempty"`
-	GenerationID GenerationID
-	// Source は記録の中身を作った機能。ツールの記録ならツール名、それ以外は schedule・claude_code・realtime など。
-	// ツール名に合わせて、スネークケースの1語にする。
-	Source         string
+	Reference      string `json:",omitempty"`
+	GenerationID   GenerationID
 	ResponseAuthor ResponseAuthor `json:"response_author,omitempty"`
-	Metadata       map[string]any
-	CreatedAt      time.Time
-	// 以下は画面の表示用。Text はモデル向けに今の形のまま残し、同じ内容を重ねて持つ。
-	// 古い履歴ファイルには無い項目なので、空なら保存しない。
-	// Title は発行元が完成させた履歴の見出し。表示時や過去への移動時に Source や本文から組み立て直さない。
-	Title    string `json:",omitempty"`
-	External bool   `json:",omitempty"`
-	CallID   string `json:",omitempty"`
-	// StartedAt は画面で呼び出し順に並べるための実行開始時刻。CreatedAtは結果を受け取った時刻のままにする。
-	StartedAt time.Time `json:",omitzero"`
-	Arguments string    `json:",omitempty"`
-	Output    string    `json:",omitempty"`
-	// Error は失敗の内容。空でなければ、Role によらず失敗として画面に出す。
-	Error string `json:",omitempty"`
+	CallID         string         `json:",omitempty"`
+	StartedAt      time.Time      `json:",omitzero"`
+	Arguments      string         `json:",omitempty"`
+	Output         string         `json:",omitempty"`
+	Error          string         `json:",omitempty"`
 }
 
-// ConversationImage は会話に添付した画像の参照。画像本体は履歴JSONとは別のファイルに保存する。
-type ConversationImage struct {
-	ID        string `json:"id"`
-	MediaType string `json:"media_type"`
-	Size      int    `json:"size"`
+// ConversationMediaRecord はメディア1件の参照。画像本体を履歴JSONには含めない。
+type ConversationMediaRecord struct {
+	MediaID   string `json:"mediaId"`
+	MediaType string `json:"mediaType"`
+	SizeBytes int    `json:"sizeBytes"`
 }
 
 // PreparedConversationImage は入力の検証・前処理を終えた添付画像。MediaType は Data の画像形式。

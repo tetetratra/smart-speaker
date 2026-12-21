@@ -1,13 +1,41 @@
 package types
 
+import "time"
+
 // 記録係（conversationrecorder）とやりとりするイベント。会話の中身は EventConversationInput で運び、
 // 会話の時計を進める合図は、別のイベントで運ぶ。
 
 // ConversationInput は保存する記録と、モデルとユーザーがその記録をもう知っているかを持つ。
 // 記録係はフラグを本文とは分けてそのまま履歴に保存する。
 type ConversationInput struct {
-	Record ConversationRecord
+	ID        string
+	Role      string
+	Source    string
+	CreatedAt time.Time
+	Title     string              `json:",omitempty"`
+	Sender    string              `json:",omitempty"`
+	Recipient string              `json:",omitempty"`
+	External  bool                `json:",omitempty"`
+	Metadata  map[string]any      `json:",omitempty"`
+	Record    ConversationPayload `json:"-"`
 	ConversationFlags
+}
+
+// ConversationPayload は1件の入力に入る本文かメディア。実体の型はこのパッケージで定義する。
+type ConversationPayload interface{ conversationPayload() }
+
+func (ConversationRecord) conversationPayload()      {}
+func (ConversationMediaRecord) conversationPayload() {}
+
+// TextRecord は本文の項目を読む。メディアに本文はない。
+func (input ConversationInput) TextRecord() ConversationRecord {
+	record, _ := input.Record.(ConversationRecord)
+	return record
+}
+
+func (input ConversationInput) WithFlags(flags ConversationFlags) ConversationInput {
+	input.ConversationFlags = flags
+	return input
 }
 
 // ConversationFlags は入力と保存済み履歴で共有する処理・表示の指定。
@@ -42,8 +70,7 @@ type EventConversationActive struct {
 // EventConversationRecordAdded は、記録係（conversationrecorder）が保存した記録を画面へ知らせる。
 // 世代を持たないので、世代フィルタに捨てられない（世代判定の破棄対象に加えないこと）。
 type EventConversationRecordAdded struct {
-	ConversationRecord
-	*ConversationFlags
+	ConversationInput
 	CurrentConversationStartID string
 }
 

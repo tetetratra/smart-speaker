@@ -3,16 +3,16 @@
 
 // ConversationRecord はサーバーが送る会話履歴の記録。表示先は画面側で決める。
 export type ConversationRecord = {
+  record?: { kind: 'text' } | ConversationMediaRecord
   id: string
-  // 入力を受けた時点の値。古い記録では項目がない。
+  // 入力を受けた時点の値。
   model_already_knows?: boolean
   model_should_respond?: boolean
   user_already_knows?: boolean
   subscribable?: boolean
   realtime_context?: boolean
   role: string
-  text: string
-  images?: { id: string; media_type: string; size: number }[] | null
+  text?: string
   source: string
   response_author?: 'realtime' | 'brain'
   sender?: string
@@ -28,6 +28,8 @@ export type ConversationRecord = {
   retain_title_only?: boolean
   created_at: string
 }
+
+export type ConversationMediaRecord = { kind: 'media'; mediaId: string; mediaType: string; sizeBytes: number }
 
 // サーバーが読み上げの区間を送り始めた（end なら送り終えた）ことを知らせる。
 export type PlaybackProgressMessage = {

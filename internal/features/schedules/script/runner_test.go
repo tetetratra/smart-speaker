@@ -53,21 +53,21 @@ func TestDirectActionsAndRemindKeepOrder(t *testing.T) {
 	sources := []string{"schedule", "read", "remind", "remind"}
 	titles := []string{"スケジュール開始：確認", "read", "リマインダー：確認", "remind"}
 	for i, message := range *messages {
-		if message.Record.Source != sources[i] || message.Record.Title != titles[i] || !message.RetainTitleOnly {
+		if message.Source != sources[i] || message.Title != titles[i] || !message.RetainTitleOnly {
 			t.Fatal(message)
 		}
 		var meta map[string]any
-		if err := json.Unmarshal([]byte(message.Record.Metadata["context"].(string)), &meta); err != nil {
+		if err := json.Unmarshal([]byte(message.Metadata["context"].(string)), &meta); err != nil {
 			t.Fatal(err)
 		}
 		if meta["schedule_id"] != "s1" || meta["run_id"] == nil {
 			t.Fatal(meta)
 		}
 	}
-	if (*messages)[1].ModelShouldRespond || strings.Contains((*messages)[1].Record.Output, "instructions") {
+	if (*messages)[1].ModelShouldRespond || strings.Contains((*messages)[1].TextRecord().Output, "instructions") {
 		t.Fatal((*messages)[1])
 	}
-	if !(*messages)[2].ModelShouldRespond || !strings.Contains((*messages)[2].Record.Text, "値は2") {
+	if !(*messages)[2].ModelShouldRespond || !strings.Contains((*messages)[2].TextRecord().Text, "値は2") {
 		t.Fatal((*messages)[2])
 	}
 	if (*messages)[3].ModelShouldRespond {
@@ -80,7 +80,7 @@ func TestFailuresAndEvent(t *testing.T) {
 		if err := r.Run(context.Background(), "s", "確認", source); err == nil {
 			t.Fatal(source)
 		}
-		if (*messages)[len(*messages)-1].Record.Error == "" {
+		if (*messages)[len(*messages)-1].TextRecord().Error == "" {
 			t.Fatal(*messages)
 		}
 	}
@@ -88,7 +88,7 @@ func TestFailuresAndEvent(t *testing.T) {
 	if err := r.RunWithEvent(context.Background(), "s", "記録", `read({count:event.metadata.value});`, json.RawMessage(`{"metadata":{"value":7}}`)); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains((*messages)[1].Record.Output, `"value":7`) {
+	if !strings.Contains((*messages)[1].TextRecord().Output, `"value":7`) {
 		t.Fatal(*messages)
 	}
 }

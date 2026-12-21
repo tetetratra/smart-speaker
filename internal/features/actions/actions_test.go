@@ -72,11 +72,11 @@ func TestNestedPrivateActionUsesNormalToolHistory(t *testing.T) {
 	if result == nil || len(result) != 0 {
 		t.Fatal(result)
 	}
-	if len(*records) != 2 || (*records)[0].Record.Source != "set_whiteboard" || (*records)[1].Record.Source != "private_note" {
+	if len(*records) != 2 || (*records)[0].Source != "set_whiteboard" || (*records)[1].Source != "private_note" {
 		t.Fatal(*records)
 	}
 	for _, record := range *records {
-		if record.ModelShouldRespond || record.Subscribable || strings.Contains(record.Record.Output, "instructions") {
+		if record.ModelShouldRespond || record.Subscribable || strings.Contains(record.TextRecord().Output, "instructions") {
 			t.Fatal(record)
 		}
 	}
@@ -180,23 +180,23 @@ func TestScheduleRecordsActionsInCallOrder(t *testing.T) {
 			if err := runner.TestWithEvent(context.Background(), "s", "呼び出し順の確認", `parent_note({text:"確認"});`, nil); err == nil {
 				t.Fatal("空の書き込みが失敗していません")
 			}
-			var calls []types.ConversationRecord
+			var calls []types.ConversationInput
 			for _, input := range *records {
-				if input.Record.Role == types.RoleTool {
-					if input.Record.StartedAt.IsZero() {
-						t.Fatal("呼び出し時刻がありません", input.Record)
+				if input.Role == types.RoleTool {
+					if input.TextRecord().StartedAt.IsZero() {
+						t.Fatal("呼び出し時刻がありません", input)
 					}
-					calls = append(calls, input.Record)
+					calls = append(calls, input)
 				}
 			}
 			// 結果は子から届くが、画面では親・子・内蔵関数を呼び出し順の1列に並べる。
-			sort.SliceStable(calls, func(i, j int) bool { return calls[i].StartedAt.Before(calls[j].StartedAt) })
+			sort.SliceStable(calls, func(i, j int) bool { return calls[i].TextRecord().StartedAt.Before(calls[j].TextRecord().StartedAt) })
 			var names []string
 			for _, call := range calls {
 				names = append(names, call.Source)
 			}
 			want := []string{"parent_note", "nested_note", "set_whiteboard", "nested_note", "set_whiteboard"}
-			if !reflect.DeepEqual(names, want) || calls[len(calls)-1].Error == "" {
+			if !reflect.DeepEqual(names, want) || calls[len(calls)-1].TextRecord().Error == "" {
 				t.Fatal(calls)
 			}
 		})

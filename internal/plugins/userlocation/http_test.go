@@ -186,11 +186,11 @@ func TestLocationAPIDeliversOnlyChanges(t *testing.T) {
 		t.Fatalf("届いた件数 = %d、期待値 = %d: %#v", len(got), len(want), got)
 	}
 	for i, input := range got {
-		r := input.Record
+		r := input
 		if !input.Subscribable || input.ModelShouldRespond || input.ModelAlreadyKnows || input.UserAlreadyKnows {
 			t.Fatalf("%d件目のフラグが不正: %#v", i, input)
 		}
-		if r.Source != Source || r.Role != types.RoleSystem || r.Text != want[i].text || r.CreatedAt.IsZero() ||
+		if r.Source != Source || r.Role != types.RoleSystem || r.TextRecord().Text != want[i].text || r.CreatedAt.IsZero() ||
 			r.Metadata["place"] != want[i].place || r.Metadata["previous_place"] != want[i].previous {
 			t.Fatalf("%d件目の記録が不正: %#v", i, r)
 		}
@@ -238,7 +238,7 @@ func TestLocationSurvivesRestart(t *testing.T) {
 	}
 	post(restarted, "自宅")
 	post(restarted, "会社")
-	if len(got) != 2 || got[1].Record.Metadata["previous_place"] != "自宅" {
+	if len(got) != 2 || got[1].Metadata["previous_place"] != "自宅" {
 		t.Fatalf("届いた記録が不正: %#v", got)
 	}
 }

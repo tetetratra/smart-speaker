@@ -15,7 +15,7 @@ const silenceAfterPlayback = 5 * time.Second
 // 後続通知には別のIDを付け、ユーザーの入力後に届いた古い応答は読み上げない。
 type silenceState struct {
 	expected, peerID, requestID string
-	reply                       types.ConversationRecord
+	reply                       types.ConversationInput
 	generation                  types.GenerationID
 	selectionRevision           uint64
 	followups                   int
@@ -37,12 +37,12 @@ func (s *stage) expectBrainReply(id string) {
 	}
 }
 
-func (s *stage) trackPlayback(requestID string, record types.ConversationRecord) string {
+func (s *stage) trackPlayback(requestID string, record types.ConversationInput) string {
 	if requestID == "" || requestID != s.silence.expected {
 		return ""
 	}
 	s.silence.expected = ""
-	if record.Metadata[types.FollowUpOnSilenceKey] != true || strings.TrimSpace(record.Text) == "" || record.Error != "" {
+	if record.Metadata[types.FollowUpOnSilenceKey] != true || strings.TrimSpace(record.TextRecord().Text) == "" || record.TextRecord().Error != "" {
 		return ""
 	}
 	s.silence.reply = record
@@ -77,13 +77,13 @@ func (s *stage) silenceElapsed(ctx context.Context) {
 		Silence: &types.SilenceFollowup{Number: p.followups + 1, Reply: p.reply, Context: followupCtx}}})
 }
 
-func (s *stage) finishSilence(ctx context.Context, record types.ConversationRecord, noReply bool) {
+func (s *stage) finishSilence(ctx context.Context, record types.ConversationInput, noReply bool) {
 	p := s.silence
 	s.cancelSilence()
-	if noReply || record.Recipient != "" || record.Error != "" || strings.TrimSpace(record.Text) == "" || !s.currentPlaybackSelection(p.peerID, p.selectionRevision) || !s.cfg.Generation.IsCurrent(p.generation) {
+	if noReply || record.Recipient != "" || record.TextRecord().Error != "" || strings.TrimSpace(record.TextRecord().Text) == "" || !s.currentPlaybackSelection(p.peerID, p.selectionRevision) || !s.cfg.Generation.IsCurrent(p.generation) {
 		return
 	}
-	req := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, UsageFollowup: true, GenerationID: p.generation, Text: record.Text, Reference: record.Reference}
+	req := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, UsageFollowup: true, GenerationID: p.generation, Text: record.TextRecord().Text, Reference: record.TextRecord().Reference}
 	if record.Metadata[types.FollowUpOnSilenceKey] == true {
 		s.silence.reply = record
 		s.silence.followups = p.followups + 1

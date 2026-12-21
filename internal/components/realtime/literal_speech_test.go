@@ -39,14 +39,14 @@ func TestRequestWithTextSpeaksIt(t *testing.T) {
 	}
 	noCommand(t, s)
 	s.sent(context.Background(), types.AudioFrame{GenerationID: gen, ItemID: id, SegmentID: id + "/0", Final: true, Text: "予定をのぞいてみるね"})
-	record := (<-s.response.Downstream).(types.EventConversationInput).Record
-	if record.Title != "会話AI: 予定をのぞいてみるね" || record.Role != types.RoleAgent || record.ResponseAuthor != types.ResponseAuthorRealtime || len(record.Metadata) != 0 || record.Text != "予定をのぞいてみるね" || record.ID != fmt.Sprintf("%d/%s/0", s.epoch, id) {
+	record := (<-s.response.Downstream).(types.EventConversationInput).ConversationInput
+	if record.Title != "会話AI: 予定をのぞいてみるね" || record.Role != types.RoleAgent || record.TextRecord().ResponseAuthor != types.ResponseAuthorRealtime || len(record.Metadata) != 0 || record.TextRecord().Text != "予定をのぞいてみるね" || record.ID != fmt.Sprintf("%d/%s/0", s.epoch, id) {
 		t.Fatal(record)
 	}
 	brainID := answerText.ItemID
 	s.sent(context.Background(), types.AudioFrame{GenerationID: gen, ItemID: brainID, SegmentID: brainID + "/0", Final: true, Text: answerText.Text})
-	spoken := (<-s.response.Downstream).(types.EventConversationInput).Record
-	if spoken.Title != "頭脳AI: 会議が1件あるよ。" || spoken.ResponseAuthor != types.ResponseAuthorBrain || spoken.Source != types.RealtimeSource || spoken.Metadata[types.BrainReplyIDMetadataKey] != "brain/test" {
+	spoken := (<-s.response.Downstream).(types.EventConversationInput).ConversationInput
+	if spoken.Title != "頭脳AI: 会議が1件あるよ。" || spoken.TextRecord().ResponseAuthor != types.ResponseAuthorBrain || spoken.Source != types.RealtimeSource || spoken.Metadata[types.BrainReplyIDMetadataKey] != "brain/test" {
 		t.Fatal(spoken)
 	}
 

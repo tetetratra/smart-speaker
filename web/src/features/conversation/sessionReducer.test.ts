@@ -293,13 +293,17 @@ test('APIエラーでは応答待ちを終え、再接続成功で認識状態�
 })
 
 
-test('テキスト・画像の投稿は入力元によらずホワイトボードへ渡し、音声の吹き出しを変えない', () => {
+test('テキスト投稿は入力元によらずホワイトボードへ渡し、画像だけでは吹き出しもホワイトボードも変えない', () => {
   for (const source of ['text_input', 'http', '別の入力元']) {
     for (const text of ['投稿の本文', '']) {
       const before = run(userRecords(['音声の質問', 3]))
-      const post = { ...record(`post-${source}-${text}`, 'user_post', text), source,
-        images: [{ id: 'photo', media_type: 'image/png', size: 100 }] }
-      const next = sessionReducer(before, message({ type: 'conversation_records', records: [post] }))
+      const post = { ...record(`post-${source}-${text}`, 'user_post', text), source }
+      const photo: ConversationRecord = {
+        ...record('image', 'user_post', ''), user_already_knows: true,
+        record: { kind: 'media', mediaId: 'photo', mediaType: 'image/png', sizeBytes: 100 },
+      }
+      const next = sessionReducer(before, message({ type: 'conversation_records', records: [photo, post] }))
+      assert.deepEqual(next.records.get('image'), photo)
       assert.deepEqual(bubbleOf(next), bubbleOf(before))
       assert.equal(next.waitingForResponse, before.waitingForResponse)
       const entries = historyEntries(splitRecords([...next.records.values()]).others)
@@ -307,7 +311,6 @@ test('テキスト・画像の投稿は入力元によらずホワイトボー�
       assert.equal(entries[0].kind, 'inbound')
       if (entries[0].kind === 'inbound') {
         assert.equal(entries[0].text, text)
-        assert.deepEqual(entries[0].images, post.images)
       }
     }
   }

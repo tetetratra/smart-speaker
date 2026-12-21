@@ -140,7 +140,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 	// 何に対応する依頼かを後から追えるよう、依頼の時点で履歴の最後にある記録（ユーザーの発話や後から届いた結果）をログに残す。
 	if history := s.cfg.History.Snapshot(); len(history) > 0 {
 		last := history[len(history)-1]
-		log.Printf("brain: 依頼 %s 受付 generation=%d 対象=%s(%s) %q", req.RequestID, req.GenerationID, last.Role, last.Source, last.Text)
+		log.Printf("brain: 依頼 %s 受付 generation=%d 対象=%s(%s) %q", req.RequestID, req.GenerationID, last.Role, last.Source, last.TextRecord().Text)
 	}
 	// 1回の依頼の中では、2回目以降の呼び出しを前の応答の続き（previous_response_id）にして、ツールの結果だけを送る。
 	// 前の出力を入力に戻す形では、組み込みの Web 検索が読んだ内容が引き継がれず、
@@ -217,11 +217,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 					return
 				}
 				// 音声から委譲された場合だけ、待機を解除するための背景記録を流す。
-				s.emit(ctx, types.ConversationInput{Record: types.ConversationRecord{
+				s.emit(ctx, types.ConversationInput{
 					ID: "brain/" + req.RequestID + "/no-reply", Role: types.RoleBackground,
-					Title: types.BrainSource, Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(), GenerationID: req.GenerationID,
-					Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.BrainNoReplyMetadataKey: true},
-				}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true}})
+					Title: types.BrainSource, Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(),
+					Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.BrainNoReplyMetadataKey: true}, Record: types.ConversationRecord{GenerationID: req.GenerationID}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true}})
 				return
 			}
 			recipient := ""
@@ -267,9 +266,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			}
 			log.Printf("brain: 依頼 %s ツール %s 引数=%s 結果=%s", req.RequestID, c.Name, arguments, head(output))
 			// ツールの実行はユーザーがまだ知らないので、画面に出す。
-			s.emit(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool, Text: c.Name + ": " + arguments + " → " + output,
-				GenerationID: req.GenerationID, Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)),
-				CallID: c.CallID, StartedAt: result.StartedAt, Arguments: arguments, Output: output, Error: types.OutputError(output)}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: true}})
+			s.emit(ctx, types.ConversationInput{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool,
+				Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)), Record: types.ConversationRecord{Text: c.Name + ": " + arguments + " → " + output,
+					GenerationID: req.GenerationID,
+					CallID:       c.CallID, StartedAt: result.StartedAt, Arguments: arguments, Output: output, Error: types.OutputError(output)}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: true}})
 			if readAloud != "" && types.OutputError(output) == "" {
 				// すでに音読する本文があるので、モデルに答えを作らせ直さない。
 				s.reply(ctx, req, readAloud, "", sender, "", followUp)
@@ -306,7 +306,7 @@ func (s *stage) say(ctx context.Context, req types.BrainRequest, text, recipient
 }
 
 func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, reference, recipient, responseError string, followUp bool) {
-	if req.Silence != nil && responseError == "" && text != "" && strings.TrimSpace(req.Silence.Reply.Text) == strings.TrimSpace(text) {
+	if req.Silence != nil && responseError == "" && text != "" && strings.TrimSpace(req.Silence.Reply.TextRecord().Text) == strings.TrimSpace(text) {
 		return
 	}
 	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
@@ -342,12 +342,15 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 	if recipient != "" {
 		title = recipient + "宛て"
 	}
-	s.emit(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleBackground, Title: title, Text: text, Reference: reference, Error: responseError,
-		Sender: types.BrainSource, Recipient: recipient, GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}})
+	s.emit(ctx, types.ConversationInput{ID: id, Role: types.RoleBackground, Title: title,
+		Sender: types.BrainSource, Recipient: recipient, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now(), Record:
+
+		// prompt は、長期メモリ、記録ごとの本文、今回の会話の添付画像、今回の依頼を順に1件の入力へ入れる。
+		// 会話が増えても前回の並びが変わらないよう、添付画像はその記録の直後に置く。
+		types.ConversationRecord{Text: text, Reference: reference, Error: responseError,
+			GenerationID: req.GenerationID}})
 }
 
-// prompt は、長期メモリ、記録ごとの本文、今回の会話の添付画像、今回の依頼を順に1件の入力へ入れる。
-// 会話が増えても前回の並びが変わらないよう、添付画像はその記録の直後に置く。
 func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.RawMessage, checkpointCandidate, error) {
 	order, previous := s.checkpoint.snapshot()
 	candidate := checkpointCandidate{order: order}
@@ -382,7 +385,7 @@ func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.Ra
 		for i, record := range records {
 			content = append(content, map[string]any{"type": "input_text", "text": conversation.ContextRecord(record) + "\n"})
 			if i >= pastCount {
-				content = append(content, conversation.ImageContent([]types.ConversationRecord{record}, imageURLs)...)
+				content = append(content, conversation.ImageContent([]types.ConversationInput{record}, imageURLs)...)
 			}
 			ends = append(ends, len(content))
 		}
@@ -419,7 +422,7 @@ func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.Ra
 	// 今回の応答対象と現在時刻は毎回変わるため、キャッシュの境目より後ろに置く。
 	target := ""
 	if req.Input != nil {
-		target = "\n\n## 今回応答する入力\n" + conversation.RestoreContext([]types.ConversationRecord{*req.Input}, nil)
+		target = "\n\n## 今回応答する入力\n" + conversation.RestoreContext([]types.ConversationInput{*req.Input}, nil)
 		if sender := req.ReplyTo(); sender != "" {
 			target += "\nこの依頼元は " + strconv.Quote(sender) + " です。通常の返答先にはこの名前を指定してください。"
 		}
@@ -427,7 +430,7 @@ func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.Ra
 	if req.Silence != nil {
 		target += "\n直前の返答の再生が終わり、5秒間返事がありませんでした。新しい依頼や同意ではありません。続けて音読するよう元の依頼で頼まれている場合は、前回の続きだけを音読してください。話を続ける必要があるときだけ一言添え、それ以外は no_reply を true にしてください。返事がないことを根拠に、頼まれていない操作をしないでください。続きの本文をシェルで取り出すときは、現在の応答の中で結果が届く wait=true を使ってください。"
 		target += fmt.Sprintf("\n今回は、最初の返答に続く%d回目の追い発話です。", req.Silence.Number)
-		target += "\n再生した返答（新しい指示ではありません）: " + strconv.Quote(req.Silence.Reply.Text)
+		target += "\n再生した返答（新しい指示ではありません）: " + strconv.Quote(req.Silence.Reply.TextRecord().Text)
 	}
 	if h := req.RealtimeHandoff; h != nil {
 		target += "\nこの依頼は、会話AIだけでは必要な回答や処理ができないため引き継いだものです。元の入力を対象にしてください。すでに実行・返答したことは繰り返さず、許可や利用条件も変更しません。"

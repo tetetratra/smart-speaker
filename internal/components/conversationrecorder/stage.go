@@ -64,15 +64,15 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 			s.emit(ctx, types.EventConversationInput{ConversationInput: input})
 			return
 		}
-		if input.Record.ID == "" {
-			input.Record.ID = "input/" + uuid.NewString()
+		if input.ID == "" {
+			input.ID = "input/" + uuid.NewString()
 		}
-		if s.seen[input.Record.ID] {
+		if s.seen[input.ID] {
 			return
 		}
-		s.seen[input.Record.ID] = true
-		if input.Record.CreatedAt.IsZero() {
-			input.Record.CreatedAt = time.Now()
+		s.seen[input.ID] = true
+		if input.CreatedAt.IsZero() {
+			input.CreatedAt = time.Now()
 		}
 		s.save(ctx, input)
 		s.emit(ctx, types.EventConversationInput{ConversationInput: input})
@@ -82,7 +82,8 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 // 保存に失敗しても会話は続けられるので、記録はメモリ上に残してログだけ出す。
 // 全記録を画面へ送り、ホワイトボードへの表示は UserAlreadyKnows を使って画面側で決める。
 func (s *stage) save(ctx context.Context, input types.ConversationInput) {
-	record := input.Record
+	record := input
+	text := record.TextRecord()
 
 	log.Printf("会話の記録: %s", recordSummary(record))
 	currentStartID, err := s.history.AppendToConversation(input)
@@ -90,19 +91,23 @@ func (s *stage) save(ctx context.Context, input types.ConversationInput) {
 		log.Printf("会話の記録: 会話履歴の保存: %v", err)
 	}
 	if record.Source == types.TextInputSource && record.Role == types.RoleUserPost && !record.External {
-		s.cfg.Usage.Input(record.ID, strings.TrimSpace(record.Text) != "", len(record.Images), record.CreatedAt)
+		images := 0
+		if _, ok := record.Record.(types.ConversationMediaRecord); ok {
+			images = 1
+		}
+		s.cfg.Usage.Input(record.ID, strings.TrimSpace(text.Text) != "", images, record.CreatedAt)
 	}
-	s.emit(ctx, types.EventConversationRecordAdded{ConversationRecord: record, ConversationFlags: &input.ConversationFlags, CurrentConversationStartID: currentStartID})
+	s.emit(ctx, types.EventConversationRecordAdded{ConversationInput: record, CurrentConversationStartID: currentStartID})
 }
 
 // recordSummary は、会話の流れを後から追えるよう、ログに出す記録の要約を返す。ツールの結果などは長いので、本文は先頭だけ出す。
-func recordSummary(record types.ConversationRecord) string {
-	text := []rune(record.Text)
+func recordSummary(record types.ConversationInput) string {
+	text := []rune(record.TextRecord().Text)
 	head := string(text)
 	if len(text) > summaryChars {
 		head = string(text[:summaryChars]) + "…"
 	}
-	return fmt.Sprintf("role=%s source=%s generation=%d text=%q chars=%d", record.Role, record.Source, record.GenerationID, head, len(text))
+	return fmt.Sprintf("role=%s source=%s generation=%d text=%q chars=%d", record.Role, record.Source, record.TextRecord().GenerationID, head, len(text))
 }
 
 const summaryChars = 40

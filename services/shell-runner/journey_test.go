@@ -122,7 +122,7 @@ func TestDownloadedChapterReachesConversation(t *testing.T) {
 	}
 	select {
 	case msg := <-delivered:
-		_, body, _ := strings.Cut(msg.Record.Text, "\n")
+		_, body, _ := strings.Cut(msg.TextRecord().Text, "\n")
 		var done struct {
 			ID       string `json:"task_id"`
 			Stdout   string `json:"stdout"`

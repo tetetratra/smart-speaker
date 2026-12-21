@@ -105,7 +105,7 @@ func TestDisplaysAreRegisteredAndSelectable(t *testing.T) {
 	read(phone, []displayView{{Name: "リビング"}, {Name: "iPhone", Active: true, Self: true}})
 	select {
 	case record := <-records:
-		if record.Record.Title != "会話端末の変更" || !strings.Contains(record.Record.Text, "iPhone") {
+		if record.Title != "会話端末の変更" || !strings.Contains(record.TextRecord().Text, "iPhone") {
 			t.Fatal(record)
 		}
 	case <-ctx.Done():

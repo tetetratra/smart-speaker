@@ -265,7 +265,7 @@ func TestHTTPConversationPollsFollowup(t *testing.T) {
 	}
 	var found bool
 	for _, record := range history.Snapshot() {
-		if record.Source == types.TextInputSource && record.Text == userText {
+		if record.Source == types.TextInputSource && record.TextRecord().Text == userText {
 			found = record.Role == types.RoleUserPost && record.Sender == ""
 		}
 	}
