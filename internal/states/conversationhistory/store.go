@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -151,36 +150,9 @@ func (s *Store) AppendToConversation(input types.ConversationInput) (currentStar
 	return currentStartID, s.saveLocked(s.records)
 }
 
-// pastConversation は、通知とツールの詳細を省き、読み上げ済みの発話と重複するbrain記録を落とす。
-// 再生できなかった回答・外部宛て・過去の出どころ不明の発話は別の記録で代用しない。
+// pastConversation は過去へ移す行のうち、見出しだけ残す指定のある行の詳細を空にする。
 func pastConversation(records []storedRecord) []storedRecord {
-	spoken := map[string]*strings.Builder{}
-	for _, saved := range records {
-		input := saved.Input
-		record := input.TextRecord()
-		if input.Role != types.RoleAgent || record.ResponseAuthor != types.ResponseAuthorBrain {
-			continue
-		}
-		replyID, _ := input.Metadata[types.BrainReplyIDMetadataKey].(string)
-		if replyID == "" {
-			continue
-		}
-		if spoken[replyID] == nil {
-			spoken[replyID] = new(strings.Builder)
-		}
-		spoken[replyID].WriteString(record.Text)
-	}
-	normalize := func(text string) string { return strings.Join(strings.Fields(text), "") }
-	kept := slices.DeleteFunc(slices.Clone(records), func(saved storedRecord) bool {
-		input := saved.Input
-		record := input.TextRecord()
-		delivery := spoken[input.ID]
-		if input.Role != types.RoleBackground || input.Source != types.BrainSource || input.Recipient != "" || record.Error != "" || delivery == nil {
-			return false
-		}
-		text := normalize(record.Text)
-		return text != "" && text == normalize(delivery.String())
-	})
+	kept := slices.Clone(records)
 	for i := range kept {
 		input := &kept[i].Input
 		// 本文を残す発言などは変更しない。詳細を落とす記録には、発行元が作った見出しだけを残す。
@@ -189,11 +161,7 @@ func pastConversation(records []storedRecord) []storedRecord {
 			continue
 		}
 		record.Text = ""
-		record.Reference, record.Arguments, record.Output = "", "", ""
-		input.RetainTitleOnly = false
-		if record.Error != "" {
-			record.Error = "詳細は省略"
-		}
+		record.Reference, record.Arguments, record.Output, record.Error = "", "", "", ""
 		input.Record = record
 	}
 	return kept

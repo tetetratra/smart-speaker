@@ -220,7 +220,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				s.emit(ctx, types.ConversationInput{
 					ID: "brain/" + req.RequestID + "/no-reply", Role: types.RoleBackground,
 					Title: types.BrainSource, Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(),
-					Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.BrainNoReplyMetadataKey: true}, Record: types.ConversationRecord{GenerationID: req.GenerationID}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true}})
+					Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.BrainNoReplyMetadataKey: true}, Record: types.ConversationRecord{GenerationID: req.GenerationID}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true, RetainTitleOnly: true}})
 				return
 			}
 			recipient := ""
@@ -342,15 +342,16 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 	if recipient != "" {
 		title = recipient + "宛て"
 	}
-	s.emit(ctx, types.ConversationInput{ID: id, Role: types.RoleBackground, Title: title,
-		Sender: types.BrainSource, Recipient: recipient, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now(), Record:
-
-		// prompt は、長期メモリ、記録ごとの本文、今回の会話の添付画像、今回の依頼を順に1件の入力へ入れる。
-		// 会話が増えても前回の並びが変わらないよう、添付画像はその記録の直後に置く。
-		types.ConversationRecord{Text: text, Reference: reference, Error: responseError,
-			GenerationID: req.GenerationID}})
+	s.emit(ctx, types.ConversationInput{
+		ID: id, Role: types.RoleBackground, Title: title,
+		Sender: types.BrainSource, Recipient: recipient, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now(),
+		Record:            types.ConversationRecord{Text: text, Reference: reference, Error: responseError, GenerationID: req.GenerationID},
+		ConversationFlags: types.ConversationFlags{RetainTitleOnly: true},
+	})
 }
 
+// prompt は、長期メモリ、記録ごとの本文、今回の会話の添付画像、今回の依頼を順に1件の入力へ入れる。
+// 会話が増えても前回の並びが変わらないよう、添付画像はその記録の直後に置く。
 func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.RawMessage, checkpointCandidate, error) {
 	order, previous := s.checkpoint.snapshot()
 	candidate := checkpointCandidate{order: order}

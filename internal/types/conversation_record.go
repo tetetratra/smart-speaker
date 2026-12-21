@@ -34,9 +34,6 @@ const (
 	ResponseAuthorBrain    ResponseAuthor = "brain"
 )
 
-// BrainReplyIDMetadataKey は発話と重複する元のbrain記録を特定するための内部キー。
-const BrainReplyIDMetadataKey = "brain_reply_id"
-
 // ConversationRecord はテキストの記録。共通情報は ConversationInput にある。
 type ConversationRecord struct {
 	Text string

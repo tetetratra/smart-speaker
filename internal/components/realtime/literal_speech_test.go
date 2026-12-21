@@ -46,7 +46,7 @@ func TestRequestWithTextSpeaksIt(t *testing.T) {
 	brainID := answerText.ItemID
 	s.sent(context.Background(), types.AudioFrame{GenerationID: gen, ItemID: brainID, SegmentID: brainID + "/0", Final: true, Text: answerText.Text})
 	spoken := (<-s.response.Downstream).(types.EventConversationInput).ConversationInput
-	if spoken.Title != "頭脳AI: 会議が1件あるよ。" || spoken.TextRecord().ResponseAuthor != types.ResponseAuthorBrain || spoken.Source != types.RealtimeSource || spoken.Metadata[types.BrainReplyIDMetadataKey] != "brain/test" {
+	if spoken.Title != "頭脳AI: 会議が1件あるよ。" || spoken.TextRecord().ResponseAuthor != types.ResponseAuthorBrain || spoken.Source != types.RealtimeSource {
 		t.Fatal(spoken)
 	}
 

@@ -258,7 +258,7 @@ func TestPassiveEventsLeaveConversationOpenUntilAnInput(t *testing.T) {
 	}
 }
 
-func TestPastHistoryDropsOnlyDuplicatedBrainDetail(t *testing.T) {
+func TestPastHistoryKeepsBrainRecordEvenIfSpoken(t *testing.T) {
 	s, path := newTestStore(t)
 	start := time.Unix(10, 0)
 	save := func(r types.ConversationInput, delta time.Duration) {
@@ -272,7 +272,7 @@ func TestPastHistoryDropsOnlyDuplicatedBrainDetail(t *testing.T) {
 		return types.ConversationInput{ID: id, Role: types.RoleBackground, Source: types.BrainSource, Record: types.ConversationRecord{Text: text, Reference: "補足"}}
 	}
 	spoken := func(id, reply, text string) types.ConversationInput {
-		return types.ConversationInput{ID: id, Role: types.RoleAgent, Source: types.RealtimeSource, Metadata: map[string]any{types.BrainReplyIDMetadataKey: reply}, Record: types.ConversationRecord{ResponseAuthor: types.ResponseAuthorBrain, Text: text}}
+		return types.ConversationInput{ID: id, Role: types.RoleAgent, Source: types.RealtimeSource, Metadata: map[string]any{"brain_reply_id": reply}, Record: types.ConversationRecord{ResponseAuthor: types.ResponseAuthorBrain, Text: text}}
 	}
 	save(types.ConversationInput{ID: "first", Role: types.RoleUserPost, Record: types.ConversationRecord{}}, 0)
 	save(brain("full", "最初。 次。"), time.Second)
@@ -302,8 +302,8 @@ func TestPastHistoryDropsOnlyDuplicatedBrainDetail(t *testing.T) {
 	for _, r := range records {
 		ids = append(ids, r.ID)
 	}
-	want := []string{"first", "s1", "s2", "partial", "s3", "voice", "external", "old", "next"}
-	if !slices.Equal(ids, want) || past != len(want)-1 || boundary != "next" || records[1].TextRecord().ResponseAuthor != types.ResponseAuthorBrain {
+	want := []string{"first", "full", "s1", "s2", "partial", "s3", "voice", "external", "old", "next"}
+	if !slices.Equal(ids, want) || past != len(want)-1 || boundary != "next" || records[2].TextRecord().ResponseAuthor != types.ResponseAuthorBrain {
 		t.Fatal(ids, past, boundary)
 	}
 }
@@ -350,11 +350,11 @@ func TestToolAndNotificationDetailsAreTrimmedOnlyAtConversationBoundary(t *testi
 	if len(got) != 9 || past != 8 || id != "next" || got[1].TextRecord().Text != "既存の過去ログの詳細" {
 		t.Fatal("境目または古い履歴が変わった")
 	}
-	if mcp := got[7]; mcp.Title != "playwright__browser_find" || mcp.TextRecord().Text != "" || mcp.TextRecord().Output != "" || mcp.RetainTitleOnly {
+	if mcp := got[7]; mcp.Title != "playwright__browser_find" || mcp.TextRecord().Text != "" || mcp.TextRecord().Output != "" || !mcp.RetainTitleOnly {
 		t.Fatal("確定したMCP記録に名前以外が残った")
 	}
 	tool := got[3]
-	if tool.TextRecord().Text != "" || tool.Title != "元の見出し" || tool.TextRecord().Arguments != "" || tool.TextRecord().Output != "" || tool.TextRecord().Reference != "" || tool.TextRecord().Error != "詳細は省略" || tool.RetainTitleOnly {
+	if tool.TextRecord().Text != "" || tool.Title != "元の見出し" || tool.TextRecord().Arguments != "" || tool.TextRecord().Output != "" || tool.TextRecord().Reference != "" || tool.TextRecord().Error != "" || !tool.RetainTitleOnly {
 		t.Fatal("ツールの詳細が残っているか見出しが変わった")
 	}
 	if got[4].Title != "明るさ 2/20" || got[4].TextRecord().Text != "" || got[4].TextRecord().Reference != "" || got[5].TextRecord().Text != "" || got[2].TextRecord().Text != "ユーザーの発話" || got[6].TextRecord().Text != "あなたへの回答\n続き" {
@@ -372,8 +372,8 @@ func TestRetentionDecisionIsIndependentOfRoleSourceAndBody(t *testing.T) {
 		t.Fatalf("保持方針どおりでない: %+v", got)
 	}
 	for _, r := range got[1:] {
-		if r.Input.TextRecord().Arguments != "" || r.Input.TextRecord().Output != "" || r.Input.TextRecord().Reference != "" || r.Input.RetainTitleOnly {
-			t.Fatalf("確定後も詳細か印が残った: %+v", r)
+		if r.Input.TextRecord().Arguments != "" || r.Input.TextRecord().Output != "" || r.Input.TextRecord().Reference != "" || !r.Input.RetainTitleOnly {
+			t.Fatalf("確定後に詳細が残ったか印が消えた: %+v", r)
 		}
 	}
 }
