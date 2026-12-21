@@ -85,27 +85,21 @@ func TestTitleUsesToolArgumentsAndIgnoresBrokenInput(t *testing.T) {
 	}
 }
 
-func TestExecutorSharesHistoryFlagAcrossAllToolsAndLateCompletion(t *testing.T) {
+func TestExecutorKeepsStartTimeInLateCompletion(t *testing.T) {
 	var complete func(context.Context, types.ConversationRecord) error
 	var got types.ConversationInput
 	tool := &testTool{run: func(ctx context.Context, _ map[string]any) (map[string]any, error) {
 		complete = CompletionDelivery(ctx, func(_ context.Context, input types.ConversationInput) error { got = input; return nil })
-		return map[string]any{"omit_from_past_history": false}, nil
+		return map[string]any{}, nil
 	}}
-	plain := &testTool{run: func(context.Context, map[string]any) (map[string]any, error) {
-		return map[string]any{"omit_from_past_history": true}, nil
-	}}
-	executor := New(map[string]tools.Handler{"local": tool, "external": plain})
+	executor := New(map[string]tools.Handler{"local": tool})
 	ctx, cancel := context.WithCancel(context.Background())
-	result := executor.Execute(ctx, types.ToolRequest{Name: "local", Arguments: json.RawMessage(`{"omit_from_past_history":false}`)})
+	result := executor.Execute(ctx, types.ToolRequest{Name: "local"})
 	cancel()
 	if err := complete(context.Background(), types.ConversationRecord{ID: "done", Role: types.RoleBackground, Text: "全出力"}); err != nil {
 		t.Fatal(err)
 	}
-	if !result.OmitFromPastHistory || !got.Record.OmitFromPastHistory || got.Record.StartedAt != result.StartedAt || got.Record.Text != "全出力" || !got.ModelShouldRespond {
+	if result.StartedAt.IsZero() || got.Record.StartedAt != result.StartedAt || got.Record.Text != "全出力" || !got.ModelShouldRespond || got.RetainTitleOnly {
 		t.Fatal(result, got)
-	}
-	if external := executor.Execute(context.Background(), types.ToolRequest{Name: "external"}); !external.OmitFromPastHistory {
-		t.Fatal(external)
 	}
 }

@@ -26,7 +26,7 @@ func testStage(t *testing.T) *stage {
 func TestKnownRecordsAreSavedThenForwardedToFlow(t *testing.T) {
 	s := testStage(t)
 	for _, id := range []string{"speech", "reply"} {
-		s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleUser, Text: id}, ModelAlreadyKnows: true, UserAlreadyKnows: true}})
+		s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleUser, Text: id}, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true}}})
 	}
 	// 記録は足すだけで、届いた順に並ぶ。
 	records := s.history.Snapshot()
@@ -85,9 +85,9 @@ func nextForwarded(s *stage) types.Event {
 func TestAllRecordsAndVisibilityAreSentToScreen(t *testing.T) {
 	s := testStage(t)
 	for _, input := range []types.ConversationInput{
-		{Record: types.ConversationRecord{ID: "user", Role: types.RoleUser, Text: "こんにちは"}, UserAlreadyKnows: true},
-		{Record: types.ConversationRecord{ID: "agent", Role: types.RoleAgent, Text: "はい"}, UserAlreadyKnows: true},
-		{Record: types.ConversationRecord{ID: "interrupted", Role: types.RoleSystem, Text: "遮られた"}, UserAlreadyKnows: true},
+		{Record: types.ConversationRecord{ID: "user", Role: types.RoleUser, Text: "こんにちは"}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true}},
+		{Record: types.ConversationRecord{ID: "agent", Role: types.RoleAgent, Text: "はい"}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true}},
+		{Record: types.ConversationRecord{ID: "interrupted", Role: types.RoleSystem, Text: "遮られた"}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true}},
 		{Record: types.ConversationRecord{ID: "tool", Role: types.RoleTool, Source: "set_whiteboard", CallID: "c1"}},
 	} {
 		input.ModelAlreadyKnows = true
@@ -97,7 +97,7 @@ func TestAllRecordsAndVisibilityAreSentToScreen(t *testing.T) {
 	for len(s.node.Downstream) > 0 {
 		if e, ok := (<-s.node.Downstream).(types.EventConversationRecordAdded); ok {
 			sent = append(sent, e.ConversationRecord.ID)
-			if e.UserAlreadyKnows == nil || *e.UserAlreadyKnows != (e.ID != "tool") {
+			if e.ConversationFlags == nil || e.UserAlreadyKnows != (e.ID != "tool") {
 				t.Fatal("表示判定が失われました", e)
 			}
 		}
@@ -122,7 +122,7 @@ func TestRecordSummaryTruncatesLongText(t *testing.T) {
 	}
 }
 
-func TestAllInputFlagsAreCopiedToFlatHistoryAndScreen(t *testing.T) {
+func TestInputFlagsAreSavedAndSentToScreen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.json")
 	if err := os.WriteFile(path, []byte(`{"version":1,"records":[{"ID":"old"}]}`), 0600); err != nil {
 		t.Fatal(err)
@@ -135,16 +135,14 @@ func TestAllInputFlagsAreCopiedToFlatHistoryAndScreen(t *testing.T) {
 	s.history = history
 	for _, input := range []types.ConversationInput{
 		{Record: types.ConversationRecord{ID: "zero"}},
-		{Record: types.ConversationRecord{ID: "known"}, ModelAlreadyKnows: true, UserAlreadyKnows: true},
-		{Record: types.ConversationRecord{ID: "event"}, ModelShouldRespond: true, Subscribable: true},
-		{Record: types.ConversationRecord{ID: "memo"}, RealtimeContext: true},
+		{Record: types.ConversationRecord{ID: "known"}, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true}},
+		{Record: types.ConversationRecord{ID: "event"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true, Subscribable: true, RetainTitleOnly: true}},
+		{Record: types.ConversationRecord{ID: "memo"}, ConversationFlags: types.ConversationFlags{RealtimeContext: true}},
 	} {
 		s.handle(t.Context(), types.EventConversationInput{ConversationInput: input})
 		screen := (<-s.node.Downstream).(types.EventConversationRecordAdded)
 		forwarded := (<-s.node.Downstream).(types.EventConversationInput)
-		if screen.ID != input.Record.ID || *screen.ModelAlreadyKnows != input.ModelAlreadyKnows ||
-			*screen.ModelShouldRespond != input.ModelShouldRespond || *screen.UserAlreadyKnows != input.UserAlreadyKnows ||
-			*screen.Subscribable != input.Subscribable || *screen.RealtimeContext != input.RealtimeContext {
+		if screen.ID != input.Record.ID || screen.ConversationFlags == nil || *screen.ConversationFlags != input.ConversationFlags {
 			t.Fatal("入力の値をそのまま配信していません", screen)
 		}
 		if forwarded.ModelAlreadyKnows != input.ModelAlreadyKnows || forwarded.ModelShouldRespond != input.ModelShouldRespond ||
@@ -178,34 +176,34 @@ func TestAllInputFlagsAreCopiedToFlatHistoryAndScreen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	records := reopened.Snapshot()
-	*records[1].RealtimeContext = true
-	if records[0].RealtimeContext != nil || *reopened.Snapshot()[1].RealtimeContext ||
-		!*records[2].UserAlreadyKnows || !*records[3].Subscribable || !*records[4].RealtimeContext {
-		t.Fatal("未記録と false の区別、または保存し直した値が壊れています", records)
+	records, _, _, flags := reopened.ConversationSnapshotWithFlags()
+	if _, ok := flags[records[0].ID]; ok || flags[records[1].ID].RealtimeContext ||
+		!flags[records[2].ID].UserAlreadyKnows || !flags[records[3].ID].Subscribable || !flags[records[3].ID].RetainTitleOnly || !flags[records[4].ID].RealtimeContext {
+		t.Fatal("未記録と false の区別、または保存し直した値が壊れています", flags)
 	}
 }
 
-func TestLateTemporaryResultForwardsFullInputButDoesNotEnterHistory(t *testing.T) {
+func TestLateShellResultIsSavedAndForwardedInFull(t *testing.T) {
 	s := testStage(t)
 	start := time.Unix(10, 0)
-	bring := func(record types.ConversationRecord) types.EventConversationInput {
+	bring := func(record types.ConversationRecord, titleOnly bool) types.EventConversationInput {
 		in := types.ExternalInput(record, json.RawMessage(`{"reply_to":"sample-peer"}`))
+		in.RetainTitleOnly = titleOnly
 		s.handle(context.Background(), types.EventConversationInput{ConversationInput: in})
 		return nextForwarded(s).(types.EventConversationInput)
 	}
-	bring(types.ConversationRecord{ID: "old", Role: types.RoleUserPost, Text: "元の会話", CreatedAt: start})
-	bring(types.ConversationRecord{ID: "started", RetainTitleOnly: true, Title: "run_shell", Role: types.RoleTool, Source: "run_shell", Text: "受付", OmitFromPastHistory: true, StartedAt: start.Add(time.Second), CreatedAt: start.Add(time.Second)})
-	bring(types.ConversationRecord{ID: "new", Role: types.RoleUserPost, Text: "新しい会話", CreatedAt: start.Add(conversationhistory.ChunkGap)})
-	done := bring(types.ConversationRecord{ID: "done", Role: types.RoleBackground, Text: "切り詰めない全出力", OmitFromPastHistory: true, StartedAt: start.Add(time.Second), CreatedAt: start.Add(conversationhistory.ChunkGap + 2*time.Second)})
+	bring(types.ConversationRecord{ID: "old", Role: types.RoleUserPost, Text: "元の会話", CreatedAt: start}, false)
+	bring(types.ConversationRecord{ID: "started", Title: "run_shell", Role: types.RoleTool, Source: "run_shell", Text: "受付", StartedAt: start.Add(time.Second), CreatedAt: start.Add(time.Second)}, true)
+	bring(types.ConversationRecord{ID: "new", Role: types.RoleUserPost, Text: "新しい会話", CreatedAt: start.Add(conversationhistory.ChunkGap)}, false)
+	done := bring(types.ConversationRecord{ID: "done", Role: types.RoleBackground, Text: "切り詰めない全出力", StartedAt: start.Add(time.Second), CreatedAt: start.Add(conversationhistory.ChunkGap + 2*time.Second)}, false)
 	if !done.ModelShouldRespond || done.Record.Text != "切り詰めない全出力" || !strings.Contains(done.Record.Metadata["context"].(string), "sample-peer") {
 		t.Fatal(done)
 	}
 	got, past, boundary := s.history.ConversationSnapshot()
-	if len(got) != 3 || past != 2 || got[0].ID != "old" || got[1].ID != "started" || got[1].Text != "run_shell" || got[2].ID != "new" || boundary != "new" {
+	if len(got) != 4 || past != 2 || got[0].ID != "old" || got[1].ID != "started" || got[1].Text != "run_shell" || got[2].ID != "new" || got[3].ID != "done" || got[3].Text != done.Record.Text || boundary != "new" {
 		t.Fatal(got, past, boundary)
 	}
 	if len(s.node.Downstream) != 0 {
-		t.Fatal("区切りを越えた一時記録を画面に送ってはいけません")
+		t.Fatal("配信後に不要なイベントが残っています")
 	}
 }

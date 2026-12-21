@@ -126,13 +126,20 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Now()
-	yes, no := true, false
 	for _, record := range []types.ConversationRecord{
 		{ID: "user", Role: types.RoleUser, Text: "買い物メモを書いて", CreatedAt: at},
-		{ID: "agent", Role: types.RoleAgent, Text: "書いたよ", CreatedAt: at, ModelAlreadyKnows: &yes, ModelShouldRespond: &no, UserAlreadyKnows: &yes, Subscribable: &no, RealtimeContext: &no},
+		{ID: "agent", Role: types.RoleAgent, Text: "書いたよ", CreatedAt: at},
 		{ID: "tool", Role: types.RoleTool, Source: "set_whiteboard", Title: "買い物", CallID: "c1", StartedAt: at, CreatedAt: at, Arguments: `{"content":"牛乳"}`, Output: `{"content":"牛乳"}`},
 	} {
-		if err := history.Append(record); err != nil {
+		var err error
+		if record.ID == "agent" {
+			_, err = history.AppendToConversation(types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true}})
+		} else if record.ID == "tool" {
+			_, err = history.AppendToConversation(types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{RetainTitleOnly: true}})
+		} else {
+			err = history.Append(record)
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -153,7 +160,7 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 		}
 	}
 	tool := response.Records[2]
-	if tool["call_id"] != "c1" || tool["title"] != "買い物" || tool["arguments"] != `{"content":"牛乳"}` || tool["output"] != `{"content":"牛乳"}` || tool["started_at"] == nil {
+	if tool["retain_title_only"] != true || tool["call_id"] != "c1" || tool["title"] != "買い物" || tool["arguments"] != `{"content":"牛乳"}` || tool["output"] != `{"content":"牛乳"}` || tool["started_at"] == nil {
 		t.Fatal(tool)
 	}
 }

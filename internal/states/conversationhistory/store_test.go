@@ -210,39 +210,26 @@ func TestNewStoreRejectsSegmentedDraftWithoutChangingIt(t *testing.T) {
 	}
 }
 
-func TestTemporaryRecordsSurviveRestartUntilNextConversation(t *testing.T) {
-	s, path := newTestStore(t)
-	start := time.Unix(10, 0)
-	save := func(r types.ConversationRecord) {
-		t.Helper()
-		if err := s.Append(r); err != nil {
-			t.Fatal(err)
-		}
+func TestLegacyOmissionFlagDoesNotDropRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	raw := `{"version":1,"records":[{"ID":"old","CreatedAt":"2026-12-20T00:00:00Z"},{"ID":"formerly-omitted","Text":"結果を残す","CreatedAt":"2026-12-20T00:01:00Z","omit_from_past_history":true}]}`
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
 	}
-	reopen := func() {
-		t.Helper()
-		var err error
-		s, err = NewStore(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+	s, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	save(types.ConversationRecord{ID: "one", CreatedAt: start})
-	save(types.ConversationRecord{ID: "unmarked", Source: "run_shell", CreatedAt: start.Add(time.Second)})
-	save(types.ConversationRecord{ID: "marked", CreatedAt: start.Add(time.Minute), OmitFromPastHistory: true})
-	reopen()
-	got, n, boundary := s.ConversationSnapshot()
-	if len(got) != 3 || !got[2].OmitFromPastHistory || n != 0 || boundary != "one" {
-		t.Fatal(got, n, boundary)
+	if err := s.Append(types.ConversationRecord{ID: "next", Role: types.RoleUserPost, CreatedAt: time.Date(2026, 12, 20, 1, 0, 0, 0, time.UTC)}); err != nil {
+		t.Fatal(err)
 	}
-	save(types.ConversationRecord{ID: "next", Role: types.RoleUserPost, CreatedAt: start.Add(ChunkGap + time.Second)})
-	reopen()
-	got, n, boundary = s.ConversationSnapshot()
-	if len(got) != 3 || n != 2 || boundary != "next" || got[1].ID != "unmarked" {
-		t.Fatal(got, n, boundary)
+	s, err = NewStore(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if originals := allOriginals(t, s); len(originals) != 3 {
-		t.Fatal(originals)
+	got, past, boundary := s.ConversationSnapshot()
+	if len(got) != 3 || past != 2 || boundary != "next" || got[1].ID != "formerly-omitted" || got[1].Text != "結果を残す" {
+		t.Fatal(got, past, boundary)
 	}
 }
 
@@ -251,7 +238,7 @@ func TestPassiveEventsLeaveConversationOpenUntilAnInput(t *testing.T) {
 	start := time.Unix(10, 0)
 	for _, r := range []types.ConversationRecord{
 		{ID: "first", Role: types.RoleUserPost, CreatedAt: start},
-		{ID: "detail", Role: types.RoleTool, RetainTitleOnly: true, CreatedAt: start.Add(time.Second), OmitFromPastHistory: true},
+		{ID: "detail", Role: types.RoleTool, CreatedAt: start.Add(time.Second)},
 		{ID: "notice", Role: types.RoleSystem, CreatedAt: start.Add(ChunkGap + time.Second)},
 	} {
 		if err := s.Append(r); err != nil {
@@ -264,9 +251,9 @@ func TestPassiveEventsLeaveConversationOpenUntilAnInput(t *testing.T) {
 	if err := s.Append(types.ConversationRecord{ID: "next", Role: types.RoleUserPost, CreatedAt: start.Add(ChunkGap + 2*time.Second)}); err != nil {
 		t.Fatal(err)
 	}
-	if got, past, boundary := s.ConversationSnapshot(); len(got) != 4 || past != 3 || boundary != "next" || got[1].ID != "detail" || got[1].OmitFromPastHistory || got[2].ID != "notice" {
+	if got, past, boundary := s.ConversationSnapshot(); len(got) != 4 || past != 3 || boundary != "next" || got[1].ID != "detail" || got[2].ID != "notice" {
 		t.Fatal(got, past, boundary)
-	} else if chunks := SplitChunks(got); len(chunks) != 2 || len(chunks[0]) != 3 {
+	} else if chunks := SplitChunks(got, nil); len(chunks) != 2 || len(chunks[0]) != 3 {
 		t.Fatal(chunks)
 	}
 }
@@ -324,51 +311,51 @@ func TestPastHistoryDropsOnlyDuplicatedBrainDetail(t *testing.T) {
 func TestToolAndNotificationDetailsAreTrimmedOnlyAtConversationBoundary(t *testing.T) {
 	s, path := newTestStore(t)
 	first := time.Unix(10, 0)
-	save := func(record types.ConversationRecord, delta time.Duration) {
+	save := func(record types.ConversationRecord, delta time.Duration, titleOnly bool) {
 		t.Helper()
 		record.CreatedAt = first.Add(delta)
-		if err := s.Append(record); err != nil {
+		if _, err := s.AppendToConversation(types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{RetainTitleOnly: titleOnly}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	save(types.ConversationRecord{ID: "first", Role: types.RoleUserPost}, 0)
-	save(types.ConversationRecord{ID: "old", Role: types.RoleTool, Source: "old_tool", Text: "既存の過去ログ"}, time.Second)
-	save(types.ConversationRecord{ID: "new", Role: types.RoleUserPost, Text: "ユーザーの発話"}, time.Hour)
+	save(types.ConversationRecord{ID: "first", Role: types.RoleUserPost}, 0, false)
+	save(types.ConversationRecord{ID: "old", Role: types.RoleTool, Source: "old_tool", Text: "既存の過去ログ"}, time.Second, false)
+	save(types.ConversationRecord{ID: "new", Role: types.RoleUserPost, Text: "ユーザーの発話"}, time.Hour, false)
 	// 以前の形式の過去履歴が同居する場合も、次の境目で遡って編集しない。
 	s.records[1].Text = "既存の過去ログの詳細"
-	save(types.ConversationRecord{ID: "tool", Role: types.RoleTool, Source: "list_actions", Title: "元の見出し", RetainTitleOnly: true,
-		Text: "長い結果", Arguments: "引数", Output: "結果", Reference: "補足", Error: "元のエラー詳細", OmitFromPastHistory: true}, time.Hour+time.Second)
-	save(types.ConversationRecord{ID: "notice", Role: types.RoleSystem, Source: "switchbot_light", Title: "明るさ 2/20", RetainTitleOnly: true,
-		Text: "元の本文", Reference: "長い説明"}, time.Hour+2*time.Second)
-	save(types.ConversationRecord{ID: "untitled", Role: types.RoleSystem, RetainTitleOnly: true, Text: "最初の行\n詳細"}, time.Hour+3*time.Second)
-	save(types.ConversationRecord{ID: "answer", Role: types.RoleAgent, Text: "あなたへの回答\n続き"}, time.Hour+4*time.Second)
+	save(types.ConversationRecord{ID: "tool", Role: types.RoleTool, Source: "list_actions", Title: "元の見出し",
+		Text: "長い結果", Arguments: "引数", Output: "結果", Reference: "補足", Error: "元のエラー詳細"}, time.Hour+time.Second, true)
+	save(types.ConversationRecord{ID: "notice", Role: types.RoleSystem, Source: "switchbot_light", Title: "明るさ 2/20",
+		Text: "元の本文", Reference: "長い説明"}, time.Hour+2*time.Second, true)
+	save(types.ConversationRecord{ID: "untitled", Role: types.RoleSystem, Text: "最初の行\n詳細"}, time.Hour+3*time.Second, true)
+	save(types.ConversationRecord{ID: "answer", Role: types.RoleAgent, Text: "あなたへの回答\n続き"}, time.Hour+4*time.Second, false)
 	// 記録時に付けた保持方針は再起動をまたいで残る。
-	save(types.ConversationRecord{ID: "mcp", Role: types.RoleTool, Source: "playwright__browser_find", Title: "playwright__browser_find", OmitFromPastHistory: true, RetainTitleOnly: true, Text: "検索結果", Output: "結果"}, time.Hour+5*time.Second)
+	save(types.ConversationRecord{ID: "mcp", Role: types.RoleTool, Source: "playwright__browser_find", Title: "playwright__browser_find", Text: "検索結果", Output: "結果"}, time.Hour+5*time.Second, true)
 	var err error
 	s, err = NewStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := s.ConversationSnapshot(); !got[7].OmitFromPastHistory || got[7].Output != "結果" {
+	if got, _, _, flags := s.ConversationSnapshotWithFlags(); !flags["mcp"].RetainTitleOnly || got[7].Output != "結果" {
 		t.Fatal("未確定のMCP記録の印か詳細が変わった")
 	}
 	if got, _, _ := s.ConversationSnapshot(); got[3].Output != "結果" || got[4].Text != "元の本文" || got[5].Text != "最初の行\n詳細" {
 		t.Fatal("現在の会話が変更された")
 	}
-	save(types.ConversationRecord{ID: "next", Role: types.RoleUserPost}, 2*time.Hour)
+	save(types.ConversationRecord{ID: "next", Role: types.RoleUserPost}, 2*time.Hour, false)
 	s, err = NewStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, past, id := s.ConversationSnapshot()
+	got, past, id, flags := s.ConversationSnapshotWithFlags()
 	if len(got) != 9 || past != 8 || id != "next" || got[1].Text != "既存の過去ログの詳細" {
 		t.Fatal("境目または古い履歴が変わった")
 	}
-	if mcp := got[7]; mcp.Text != "playwright__browser_find" || mcp.Output != "" || mcp.OmitFromPastHistory {
+	if mcp := got[7]; mcp.Text != "playwright__browser_find" || mcp.Output != "" || flags["mcp"].RetainTitleOnly {
 		t.Fatal("確定したMCP記録に名前以外が残った")
 	}
 	tool := got[3]
-	if tool.Text != tool.Title || tool.Title != "元の見出し" || tool.Arguments != "" || tool.Output != "" || tool.Reference != "" || tool.Error != "詳細は省略" || tool.OmitFromPastHistory {
+	if tool.Text != tool.Title || tool.Title != "元の見出し" || tool.Arguments != "" || tool.Output != "" || tool.Reference != "" || tool.Error != "詳細は省略" || flags["tool"].RetainTitleOnly {
 		t.Fatal("ツールの詳細が残っているか見出しが変わった")
 	}
 	if got[4].Title != "明るさ 2/20" || got[4].Text != got[4].Title || got[4].Reference != "" || got[5].Text != "" || got[2].Text != "ユーザーの発話" || got[6].Text != "あなたへの回答\n続き" {
@@ -377,16 +364,16 @@ func TestToolAndNotificationDetailsAreTrimmedOnlyAtConversationBoundary(t *testi
 }
 
 func TestRetentionDecisionIsIndependentOfRoleSourceAndBody(t *testing.T) {
-	// 同じ種類・出どころの記録を3通りに扱えることと、タイトルを他の値から補完しないことを確認する。
-	policy := func(id, title string, omit, titleOnly bool) storedRecord {
-		return storedRecord{ConversationRecord: types.ConversationRecord{ID: id, Role: "independent-role", Source: "not-a-title", Title: title, Text: "本文の先頭\n続き", Arguments: "引数", Output: "結果", Reference: "補足", OmitFromPastHistory: omit, RetainTitleOnly: titleOnly}}
+	// 同じ種類・出どころの記録を2通りに扱えることと、タイトルを他の値から補完しないことを確認する。
+	policy := func(id, title string, titleOnly bool) storedRecord {
+		return storedRecord{ConversationRecord: types.ConversationRecord{ID: id, Role: "independent-role", Source: "not-a-title", Title: title, Text: "本文の先頭\n続き", Arguments: "引数", Output: "結果", Reference: "補足"}, ConversationFlags: &types.ConversationFlags{RetainTitleOnly: titleOnly}}
 	}
-	got := pastConversation([]storedRecord{policy("full", "見出し", false, false), policy("compact", "完成済みの見出し", false, true), policy("drop", "一時情報", true, false), policy("empty", "", true, true)})
+	got := pastConversation([]storedRecord{policy("full", "見出し", false), policy("compact", "完成済みの見出し", true), policy("empty", "", true)})
 	if len(got) != 3 || got[0].Text != "本文の先頭\n続き" || got[1].ID != "compact" || got[1].Text != "完成済みの見出し" || got[2].ID != "empty" || got[2].Text != "" {
 		t.Fatalf("保持方針どおりでない: %+v", got)
 	}
 	for _, r := range got[1:] {
-		if r.Arguments != "" || r.Output != "" || r.Reference != "" || r.OmitFromPastHistory || r.RetainTitleOnly {
+		if r.Arguments != "" || r.Output != "" || r.Reference != "" || r.RetainTitleOnly {
 			t.Fatalf("確定後も詳細か印が残った: %+v", r)
 		}
 	}

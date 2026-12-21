@@ -55,18 +55,16 @@ func TestMessageForRecordIncludesGeneration(t *testing.T) {
 }
 
 func TestRecordedFlagsAreSentInWebSocketMessage(t *testing.T) {
-	yes, no := true, false
 	msg, _, ok := messageForEvent(types.EventConversationRecordAdded{ConversationRecord: types.ConversationRecord{
-		ID: "known", Role: types.RoleAgent, Text: "返答", ModelAlreadyKnows: &yes, ModelShouldRespond: &no,
-		UserAlreadyKnows: &yes, Subscribable: &no, RealtimeContext: &no,
-	}})
+		ID: "known", Role: types.RoleAgent, Text: "返答",
+	}, ConversationFlags: &types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true, RetainTitleOnly: true}})
 	if !ok {
 		t.Fatal("既知の記録を送っていません")
 	}
 	record := msg["records"].([]map[string]any)[0]
 	if record["model_already_knows"] != true || record["model_should_respond"] != false ||
 		record["user_already_knows"] != true || record["subscribable"] != false ||
-		record["realtime_context"] != false || record["text"] != "返答" {
+		record["realtime_context"] != false || record["retain_title_only"] != true || record["text"] != "返答" {
 		t.Fatal(record)
 	}
 }

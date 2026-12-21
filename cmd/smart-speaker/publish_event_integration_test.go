@@ -180,14 +180,14 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 				}
 			}
 			var count int
-			for _, record := range history.Snapshot() {
+			records, _, _, flags := history.ConversationSnapshotWithFlags()
+			for _, record := range records {
 				if record.ID != eventID {
 					continue
 				}
 				count++
-				if record.Subscribable == nil || !*record.Subscribable ||
-					record.ModelShouldRespond == nil || *record.ModelShouldRespond != respond ||
-					record.RealtimeContext == nil || *record.RealtimeContext {
+				f, ok := flags[record.ID]
+				if !ok || !f.Subscribable || f.ModelShouldRespond != respond || f.RealtimeContext || !f.RetainTitleOnly {
 					t.Fatalf("イベントの購読・応答のフラグが履歴に保たれていません: %#v", record)
 				}
 			}

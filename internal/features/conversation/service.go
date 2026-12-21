@@ -41,8 +41,8 @@ func (s *Service) Submit(ctx context.Context, sender, text string) (time.Time, e
 	}
 	accepted := time.Now().UTC()
 	err := s.Deliver(ctx, types.ConversationInput{
-		Record:             types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: "http", Sender: sender, Title: sender + "から", Text: text, CreatedAt: accepted, External: true},
-		ModelShouldRespond: true,
+		Record:            types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: "http", Sender: sender, Title: sender + "から", Text: text, CreatedAt: accepted, External: true},
+		ConversationFlags: types.ConversationFlags{ModelShouldRespond: true},
 	})
 	return accepted, err
 }
@@ -79,8 +79,7 @@ func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespon
 	err := s.Deliver(ctx, types.ConversationInput{
 		Record: types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost,
 			Source: types.TextInputSource, Title: "ユーザー: " + subject, Text: text, Images: images, CreatedAt: accepted},
-		ModelShouldRespond: modelShouldRespond,
-		RealtimeContext:    !modelShouldRespond && text != "",
+		ConversationFlags: types.ConversationFlags{ModelShouldRespond: modelShouldRespond, RealtimeContext: !modelShouldRespond && text != ""},
 	})
 	if err != nil && len(images) > 0 {
 		err = errors.Join(err, s.History.DiscardImages(images))
@@ -89,17 +88,17 @@ func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespon
 }
 
 func (s *Service) Since(since time.Time) []types.ConversationRecord {
-	result, _ := s.SinceWithBoundary(since)
+	result, _, _ := s.SinceWithBoundary(since)
 	return result
 }
 
-func (s *Service) SinceWithBoundary(since time.Time) ([]types.ConversationRecord, string) {
+func (s *Service) SinceWithBoundary(since time.Time) ([]types.ConversationRecord, string, map[string]types.ConversationFlags) {
 	result := []types.ConversationRecord{}
-	records, _, startID := s.History.ConversationSnapshot()
+	records, _, startID, flags := s.History.ConversationSnapshotWithFlags()
 	for _, record := range records {
 		if !record.CreatedAt.Before(since) {
 			result = append(result, record)
 		}
 	}
-	return result, startID
+	return result, startID, flags
 }

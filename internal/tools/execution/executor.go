@@ -56,8 +56,6 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 		argsErr = json.Unmarshal(req.Arguments, &args)
 	}
 	handler, registered := e.handler(req.Name)
-	// 内蔵・MCP を問わず、ツールの詳細は呼び出した会話だけに残す。
-	stamp := resultStamp{startedAt: startedAt, omit: true}
 	var result map[string]any
 	if err := ctx.Err(); err != nil {
 		result = map[string]any{"error": err.Error()}
@@ -66,7 +64,7 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 	} else if !registered {
 		result = map[string]any{"error": "unknown function: " + req.Name}
 	} else {
-		out, err := handler.Run(context.WithValue(context.WithValue(ctx, requestKey{}, req), resultStampKey{}, stamp), args)
+		out, err := handler.Run(context.WithValue(context.WithValue(ctx, requestKey{}, req), startedAtKey{}, startedAt), args)
 		if err != nil {
 			result = map[string]any{"error": err.Error()}
 		} else {
@@ -77,7 +75,7 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 	if err != nil {
 		output = []byte(`{"error":"result encoding failed"}`)
 	}
-	record := types.ToolResultRecord{ToolCallID: req.ToolCallID, Name: req.Name, GenerationID: req.GenerationID, Output: output, StartedAt: startedAt, OmitFromPastHistory: stamp.omit}
+	record := types.ToolResultRecord{ToolCallID: req.ToolCallID, Name: req.Name, GenerationID: req.GenerationID, Output: output, StartedAt: startedAt}
 	if observer, ok := ctx.Value(observerKey{}).(Observer); ok {
 		if err := observer(ctx, req, record); err != nil {
 			record.Output, _ = json.Marshal(map[string]any{"error": err.Error()})

@@ -220,7 +220,7 @@ func createRigWithStages(t *testing.T, initialText string, inbound <-chan types.
 						managerQueue.Push(e)
 					case types.EventVoiceDecision:
 						managerQueue.Push(types.EventConversationInput{ConversationInput: types.ConversationInput{
-							Record: e.Record, ModelAlreadyKnows: true,
+							Record: e.Record, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true},
 						}})
 					}
 
@@ -575,7 +575,7 @@ func (r *rig) waitRecord(id string) {
 func (r *rig) records() []types.ConversationRecord {
 	r.marks++
 	id := fmt.Sprintf("__mark__/%d", r.marks)
-	r.managerQueue.Push(types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleSystem}, ModelAlreadyKnows: true, UserAlreadyKnows: true}})
+	r.managerQueue.Push(types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleSystem}, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true}}})
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		var records []types.ConversationRecord

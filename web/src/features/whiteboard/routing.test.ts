@@ -26,3 +26,9 @@ test('履歴の5つの値を順序を保って印にする', () => {
   assert.deepEqual(activeRoutingMarks(entry).map(mark => mark.key),
     ['realtime_context', 'model_should_respond', 'user_already_knows', 'model_already_knows', 'subscribable'])
 })
+
+test('見出しだけを残す記録にだけゴミ箱を出す', () => {
+  const record = { id: 'retained', role: 'tool', source: 'run_shell', text: '結果', created_at: '2026-12-20T00:00:00Z' }
+  const entries = historyEntries([record, { ...record, retain_title_only: false }, { ...record, retain_title_only: true }])
+  assert.deepEqual(entries.map(entry => activeRoutingMarks(entry).map(mark => mark.key)), [[], [], ['retain_title_only']])
+})

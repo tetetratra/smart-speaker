@@ -55,18 +55,6 @@ type ConversationRecord struct {
 	ResponseAuthor ResponseAuthor `json:"response_author,omitempty"`
 	Metadata       map[string]any
 	CreatedAt      time.Time
-	// 記録時の ConversationInput のフラグ。nil は古い記録に項目がなく、値が分からないことを表す。
-	ModelAlreadyKnows  *bool `json:"model_already_knows,omitempty"`
-	ModelShouldRespond *bool `json:"model_should_respond,omitempty"`
-	UserAlreadyKnows   *bool `json:"user_already_knows,omitempty"`
-	Subscribable       *bool `json:"subscribable,omitempty"`
-	RealtimeContext    *bool `json:"realtime_context,omitempty"`
-	// OmitFromPastHistory は発行元が付ける「現在の会話だけ」の印。
-	// RetainTitleOnly も付いていれば、行は捨てず、詳細を見出しだけに置き換える。
-	OmitFromPastHistory bool `json:"omit_from_past_history,omitempty"`
-	// RetainTitleOnly は過去への移動時に発行元の Title だけを本文として残す指定。
-	// どちらの指定もない通常の発話は全文を保持する。
-	RetainTitleOnly bool `json:"retain_title_only,omitempty"`
 	// 以下は画面の表示用。Text はモデル向けに今の形のまま残し、同じ内容を重ねて持つ。
 	// 古い履歴ファイルには無い項目なので、空なら保存しない。
 	// Title は発行元が完成させた履歴の見出し。表示時や過去への移動時に Source や本文から組み立て直さない。
@@ -96,10 +84,9 @@ type PreparedConversationImage struct {
 
 // ToolResultRecord は tool 実行結果を履歴へ保存するための payload です。
 type ToolResultRecord struct {
-	OmitFromPastHistory bool
-	StartedAt           time.Time
-	ToolCallID          string
-	Name                string
-	Output              json.RawMessage
-	GenerationID        GenerationID
+	StartedAt    time.Time
+	ToolCallID   string
+	Name         string
+	Output       json.RawMessage
+	GenerationID GenerationID
 }

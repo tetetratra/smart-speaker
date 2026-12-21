@@ -54,9 +54,8 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	// 発行する入力への対応は引数で決める。呼び出し元スケジュールの実行結果を
 	// 発話させないためのhistory_onlyを、この入力には引き継がない。
 	if err := t.Deliver(ctx, types.ConversationInput{
-		Record:             types.ConversationRecord{Role: types.RoleSystem, RetainTitleOnly: true, Source: Source, Title: input.Title, Text: input.Text, Metadata: metadata, External: true},
-		ModelShouldRespond: *input.ModelShouldRespond,
-		Subscribable:       true,
+		Record:            types.ConversationRecord{Role: types.RoleSystem, Source: Source, Title: input.Title, Text: input.Text, Metadata: metadata, External: true},
+		ConversationFlags: types.ConversationFlags{ModelShouldRespond: *input.ModelShouldRespond, Subscribable: true, RetainTitleOnly: true},
 	}); err != nil {
 		return nil, err
 	}

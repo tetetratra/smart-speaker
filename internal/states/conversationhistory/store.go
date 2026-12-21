@@ -22,7 +22,7 @@ const (
 )
 
 // Store は会話履歴の正本です。記録係（conversationrecorder）が記録し、再接続時の文脈の復元と古い履歴のメモリ化に使います。
-// 次の会話に持ち越さない記録を除き、原本は一つのファイルに残します。
+// 履歴は一つのファイルに保存します。
 // 通常の応答・画面・メモリ化には未アーカイブの記録だけを渡します。
 type Store struct {
 	mu           sync.RWMutex
@@ -41,6 +41,7 @@ type filePayload struct {
 
 type storedRecord struct {
 	types.ConversationRecord
+	*types.ConversationFlags
 	Archived bool `json:"archived,omitempty"`
 }
 
@@ -106,11 +107,6 @@ func (s *Store) snapshotLocked() []types.ConversationRecord {
 }
 
 func cloneRecord(record types.ConversationRecord) types.ConversationRecord {
-	record.ModelAlreadyKnows = cloneFlag(record.ModelAlreadyKnows)
-	record.ModelShouldRespond = cloneFlag(record.ModelShouldRespond)
-	record.UserAlreadyKnows = cloneFlag(record.UserAlreadyKnows)
-	record.Subscribable = cloneFlag(record.Subscribable)
-	record.RealtimeContext = cloneFlag(record.RealtimeContext)
 	record.Images = append([]types.ConversationImage(nil), record.Images...)
 	if record.Metadata != nil {
 		metadata := make(map[string]any, len(record.Metadata))
@@ -122,18 +118,28 @@ func cloneRecord(record types.ConversationRecord) types.ConversationRecord {
 	return record
 }
 
-func cloneFlag(flag *bool) *bool {
-	if flag == nil {
-		return nil
+// ConversationSnapshotWithFlags は画面とメモリ化が使うフラグも、同じ履歴の読み出しに含める。
+func (s *Store) ConversationSnapshotWithFlags() (records []types.ConversationRecord, pastCount int, currentStartID string, flags map[string]types.ConversationFlags) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	records, pastCount, currentStartID = s.conversationSnapshotLocked()
+	flags = make(map[string]types.ConversationFlags)
+	for _, r := range s.records[s.firstActive:] {
+		if !r.Archived && r.ConversationFlags != nil {
+			flags[r.ID] = *r.ConversationFlags
+		}
 	}
-	value := *flag
-	return &value
+	return
 }
 
 // ConversationSnapshot は過去と今回を同じ読み出し時点から返す。
 func (s *Store) ConversationSnapshot() (records []types.ConversationRecord, pastCount int, currentStartID string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.conversationSnapshotLocked()
+}
+
+func (s *Store) conversationSnapshotLocked() (records []types.ConversationRecord, pastCount int, currentStartID string) {
 	records = s.snapshotLocked()
 	for i := s.firstActive; i < s.currentStart; i++ {
 		if !s.records[i].Archived {
@@ -148,24 +154,22 @@ func (s *Store) ConversationSnapshot() (records []types.ConversationRecord, past
 
 // Append は記録を末尾に足す。
 func (s *Store) Append(record types.ConversationRecord) error {
-	_, _, err := s.AppendToConversation(record)
+	_, err := s.appendRecord(record, nil)
 	return err
 }
 
 // AppendToConversation は次の会話が始まったときだけ、前の会話を確定する。
-// 後から届く一時的なツール結果は呼び出した会話に属する。記録しなくても、呼び出し元への入力は流す。
-func (s *Store) AppendToConversation(record types.ConversationRecord) (visible bool, currentStartID string, err error) {
+func (s *Store) AppendToConversation(input types.ConversationInput) (currentStartID string, err error) {
+	return s.appendRecord(input.Record, &input.ConversationFlags)
+}
+
+func (s *Store) appendRecord(record types.ConversationRecord, flags *types.ConversationFlags) (currentStartID string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.currentStart < len(s.records) {
 		current := s.records[s.currentStart]
 		currentStartID = current.ID
-		// 開始が前の会話だった、遅着の完了通知だけを持ち越さない。
-		// 実行記録そのものは、開始時刻と記録順が前後しても残す。
-		if !record.RetainTitleOnly && record.OmitFromPastHistory && !record.StartedAt.IsZero() && record.StartedAt.Before(current.CreatedAt) {
-			return false, currentStartID, nil
-		}
-		if startsConversation(record) && record.CreatedAt.Sub(s.lastConversationActivity()) >= ChunkGap {
+		if startsConversation(record, flags != nil && flags.ModelShouldRespond) && record.CreatedAt.Sub(s.lastConversationActivity()) >= ChunkGap {
 			kept := pastConversation(s.records[s.currentStart:])
 			s.records = append(slices.Clone(s.records[:s.currentStart]), kept...)
 			s.currentStart = len(s.records)
@@ -174,8 +178,8 @@ func (s *Store) AppendToConversation(record types.ConversationRecord) (visible b
 	} else {
 		currentStartID = record.ID
 	}
-	s.records = append(s.records, storedRecord{ConversationRecord: cloneRecord(record)})
-	return true, currentStartID, s.saveLocked(s.records, s.version)
+	s.records = append(s.records, storedRecord{ConversationRecord: cloneRecord(record), ConversationFlags: flags})
+	return currentStartID, s.saveLocked(s.records, s.version)
 }
 
 // pastConversation は、通知とツールの詳細を省き、読み上げ済みの発話と重複するbrain記録を落とす。
@@ -197,9 +201,6 @@ func pastConversation(records []storedRecord) []storedRecord {
 	}
 	normalize := func(text string) string { return strings.Join(strings.Fields(text), "") }
 	kept := slices.DeleteFunc(slices.Clone(records), func(record storedRecord) bool {
-		if record.OmitFromPastHistory && !record.RetainTitleOnly {
-			return true
-		}
 		delivery := spoken[record.ID]
 		if record.Role != types.RoleBackground || record.Source != types.BrainSource || record.Recipient != "" || record.Error != "" || delivery == nil {
 			return false
@@ -210,13 +211,14 @@ func pastConversation(records []storedRecord) []storedRecord {
 	for i := range kept {
 		record := &kept[i]
 		// 本文を残す発言などは変更しない。詳細を落とす記録には、発行元が作った見出しだけを残す。
-		if !record.RetainTitleOnly {
+		if record.ConversationFlags == nil || !record.RetainTitleOnly {
 			continue
 		}
 		record.Text = record.Title
 		record.Reference, record.Arguments, record.Output = "", "", ""
-		record.OmitFromPastHistory = false
-		record.RetainTitleOnly = false
+		flags := *record.ConversationFlags
+		flags.RetainTitleOnly = false
+		record.ConversationFlags = &flags
 		if record.Error != "" {
 			record.Error = "詳細は省略"
 		}

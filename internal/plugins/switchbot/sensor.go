@@ -151,8 +151,8 @@ func (w *sensorWatcher) check(ctx context.Context) {
 		title, text, metadata := m.record(level, v, !seen)
 		input := types.ConversationInput{
 			Record: types.ConversationRecord{
-				ID:   "switchbot/" + uuid.NewString(),
-				Role: types.RoleSystem, RetainTitleOnly: true,
+				ID:        "switchbot/" + uuid.NewString(),
+				Role:      types.RoleSystem,
 				Source:    m.source,
 				Title:     title,
 				Text:      text,
@@ -160,7 +160,7 @@ func (w *sensorWatcher) check(ctx context.Context) {
 				CreatedAt: w.now(),
 				External:  true,
 			},
-			Subscribable: true,
+			ConversationFlags: types.ConversationFlags{Subscribable: true, RetainTitleOnly: true},
 		}
 		if err := w.deliver(ctx, input); err != nil {
 			log.Printf("switchbot: 計測値の変化を会話へ届けられません: %v", err)

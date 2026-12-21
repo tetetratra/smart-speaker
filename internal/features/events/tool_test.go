@@ -28,7 +28,7 @@ func TestPublishEvent(t *testing.T) {
 				t.Fatalf("入力の制御が不正: %#v", got)
 			}
 			r := got.Record
-			if r.Source != Source || r.Role != types.RoleSystem || !r.External || !r.RetainTitleOnly || r.Title != "会議通知: 開始5分前" || r.Text != "会議開始5分前です" || r.Metadata["kind"] != "meeting_before_start" || r.Metadata["minutes"] != float64(5) {
+			if r.Source != Source || r.Role != types.RoleSystem || !r.External || !got.RetainTitleOnly || r.Title != "会議通知: 開始5分前" || r.Text != "会議開始5分前です" || r.Metadata["kind"] != "meeting_before_start" || r.Metadata["minutes"] != float64(5) {
 				t.Fatalf("記録の内容が不正: %#v", r)
 			}
 		})

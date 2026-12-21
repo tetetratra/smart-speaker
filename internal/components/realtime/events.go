@@ -82,7 +82,7 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		s.started = time.Now()
 		s.connecting = false
 		// 接続が変わり、この時点から会話AIが新しい文脈を使うことを履歴に残す。画面には出さない。
-		s.saveRecord(ctx, types.ConversationRecord{ID: fmt.Sprintf("%d/session", s.epoch), Role: types.RoleSystem, RetainTitleOnly: true, Title: "音声セッション開始", Text: "[音声AIの会話セッションを開始]", Source: types.SessionStartSource, CreatedAt: s.started}, true)
+		s.saveRecord(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: fmt.Sprintf("%d/session", s.epoch), Role: types.RoleSystem, Title: "音声セッション開始", Text: "[音声AIの会話セッションを開始]", Source: types.SessionStartSource, CreatedAt: s.started}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true, RetainTitleOnly: true}})
 		for _, pcm := range s.pendingAudio {
 			if s.wakeGated {
 				break
@@ -174,7 +174,7 @@ func (s *stage) recordInterruption(ctx context.Context, generation types.Generat
 		if item == nil || item.generation != generation || !s.pendingOutput[id] || sameSpokenText(item.generated, item.sent) {
 			continue
 		}
-		s.saveRecord(ctx, types.ConversationRecord{ID: fmt.Sprintf("%d/%s/interrupted", s.epoch, id), Role: types.RoleSystem, RetainTitleOnly: true, Title: "音声応答を中断", Text: interruptedText, GenerationID: generation, Source: types.RealtimeSource, CreatedAt: time.Now()}, true)
+		s.saveRecord(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: fmt.Sprintf("%d/%s/interrupted", s.epoch, id), Role: types.RoleSystem, Title: "音声応答を中断", Text: interruptedText, GenerationID: generation, Source: types.RealtimeSource, CreatedAt: time.Now()}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true, RetainTitleOnly: true}})
 		return
 	}
 }
@@ -210,7 +210,7 @@ func (s *stage) sent(ctx context.Context, frame types.AudioFrame) {
 		if item.responseAuthor == types.ResponseAuthorBrain && item.usageOrigin != "" {
 			record.Metadata = map[string]any{types.BrainReplyIDMetadataKey: item.usageOrigin}
 		}
-		s.saveRecord(ctx, record, true)
+		s.saveRecord(ctx, types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true}})
 	}
 }
 

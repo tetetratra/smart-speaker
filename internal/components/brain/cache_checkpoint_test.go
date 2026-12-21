@@ -222,9 +222,9 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 	start := time.Unix(2, 0)
 	for _, r := range []types.ConversationRecord{
 		{ID: "one", Role: types.RoleUser, Text: "残す内容", CreatedAt: start},
-		{ID: "temp", Role: types.RoleTool, Source: "list_actions", Title: "list_actions", RetainTitleOnly: true, Text: "取り除く応答", CreatedAt: start.Add(time.Second), OmitFromPastHistory: true},
+		{ID: "temp", Role: types.RoleTool, Source: "list_actions", Title: "list_actions", Text: "取り除く応答", CreatedAt: start.Add(time.Second)},
 	} {
-		if err := cfg.History.Append(r); err != nil {
+		if _, err := cfg.History.AppendToConversation(types.ConversationInput{Record: r, ConversationFlags: types.ConversationFlags{RetainTitleOnly: r.Role == types.RoleTool}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -245,7 +245,7 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 	if err := cfg.History.Append(types.ConversationRecord{ID: "two", Role: types.RoleUser, Text: "現在の話題", CreatedAt: second}); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.History.Append(types.ConversationRecord{ID: "late", Role: types.RoleBackground, Text: "遅れて来た全文", StartedAt: start.Add(time.Second), CreatedAt: second.Add(time.Second), OmitFromPastHistory: true}); err != nil {
+	if err := cfg.History.Append(types.ConversationRecord{ID: "late", Role: types.RoleBackground, Text: "遅れて来た全文", StartedAt: start.Add(time.Second), CreatedAt: second.Add(time.Second)}); err != nil {
 		t.Fatal(err)
 	}
 	toParts := func(raw json.RawMessage) []map[string]any {
@@ -260,7 +260,7 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "取り除く応答") || strings.Contains(string(raw), "遅れて来た全文") {
+	if strings.Contains(string(raw), "取り除く応答") || !strings.Contains(string(raw), "遅れて来た全文") {
 		t.Fatal(string(raw))
 	}
 	s.checkpoint.commit(checkpoint)
@@ -281,11 +281,11 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	resumed := toParts(restarted)
-	if !reflect.DeepEqual(first[:4], resumed[:4]) || resumed[4]["prompt_cache_breakpoint"] == nil || !strings.Contains(resumed[len(resumed)-1]["text"].(string), "遅れて来た全文") {
+	if !reflect.DeepEqual(first[:4], resumed[:4]) || resumed[5]["prompt_cache_breakpoint"] == nil || !strings.Contains(resumed[len(resumed)-1]["text"].(string), "遅れて来た全文") {
 		t.Fatal(resumed)
 	}
 	fresh.checkpoint.commit(thirdCheckpoint)
-	if err := cfg.History.Append(types.ConversationRecord{ID: "temp2", Role: types.RoleTool, Source: "list_memories", Title: "list_memories", RetainTitleOnly: true, Text: "二度目に取り除く結果", CreatedAt: second.Add(3 * time.Second), OmitFromPastHistory: true}); err != nil {
+	if _, err := cfg.History.AppendToConversation(types.ConversationInput{Record: types.ConversationRecord{ID: "temp2", Role: types.RoleTool, Source: "list_memories", Title: "list_memories", Text: "二度目に取り除く結果", CreatedAt: second.Add(3 * time.Second)}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: true}}); err != nil {
 		t.Fatal(err)
 	}
 	_, beforeThird, err := fresh.prompt(types.BrainRequest{}, settings)
@@ -301,7 +301,7 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	rollover := toParts(third)
-	if !reflect.DeepEqual(first[:4], rollover[:4]) || rollover[6]["prompt_cache_breakpoint"] == nil || strings.Contains(string(third), "二度目に取り除く結果") {
+	if !reflect.DeepEqual(first[:4], rollover[:4]) || rollover[7]["prompt_cache_breakpoint"] == nil || strings.Contains(string(third), "二度目に取り除く結果") {
 		t.Fatal(rollover)
 	}
 

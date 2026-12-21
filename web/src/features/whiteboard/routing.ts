@@ -6,7 +6,7 @@ export const routingMarks = [
   { key: 'user_already_knows', label: 'ホワイトボードに出す', path: 'M3.4 12.8 13.2 3a1.2 1.2 0 0 1 1.7 0l2.1 2.1a1.2 1.2 0 0 1 0 1.7l-9.8 9.8-4.6.8z M11.7 4.5l3.8 3.8 M3.4 12.8l3.8 3.8' },
   { key: 'model_already_knows', label: 'AI受け取り済み', help: 'AIがすでに受け取った内容です。この記録を会話AIに改めて渡しません。', path: 'M5 6.5h10a1.5 1.5 0 0 1 1.5 1.5v6.5A1.5 1.5 0 0 1 15 16H5a1.5 1.5 0 0 1-1.5-1.5V8A1.5 1.5 0 0 1 5 6.5Z M10 6.5v-3 M1.7 10v2.5 M18.3 10v2.5 M7.3 10.3v.6 M12.7 10.3v.6 M7.8 13.4h4.4' },
   { key: 'subscribable', label: 'スケジュールが購読できる', help: 'スケジュールがこの種類の記録を受け取れます。実行済みという意味ではありません。', path: 'M3.5 5h13A1.5 1.5 0 0 1 18 6.5v7a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 13.5v-7A1.5 1.5 0 0 1 3.5 5Z M2.5 6l7.5 5.2L17.5 6' },
-  { key: 'omit_from_past_history', label: '次の会話に残さない', help: '今の会話では詳細を表示します。次の会話ではツール呼び出しの見出しだけが残り、一時的な通知は履歴から外れます。', path: 'M3.5 5.5h13 M7 5.5V3.7h6v1.8 M5 5.5v10.8h10V5.5 M8.5 8.5v4.8 M11.5 8.5v4.8' },
+  { key: 'retain_title_only', label: '次の会話では見出しだけ残す', help: '今の会話では詳細を表示し、過去の履歴に移ると見出しだけ残します。', path: 'M3.5 5.5h13 M7 5.5V3.7h6v1.8 M5 5.5v10.8h10V5.5 M8.5 8.5v4.8 M11.5 8.5v4.8' },
 ] as const
 
 export function activeRoutingMarks(entry: Pick<HistoryEntry, 'role' | (typeof routingMarks)[number]['key']>) {

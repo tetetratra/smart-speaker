@@ -115,8 +115,8 @@ func (s *stage) run(ctx context.Context) {
 	}
 }
 
-func (s *stage) emit(ctx context.Context, record types.ConversationRecord, userAlreadyKnows bool) {
-	input := types.ConversationInput{Record: record, ModelAlreadyKnows: true, UserAlreadyKnows: userAlreadyKnows}
+func (s *stage) emit(ctx context.Context, input types.ConversationInput) {
+	input.ModelAlreadyKnows = true
 	select {
 	case s.node.Downstream <- types.EventConversationInput{ConversationInput: input}:
 	case <-ctx.Done():
@@ -217,11 +217,11 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 					return
 				}
 				// 音声から委譲された場合だけ、待機を解除するための背景記録を流す。
-				s.emit(ctx, types.ConversationRecord{
+				s.emit(ctx, types.ConversationInput{Record: types.ConversationRecord{
 					ID: "brain/" + req.RequestID + "/no-reply", Role: types.RoleBackground,
-					Title: types.BrainSource, Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(), GenerationID: req.GenerationID, OmitFromPastHistory: true,
+					Title: types.BrainSource, Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(), GenerationID: req.GenerationID,
 					Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.BrainNoReplyMetadataKey: true},
-				}, true)
+				}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true}})
 				return
 			}
 			recipient := ""
@@ -267,9 +267,9 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			}
 			log.Printf("brain: 依頼 %s ツール %s 引数=%s 結果=%s", req.RequestID, c.Name, arguments, head(output))
 			// ツールの実行はユーザーがまだ知らないので、画面に出す。
-			s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool, RetainTitleOnly: true, Text: c.Name + ": " + arguments + " → " + output,
+			s.emit(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool, Text: c.Name + ": " + arguments + " → " + output,
 				GenerationID: req.GenerationID, Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)),
-				CallID: c.CallID, StartedAt: result.StartedAt, OmitFromPastHistory: result.OmitFromPastHistory, Arguments: arguments, Output: output, Error: types.OutputError(output)}, false)
+				CallID: c.CallID, StartedAt: result.StartedAt, Arguments: arguments, Output: output, Error: types.OutputError(output)}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: true}})
 			if readAloud != "" && types.OutputError(output) == "" {
 				// すでに音読する本文があるので、モデルに答えを作らせ直さない。
 				s.reply(ctx, req, readAloud, "", sender, "", followUp)
@@ -342,8 +342,8 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 	if recipient != "" {
 		title = recipient + "宛て"
 	}
-	s.emit(ctx, types.ConversationRecord{ID: id, Role: types.RoleBackground, Title: title, Text: text, Reference: reference, Error: responseError,
-		Sender: types.BrainSource, Recipient: recipient, GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, false)
+	s.emit(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleBackground, Title: title, Text: text, Reference: reference, Error: responseError,
+		Sender: types.BrainSource, Recipient: recipient, GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}})
 }
 
 // prompt は、長期メモリ、記録ごとの本文、今回の会話の添付画像、今回の依頼を順に1件の入力へ入れる。

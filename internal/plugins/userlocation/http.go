@@ -79,8 +79,8 @@ func locationChangedInput(current Record, previous *Record) types.ConversationIn
 		previousPlace = previous.Place
 	}
 	record := types.ConversationRecord{
-		ID:   "location/" + uuid.NewString(),
-		Role: types.RoleSystem, RetainTitleOnly: true,
+		ID:        "location/" + uuid.NewString(),
+		Role:      types.RoleSystem,
 		Source:    Source,
 		Title:     "現在地：" + current.Place,
 		Text:      text,
@@ -88,7 +88,7 @@ func locationChangedInput(current Record, previous *Record) types.ConversationIn
 		CreatedAt: current.UpdatedAt.In(time.Local),
 		External:  true,
 	}
-	return types.ConversationInput{Record: record, Subscribable: true}
+	return types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{Subscribable: true, RetainTitleOnly: true}}
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

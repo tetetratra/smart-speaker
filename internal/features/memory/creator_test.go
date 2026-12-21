@@ -640,11 +640,11 @@ func TestSelectOldUsesDefaultByteLimit(t *testing.T) {
 	record := at("old", 30*24*time.Hour)
 	overhead := conversation.HistoryBytes([]types.ConversationRecord{record})
 	record.Text += strings.Repeat("a", 300_000-overhead)
-	if got := hook.selectOld([]types.ConversationRecord{record}, conversation.HistoryReferenceBytes([]types.ConversationRecord{record})); len(got) != 0 {
+	if got := hook.selectOld([]types.ConversationRecord{record}, conversation.HistoryReferenceBytes([]types.ConversationRecord{record}), nil); len(got) != 0 {
 		t.Fatal("30万バイトちょうどの履歴をメモリ化しました")
 	}
 	record.Text += "a"
-	if got := recordIDs(hook.selectOld([]types.ConversationRecord{record}, conversation.HistoryReferenceBytes([]types.ConversationRecord{record}))); !slices.Equal(got, []string{"old"}) {
+	if got := recordIDs(hook.selectOld([]types.ConversationRecord{record}, conversation.HistoryReferenceBytes([]types.ConversationRecord{record}), nil)); !slices.Equal(got, []string{"old"}) {
 		t.Fatalf("30万バイトを超えた履歴の対象 = %v", got)
 	}
 }
@@ -686,7 +686,7 @@ func TestDefaultMemorizationArchivesWholeChunksDownToTarget(t *testing.T) {
 	}); err != nil || !slices.Equal(originals, []string{"current", "past", "middle-2", "middle-1", "old"}) {
 		t.Fatalf("退避後の原本 = %v、エラー = %v", originals, err)
 	}
-	if got := hook.selectOld(records[:pastCount], conversation.HistoryReferenceBytes(records[:pastCount])); len(got) != 0 {
+	if got := hook.selectOld(records[:pastCount], conversation.HistoryReferenceBytes(records[:pastCount]), nil); len(got) != 0 {
 		t.Fatalf("再び抽出する対象 = %v", recordIDs(got))
 	}
 
@@ -694,7 +694,7 @@ func TestDefaultMemorizationArchivesWholeChunksDownToTarget(t *testing.T) {
 
 func TestSplitChunksSplitsAtGapsOfThirtyMinutes(t *testing.T) {
 	records := []types.ConversationRecord{at("a1", 3*time.Hour), at("a2", 2*time.Hour+31*time.Minute), at("b1", 2*time.Hour), at("b2", time.Hour+31*time.Minute)}
-	chunks := conversationhistory.SplitChunks(records)
+	chunks := conversationhistory.SplitChunks(records, nil)
 	if len(chunks) != 2 || !slices.Equal(recordIDs(chunks[0]), []string{"a1", "a2"}) || !slices.Equal(recordIDs(chunks[1]), []string{"b1", "b2"}) {
 		t.Fatalf("chunks = %v", chunks)
 	}
@@ -706,11 +706,11 @@ func TestOldPhotoContributesOnlyItsReferenceToHistoryLimit(t *testing.T) {
 	record.Images = []types.ConversationImage{{ID: "c2b15519-607f-4a43-9e76-a90b2bff3567", Size: 600_000}}
 	overhead := conversation.HistoryReferenceBytes([]types.ConversationRecord{record})
 	record.Text += strings.Repeat("a", 300_000-overhead)
-	if got := hook.selectOld([]types.ConversationRecord{record}, conversation.HistoryReferenceBytes([]types.ConversationRecord{record})); len(got) != 0 {
+	if got := hook.selectOld([]types.ConversationRecord{record}, conversation.HistoryReferenceBytes([]types.ConversationRecord{record}), nil); len(got) != 0 {
 		t.Fatal("画像本体のサイズで上限を超えたと判定してはいけません")
 	}
 	record.Text += "a"
-	if got := hook.selectOld([]types.ConversationRecord{record}, conversation.HistoryReferenceBytes([]types.ConversationRecord{record})); len(got) != 1 || len(got[0].Images) != 1 || got[0].Images[0] != record.Images[0] {
+	if got := hook.selectOld([]types.ConversationRecord{record}, conversation.HistoryReferenceBytes([]types.ConversationRecord{record}), nil); len(got) != 1 || len(got[0].Images) != 1 || got[0].Images[0] != record.Images[0] {
 		t.Fatal("参照込みで上限を超えたら、抽出器には画像参照を保持した元の記録を渡します")
 	}
 }

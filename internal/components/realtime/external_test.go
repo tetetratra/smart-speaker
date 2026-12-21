@@ -11,7 +11,7 @@ import (
 )
 
 func testInput(id, text string) types.ConversationInput {
-	return types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleUserPost, Source: types.TextInputSource, Text: text}, RealtimeContext: true}
+	return types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleUserPost, Source: types.TextInputSource, Text: text}, ConversationFlags: types.ConversationFlags{RealtimeContext: true}}
 }
 
 func TestContextAdditionDoesNotStartOrInterruptResponse(t *testing.T) {
@@ -142,14 +142,14 @@ func TestPassiveInputAllowlist(t *testing.T) {
 				{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "  ", Images: []types.ConversationImage{{ID: "attached"}}},
 			} {
 				record.ID = fmt.Sprint(i)
-				s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, RealtimeContext: true}})
+				s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{RealtimeContext: true}}})
 			}
 			if len(s.externalOrder) != 0 {
 				t.Fatalf("許可していない記録を保持: %v", s.externalOrder)
 			}
 			for _, flags := range []types.ConversationInput{
-				{ModelAlreadyKnows: true, RealtimeContext: true},
-				{ModelShouldRespond: true, RealtimeContext: true},
+				{ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, RealtimeContext: true}},
+				{ConversationFlags: types.ConversationFlags{ModelShouldRespond: true, RealtimeContext: true}},
 				{},
 			} {
 				flags.Record = testInput("not-context", "参考情報にしない").Record
