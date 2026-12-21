@@ -15,6 +15,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
+	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools/registry"
@@ -32,7 +33,8 @@ type runtimeServices struct {
 	Tools    *registry.Registry
 	WakeMode *wakemode.Store
 	// Theme は全画面で共通の色（ライト・ダーク）。
-	Theme *theme.Store
+	Theme      *theme.Store
+	Whiteboard *whiteboard.Store
 	// Displays は接続中の端末と、会話の音声を受け持つ端末。nil なら全端末で音声をやりとりする。
 	Displays  *display.Store
 	Schedules *schedules.Service

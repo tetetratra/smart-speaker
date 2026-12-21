@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react'
+import React from 'react'
 import { Whiteboard } from '../features/whiteboard/Whiteboard'
-import { historyEntries } from '../features/whiteboard/history'
+import type { WhiteboardState } from '../features/whiteboard/useWhiteboard'
+import type { ThemeMode } from '../features/theme/useTheme'
 import { SpeechBubble } from '../features/conversation/SpeechBubble'
 import { TextMessageForm } from '../features/conversation/TextMessageForm'
-import { bubbleOf, whiteboardRecords, type SessionState } from '../features/conversation/sessionReducer'
+import { bubbleOf, type SessionState } from '../features/conversation/sessionReducer'
 import type { WakeModeState } from '../features/wakemode/useWakeMode'
 import type { Screen } from './routes'
 import './LiveScreen.css'
@@ -15,9 +16,10 @@ export function LiveScreen(props: {
   selectDisplay: (name: string) => void
   wakeMode: WakeModeState
   navigate: (screen: Screen) => void
+  whiteboard: WhiteboardState
+  theme?: ThemeMode
 }) {
-  const { session, connect, selectDisplay, wakeMode, navigate } = props
-  const tools = useMemo(() => historyEntries(whiteboardRecords([...session.records.values()])), [session.records])
+  const { session, connect, selectDisplay, wakeMode, navigate, whiteboard, theme } = props
   const bubble = bubbleOf(session)
   const connected = session.connection === 'online'
   const offline = session.connection === 'offline'
@@ -39,7 +41,7 @@ export function LiveScreen(props: {
     <div className="live-frame">
       <div className="live-main">
         <div className="live-left">
-          <Whiteboard tools={tools} speech={session.speech?.generationId === session.generation ? session.speech : undefined} />
+          <Whiteboard board={whiteboard} theme={theme} />
           <SpeechBubble bubble={bubble} speaking={session.speaking && session.mic !== 'detecting'} />
         </div>
         <div className="live-right">

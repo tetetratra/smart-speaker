@@ -408,7 +408,7 @@ flowchart LR
     scheduleTool <-.->|"登録・一覧・更新・削除"| scheduleStore
     locationTool -.->|"最後に受信した場所・更新日時の参照"| locationStore
     navigationTool ==>|"WebSocket<br/>/ws/chat に画面切替の依頼を送る"| browser
-    whiteboardTool ==>|"WebSocket<br/>会話履歴経由<br/>ホワイトボードの内容"| browser
+    whiteboardTool ==>|"既存の /ws/chat<br/>最新のボード全体"| browser
 ```
 
 ### 画面（web/）

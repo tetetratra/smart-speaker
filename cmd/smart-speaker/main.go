@@ -36,6 +36,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
+	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/plugins/claudecode"
@@ -114,6 +115,10 @@ func main() {
 		log.Fatal(err)
 	}
 	services.Theme, err = theme.NewStore(cfg.ThemeStorePath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	services.Whiteboard, err = whiteboard.NewStore(cfg.WhiteboardStorePath)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -305,15 +310,16 @@ func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *reg
 		}
 	}
 	reg := registry.New(registry.Config{AppContext: services.AppContext, Navigate: navigate,
-		WakeMode:  services.WakeMode,
-		TTS:       services.TTS,
-		Theme:     services.Theme,
-		Displays:  services.Displays,
-		Schedules: services.Schedules,
-		Memory:    memoryStore,
-		History:   services.History,
-		Actions:   services.Actions,
-		Deliver:   services.Deliver,
+		WakeMode:   services.WakeMode,
+		TTS:        services.TTS,
+		Theme:      services.Theme,
+		Whiteboard: services.Whiteboard,
+		Displays:   services.Displays,
+		Schedules:  services.Schedules,
+		Memory:     memoryStore,
+		History:    services.History,
+		Actions:    services.Actions,
+		Deliver:    services.Deliver,
 		// MCP の認可の直後に増えたツールも使えるよう、プラグインのツールは呼ぶたびに集め直す。
 		PluginTools: func() []tools.Handler { return plugin.Tools(plugins) },
 	})

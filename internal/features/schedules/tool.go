@@ -12,13 +12,13 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/tools"
 )
 
-const directScriptExample = `set_whiteboard({content: "スケジュールを実行しました"});`
+const directScriptExample = `set_whiteboard({blocks: [{type: "markdown", text: "スケジュールを実行しました"}]});`
 
 const remindScriptExample = `remind({text: "時間になったので、休憩するよう伝えてください"});`
 
 const temperatureScriptExample = `const temperature = event.metadata.temperature;
 if (temperature >= 28) {
-  set_whiteboard({content: "室温は" + temperature + "℃です"});
+  set_whiteboard({blocks: [{type: "markdown", text: "室温は" + temperature + "℃です"}]});
   remind({text: "室温が" + temperature + "℃です。暑さに注意するよう伝えてください"});
 }`
 
@@ -131,7 +131,7 @@ func (t *Tool) Definition() map[string]any {
 	description := ""
 	switch t.Operation {
 	case "register_schedule", "update_schedule":
-		description = "スケジュールは、カレンダーの予定とは別の、アプリが決まったときに自動で実行する処理です。ユーザーが依頼した処理をJavaScriptのスケジュールとして永続化します。登録済みのアクション（内蔵ツール、MCPツール、自作JavaScript）を名前で直接呼べます。引数はJSONオブジェクトです。例: set_whiteboard({content: \"お知らせ\"})。失敗はerror付きオブジェクトで返します。非同期ツールは受付結果だけを返し、後続結果も履歴に記録するだけで発話しません。remind({text: \"指示\"})はAIに応答させたいときだけ使います。構造化したイベントを発行するときはpublish_eventを直接呼びます。利用可能なアクションと引数はlist_actionsで確認できます。Node.jsのAPIやPromiseによる非同期処理は使えません。triggerはtypeで指定方法を選び、その種類の項目だけを渡します。afterはseconds（指定秒後）、atはdatetime（時差付きRFC3339日時）、cronはexpression（分・時・日・月・曜日の5項目）とtimezone（通常Asia/Tokyo）を指定します。ユーザーに知らせる必要がない処理ではremindを呼ばず、publish_eventを呼ぶ場合もmodel_should_respond=falseにします。現在日時から次回日時を計算し、登録後に次回日時を確認してください。いつ実行するか（「1分後に」「毎朝8時に」など）はtriggerだけで表し、scriptには含めないでください。日時指定のスケジュールは実行後に自動で削除されます。"
+		description = "スケジュールは、カレンダーの予定とは別の、アプリが決まったときに自動で実行する処理です。ユーザーが依頼した処理をJavaScriptのスケジュールとして永続化します。登録済みのアクション（内蔵ツール、MCPツール、自作JavaScript）を名前で直接呼べます。引数はJSONオブジェクトです。例: set_whiteboard({blocks: [{type: \"markdown\", text: \"お知らせ\"}]})。失敗はerror付きオブジェクトで返します。非同期ツールは受付結果だけを返し、後続結果も履歴に記録するだけで発話しません。remind({text: \"指示\"})はAIに応答させたいときだけ使います。構造化したイベントを発行するときはpublish_eventを直接呼びます。利用可能なアクションと引数はlist_actionsで確認できます。Node.jsのAPIやPromiseによる非同期処理は使えません。triggerはtypeで指定方法を選び、その種類の項目だけを渡します。afterはseconds（指定秒後）、atはdatetime（時差付きRFC3339日時）、cronはexpression（分・時・日・月・曜日の5項目）とtimezone（通常Asia/Tokyo）を指定します。ユーザーに知らせる必要がない処理ではremindを呼ばず、publish_eventを呼ぶ場合もmodel_should_respond=falseにします。現在日時から次回日時を計算し、登録後に次回日時を確認してください。いつ実行するか（「1分後に」「毎朝8時に」など）はtriggerだけで表し、scriptには含めないでください。日時指定のスケジュールは実行後に自動で削除されます。"
 		description += fmt.Sprintf("\n\nscriptの記述例（時刻と頻度はtriggerに指定）:\n例1: ツールを直接呼び、発話せず画面へ残す。\n%s\n\n例2: AIに応答させるリマインダー。\n%s\n\n例3: triggerのtypeをevent、sourceをswitchbot_temperatureに指定できる場合、届いた室温の記録を読み、28℃以上のときだけ画面に出してリマインダーで知らせる。\n%s", directScriptExample, remindScriptExample, temperatureScriptExample)
 
 		variants := []any{

@@ -1,28 +1,52 @@
 package whiteboard
 
 import (
-	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func TestToolRunReturnsEmptyObject(t *testing.T) {
-	tool := New()
-
-	out, err := tool.Run(context.Background(), map[string]any{
-		"content": `  - 10:00 会議\n- 13:00 歯医者  `,
-	})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
+func TestWhiteboardReplacesThenReopensWithoutConversationHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "whiteboard.json")
+	open := func() *Store {
+		t.Helper()
+		s, err := NewStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
 	}
-	if out == nil || len(out) != 0 {
-		t.Fatalf("out = %#v", out)
+	store := open()
+	tool := &Tool{Store: store}
+	run := func(raw string) error {
+		var args map[string]any
+		if err := json.Unmarshal([]byte(raw), &args); err != nil {
+			t.Fatal(err)
+		}
+		_, err := tool.Run(t.Context(), args)
+		return err
 	}
-}
-
-func TestToolRunRequiresContent(t *testing.T) {
-	tool := New()
-
-	if _, err := tool.Run(context.Background(), map[string]any{"content": "   "}); err == nil {
-		t.Fatal("Run() error = nil, want error")
+	snapshot := func(s *Store) string { return string(s.ScreenSetting().Snapshot()["blocks"].(json.RawMessage)) }
+	if err := run(`{"content":"最初のボード"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot(open()); !strings.Contains(got, "最初のボード") {
+		t.Fatal(got)
+	}
+	if err := run(`{"blocks":[{"type":"markdown","text":"明日の予定"},{"type":"table","rows":[[{"type":"raw_text","text":"時刻"}],[{"type":"raw_text","text":"10:00"}]]},{"type":"image","image_url":"https://example.invalid/sample.png","alt_text":"予定のイメージ"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	second := snapshot(open())
+	if strings.Contains(second, "最初のボード") || !strings.Contains(second, "10:00") || !strings.Contains(second, "image_url") {
+		t.Fatal(second)
+	}
+	for _, invalid := range []string{`{"blocks":[{"type":"actions"}]}`, `{"blocks":[{"type":"table","rows":[[]]}]}`, `{"blocks":[{"type":"image","image_url":"/settings","alt_text":"説明"}]}`, `{"content":"前","blocks":[]}`} {
+		if err := run(invalid); err == nil || snapshot(store) != second {
+			t.Fatal(invalid, err)
+		}
+	}
+	if err := run(`{"blocks":[]}`); err != nil || snapshot(open()) != "[]" {
+		t.Fatal(err, snapshot(open()))
 	}
 }
