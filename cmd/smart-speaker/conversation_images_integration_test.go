@@ -667,7 +667,7 @@ func checkImageGateway(t *testing.T, archived bool) {
 			}
 		case r.Role == types.RoleTool && r.Source == "read_conversation_image":
 			toolCalls++
-		case r.Role == types.RoleBackground && r.Source == types.BrainSource && r.TextRecord().Text != "お茶にしよう。":
+		case r.Role == types.RoleAgentReply && r.TextRecord().Text != "お茶にしよう。":
 			replies++
 			if r.TextRecord().Text != "左上は赤だよ。" {
 				t.Fatal("元の依頼が先に答えています", r.TextRecord().Text)
