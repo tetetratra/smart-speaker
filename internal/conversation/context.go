@@ -3,6 +3,7 @@ package conversation
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -30,7 +31,7 @@ func HistoryBytes(records []types.ConversationRecord) int {
 }
 
 // historyLegend は、過去の会話の各行の読み方。ロールの意味はモデルに伝えないと区別しにくい。
-const historyLegend = `各行は「[日時] ロール(出どころ): 本文」の形です。日時は日本時間です。
+const historyLegend = `各行は「[日時] ロール(出どころ) 見出し="…": 本文」の形です。見出しや本文が空の場合は省略します。日時は日本時間です。
 - user: ユーザーの音声発話
 - user_post: テキスト・画像やHTTP経由で送られた入力（senderがあればその相手からの入力）
 - agent: あなた自身の発話
@@ -77,12 +78,18 @@ func ContextRecord(record types.ConversationRecord) string {
 		parties, _ := json.Marshal(map[string]string{"sender": record.Sender, "recipient": record.Recipient})
 		label += " " + string(parties)
 	}
-	text := record.Text
+	if record.Title != "" {
+		label += " 見出し=" + strconv.Quote(record.Title)
+	}
+	line := "[" + record.CreatedAt.In(japanLocation).Format("01/02 15:04") + "] " + label
+	if record.Text != "" {
+		line += ": " + record.Text
+	}
 	if record.Reference != "" {
-		text += "\n補足（読み上げない）: " + record.Reference
+		line += "\n補足（読み上げない）: " + record.Reference
 	}
 	for _, image := range record.Images {
-		text += fmt.Sprintf("\n[添付画像: %s]", image.ID)
+		line += fmt.Sprintf("\n[添付画像: %s]", image.ID)
 	}
-	return "[" + record.CreatedAt.In(japanLocation).Format("01/02 15:04") + "] " + label + ": " + text
+	return line
 }

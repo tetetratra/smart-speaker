@@ -135,7 +135,7 @@ func TestCommandReturnsAcceptedAndCompletesAfterTurn(t *testing.T) {
 		}
 		past, pastCount, _, flags := history.ConversationSnapshotWithFlags()
 		if len(past) != 3 || pastCount != 2 || past[1].ID != record.ID || past[1].Title != "shell_result" ||
-			past[1].Text != "shell_result" || flags[record.ID].RetainTitleOnly {
+			past[1].Text != "" || flags[record.ID].RetainTitleOnly {
 			t.Fatal("過去では同じ行の見出しだけ残す", past, flags)
 		}
 	case <-time.After(3 * time.Second):

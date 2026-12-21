@@ -214,7 +214,7 @@ func pastConversation(records []storedRecord) []storedRecord {
 		if record.ConversationFlags == nil || !record.RetainTitleOnly {
 			continue
 		}
-		record.Text = record.Title
+		record.Text = ""
 		record.Reference, record.Arguments, record.Output = "", "", ""
 		flags := *record.ConversationFlags
 		flags.RetainTitleOnly = false

@@ -84,3 +84,16 @@ func TestReferenceIsContextAndCountsTowardHistorySize(t *testing.T) {
 		t.Fatal("補足も履歴の容量に含める必要があります")
 	}
 }
+
+func TestRecordIncludesTitleWithOrWithoutBody(t *testing.T) {
+	record := types.ConversationRecord{Role: types.RoleBackground, Source: "shell", Title: "shell_result", Text: "元のシェル出力"}
+	current := ContextRecord(record)
+	if !strings.Contains(current, `background(shell) 見出し="shell_result": 元のシェル出力`) {
+		t.Fatal(current)
+	}
+	record.Text = ""
+	past := ContextRecord(record)
+	if !strings.HasSuffix(past, `background(shell) 見出し="shell_result"`) || strings.Count(past, "shell_result") != 1 {
+		t.Fatal(past)
+	}
+}
