@@ -42,14 +42,27 @@ func readHistory(raw []byte) (filePayload, error) {
 	switch header.Version {
 	case mediaVersion:
 		for _, rawRecord := range header.Records {
-			var record storedRecord
-			if err := json.Unmarshal(rawRecord, &record); err != nil {
+			var wire struct {
+				Input    json.RawMessage `json:"input"`
+				Archived bool            `json:"archived,omitempty"`
+			}
+			if err := json.Unmarshal(rawRecord, &wire); err != nil {
 				return filePayload{}, err
 			}
-			if record.Input.Record == nil {
+			record := storedRecord{Archived: wire.Archived}
+			if len(wire.Input) == 0 {
 				return filePayload{}, fmt.Errorf("会話履歴に本文またはメディアがありません")
 			}
-			result.Records = append(result.Records, record)
+			if err := json.Unmarshal(wire.Input, &record.Input); err != nil {
+				return filePayload{}, err
+			}
+			var old struct {
+				Record struct{ Reference string } `json:"record"`
+			}
+			if err := json.Unmarshal(wire.Input, &old); err != nil {
+				return filePayload{}, err
+			}
+			result.Records = appendWithReference(result.Records, record, old.Record.Reference)
 		}
 	case initialVersion, archivedVersion:
 		for _, rawRecord := range header.Records {
@@ -90,7 +103,23 @@ func (record legacyRecord) inputs() []storedRecord {
 		result = append(result, storedRecord{Input: media, Archived: record.Archived})
 	}
 	if keepText {
-		result = append(result, storedRecord{Input: input, Archived: record.Archived})
+		result = appendWithReference(result, storedRecord{Input: input, Archived: record.Archived}, record.Reference)
 	}
 	return result
+}
+
+// appendWithReference は旧ファイルの補足欄を別の行として読み込む。
+// 元の行のIDと退避状態は変えない。次回の保存では補足も通常の行になる。
+func appendWithReference(records []storedRecord, row storedRecord, reference string) []storedRecord {
+	records = append(records, row)
+	if reference == "" {
+		return records
+	}
+	input := row.Input
+	return append(records, storedRecord{Archived: row.Archived, Input: types.ConversationInput{
+		ID: input.ID + "/reference", Role: types.RoleBackground, Source: input.Source,
+		Title: "補足（読み上げない）", CreatedAt: input.CreatedAt, Sender: input.Sender, Recipient: input.Recipient, External: input.External,
+		Record:            types.ConversationRecord{Text: reference},
+		ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: input.ModelAlreadyKnows, UserAlreadyKnows: input.UserAlreadyKnows, RetainTitleOnly: input.RetainTitleOnly},
+	}})
 }

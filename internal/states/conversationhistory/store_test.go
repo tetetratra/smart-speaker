@@ -402,3 +402,43 @@ func TestPreviousV3HistoryKeepsTextErrorAndMediaButDoesNotRewriteRemovedFields(t
 		}
 	}
 }
+
+func TestOldReferenceIsReadAsSeparateRecordWithoutChangingBoundaryOrArchive(t *testing.T) {
+	for name, fixture := range map[string]string{
+		"v2": `{"version":2,"current_conversation_start_id":"new","records":[{"ID":"old","Archived":true,"Text":"元の返答","Reference":"古い補足"},{"ID":"new","Text":"今の返答","Reference":"今の補足"}]}`,
+		"v3": `{"version":3,"current_conversation_start_id":"new","records":[{"archived":true,"input":{"ID":"old","record":{"kind":"text","Text":"元の返答","Reference":"古い補足"}}},{"input":{"ID":"new","record":{"kind":"text","Text":"今の返答","Reference":"今の補足"}}}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "history.json")
+			if err := os.WriteFile(path, []byte(fixture), 0600); err != nil {
+				t.Fatal(err)
+			}
+			open := func() *Store {
+				t.Helper()
+				s, err := NewStore(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return s
+			}
+			check := func(s *Store, n int) {
+				t.Helper()
+				rows, past, start := s.ConversationSnapshot()
+				if len(rows) != n || past != 0 || start != "new" || rows[0].TextRecord().Text != "今の返答" ||
+					rows[1].ID != "new/reference" || rows[1].TextRecord().Text != "今の補足" || rows[1].Title != "補足（読み上げない）" {
+					t.Fatal(rows, past, start)
+				}
+				if len(s.records) != n+2 || !s.records[1].Archived || s.records[1].Input.ID != "old/reference" ||
+					s.records[1].Input.TextRecord().Text != "古い補足" {
+					t.Fatal(s.records)
+				}
+			}
+			store := open()
+			check(store, 2)
+			if err := store.Append(types.ConversationInput{ID: "more", Record: types.ConversationRecord{Text: "追記"}}); err != nil {
+				t.Fatal(err)
+			}
+			check(open(), 3)
+		})
+	}
+}
