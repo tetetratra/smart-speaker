@@ -419,3 +419,163 @@ func TestConversationHTTPLeavesPreviouslyStoredLargeImageUntouched(t *testing.T)
 		t.Fatal("既存の原寸画像が通常の応答で使えません", err)
 	}
 }
+
+func TestConversationHTTPReopensPastImageOnlyInToolContinuation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	path := filepath.Join(t.TempDir(), "history.json")
+	history, err := conversationhistory.NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	photo := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	photo.SetRGBA(0, 0, color.RGBA{R: 255, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, photo); err != nil {
+		t.Fatal(err)
+	}
+	images, err := history.SaveImages([]types.PreparedConversationImage{{Data: buf.Bytes(), MediaType: "image/png"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := images[0].ID
+	wantURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+	// 40分前に画像を受け取った状態から、同じ入口へ今の投稿が届くと会話が切り替わる。
+	if err := history.Append(types.ConversationRecord{ID: "photo", Role: types.RoleUserPost, Text: "昨日ではなく、先ほど送った写真です", Images: images, CreatedAt: time.Now().Add(-40 * time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+
+	calls := make(chan map[string]any, 4)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			http.Error(w, "invalid input", 400)
+			return
+		}
+		calls <- payload
+		var item map[string]any
+		answer := "お茶にしよう。"
+		if payload["previous_response_id"] == "resp-photo" {
+			answer = "左上は赤だよ。"
+		} else {
+			requestBytes, _ := json.Marshal(payload["input"])
+			if strings.Contains(string(requestBytes), "さっき送った写真の左上は何色") {
+				args, _ := json.Marshal(map[string]string{"image_id": id})
+				item = map[string]any{"type": "function_call", "name": "read_conversation_image", "call_id": "call-photo", "arguments": string(args)}
+			}
+		}
+		responseID := "resp-text"
+		if item != nil {
+			responseID = "resp-photo"
+		} else {
+			msg, _ := json.Marshal(map[string]any{"recipient": nil, "text": answer})
+			item = map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(msg)}}}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": responseID, "output": []any{item}})
+	}))
+	defer api.Close()
+
+	gw, gen := gateway.New(), generation.NewStore()
+	services := runtimeServices{History: history, Deliver: gw.Deliver}
+	reg := buildToolRegistry(nil, services)
+	flow, err := conversationflow.NewStage(conversationflow.Config{Generation: gen, Pause: playbackpause.NewStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	brainStage, err := brain.NewStage(brain.Config{APIKey: "local", Model: "local", Endpoint: api.URL, Client: api.Client(),
+		History: history, Generation: gen, Tools: reg.Definitions, Executor: execution.NewDynamic(reg.AIHandlers)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := graph.New()
+	wireGraph(g, appStages{gateway: gw.Stage(), recorder: conversationrecorder.NewStage(conversationrecorder.Config{History: history}), flow: flow, brain: brainStage})
+	done := make(chan error, 1)
+	go func() { done <- g.Run(ctx) }()
+	defer func() { cancel(); <-done; g.Close() }()
+	mux := http.NewServeMux()
+	registerConversationHTTP(mux, services)
+
+	post := func(text string) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]string{"text": text})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/conversation/user", bytes.NewReader(raw)))
+		if w.Code != http.StatusAccepted {
+			t.Fatal(w.Code)
+		}
+	}
+	next := func() map[string]any {
+		t.Helper()
+		select {
+		case payload := <-calls:
+			return payload
+		case <-time.After(3 * time.Second):
+			t.Fatal("頭脳AIの呼び出しがありません")
+			return nil
+		}
+	}
+	waitRecord := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			for _, r := range history.Snapshot() {
+				if r.Text == want {
+					return
+				}
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatalf("頭脳AIの応答が履歴にありません: %s", want)
+	}
+	checkPast := func(payload map[string]any) []any {
+		t.Helper()
+		if payload["previous_response_id"] != nil {
+			t.Fatal("新しい依頼に前のレスポンスIDが混ざりました")
+		}
+		input := payload["input"].([]any)[0].(map[string]any)["content"].([]any)
+		wire, _ := json.Marshal(input)
+		if bytes.Contains(wire, []byte("data:image/")) || !bytes.Contains(wire, []byte("[添付画像: "+id+"]")) {
+			t.Fatal("過去の画像は参照だけ残す必要があります")
+		}
+		return input
+	}
+
+	post("飲み物は何にしよう")
+	first := checkPast(next())
+	waitRecord("お茶にしよう。")
+	_, pastCount, _ := history.ConversationSnapshot()
+	if pastCount != 1 {
+		t.Fatalf("会話が切り替わっていません: %d", pastCount)
+	}
+
+	post("さっき送った写真の左上は何色だった？")
+	second := checkPast(next())
+	// 最初の履歴見出しと、画像IDで終わる確定済みの履歴は変わらない。
+	firstPrefix, _ := json.Marshal(first[:2])
+	secondPrefix, _ := json.Marshal(second[:2])
+	if !bytes.Equal(firstPrefix, secondPrefix) || first[1].(map[string]any)["prompt_cache_breakpoint"] == nil {
+		t.Fatal("画像の参照を置いた確定済み履歴の境目が安定しません")
+	}
+	continuation := next()
+	result := continuation["input"].([]any)[0].(map[string]any)
+	if continuation["previous_response_id"] != "resp-photo" || result["type"] != "function_call_output" || result["call_id"] != "call-photo" {
+		t.Fatal("画像が元の応答のツール結果として届きません")
+	}
+	parts := result["output"].([]any)
+	part := parts[0].(map[string]any)
+	if len(parts) != 1 || part["type"] != "input_image" || part["image_url"] != wantURL {
+		t.Fatal("添付した画像がマルチモーダル入力として届きません")
+	}
+	waitRecord("左上は赤だよ。")
+	state, err := os.ReadFile(path)
+	if err != nil || bytes.Contains(state, []byte("data:image/")) || !bytes.Contains(state, []byte("read_conversation_image")) {
+		t.Fatal("履歴ファイルには画像本体ではなく読み出し記録だけが必要です", err)
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+id, nil))
+	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), buf.Bytes()) {
+		t.Fatal("確定後も画面用の画像取得は変わらない必要があります", w.Code)
+	}
+	post("別の話をしよう")
+	checkPast(next())
+}

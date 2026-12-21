@@ -10,6 +10,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/events"
+	"github.com/tetetratra/smart-speaker/internal/features/historyimage"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/navigation"
 	"github.com/tetetratra/smart-speaker/internal/features/reminders"
@@ -38,15 +39,16 @@ type entry struct {
 
 // Config はツールの生成に必要な設定を持ちます。
 type Config struct {
-	AppContext context.Context
-	Actions    *actions.Runtime
-	WakeMode   *wakemode.Store
-	Theme      *theme.Store
-	Displays   *display.Store
-	Schedules  *schedules.Service
-	Memory     *memory.Store
-	TTS        *tts.Selector
-	Deliver    func(context.Context, types.ConversationInput) error
+	AppContext       context.Context
+	Actions          *actions.Runtime
+	WakeMode         *wakemode.Store
+	Theme            *theme.Store
+	Displays         *display.Store
+	Schedules        *schedules.Service
+	Memory           *memory.Store
+	ReadHistoryImage func(string) ([]byte, string, error)
+	TTS              *tts.Selector
+	Deliver          func(context.Context, types.ConversationInput) error
 	// PluginTools は、いま使えるプラグインのツールを返す。Definitions と Handlers のたびに呼ぶ。
 	// tools.DefinitionProvider を実装しないものは登録しない。
 	PluginTools func() []tools.Handler
@@ -63,6 +65,10 @@ func New(cfg Config) *Registry {
 		{def: whiteboardTool.Definition(), handler: whiteboardTool},
 		{def: navigationTool.Definition(), handler: navigationTool},
 		{def: sendText.Definition(), handler: sendText},
+	}
+	if cfg.ReadHistoryImage != nil {
+		t := historyimage.Tool{Read: cfg.ReadHistoryImage}
+		toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 	}
 	if cfg.TTS != nil {
 		for _, readOnly := range []bool{true, false} {

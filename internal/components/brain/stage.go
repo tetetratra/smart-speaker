@@ -21,6 +21,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
+	"github.com/tetetratra/smart-speaker/internal/features/historyimage"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/sendtext"
 	"github.com/tetetratra/smart-speaker/internal/graph"
@@ -164,6 +165,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		ctx = execution.WithDeliveryContext(ctx, raw)
 	}
 	previous := ""
+	readHistoryImage := false
 	for step := 0; step < maxSteps; step++ {
 		if ctx.Err() != nil {
 			return
@@ -184,6 +186,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		if err != nil {
 			if ctx.Err() != nil {
 				return
+			}
+			if readHistoryImage {
+				// プロバイダーのエラー本文は、拒否した入力画像のデータを含むことがある。
+				err = fmt.Errorf("添付画像を渡した後の呼び出しに失敗しました")
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
 			s.reply(ctx, req, failedText, "", req.ReplyTo(), err.Error(), false)
@@ -246,8 +252,11 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				return
 			}
 			toolCtx := ctx
-			var readAloud string
+			var readAloud, imageURL string
 			var followUp bool
+			if c.Name == historyimage.Name {
+				toolCtx = historyimage.WithDelivery(ctx, func(url string) { imageURL = url })
+			}
 			if c.Name == sendtext.Name {
 				toolCtx = sendtext.WithDelivery(ctx, func(text string, follow bool) { readAloud, followUp = text, follow })
 			}
@@ -256,6 +265,9 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			arguments := c.Arguments
 			if c.Name == sendtext.Name {
 				// 音読本文は応答の記録に残る。ツール記録にも重複して保存しない。
+				arguments = ""
+			} else if c.Name == historyimage.Name && types.OutputError(output) != "" {
+				// 無効な引数をそのまま記録せず、入力画像のデータURLなどを誤って残さない。
 				arguments = ""
 			}
 			log.Printf("brain: 依頼 %s ツール %s 引数=%s 結果=%s", req.RequestID, c.Name, arguments, head(output))
@@ -268,7 +280,13 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				s.reply(ctx, req, readAloud, "", sender, "", followUp)
 				return
 			}
-			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": output})
+			var modelOutput any = output
+			if imageURL != "" && types.OutputError(output) == "" {
+				// 画像は今回の tool call の結果として Responses API にだけ渡す。
+				readHistoryImage = true
+				modelOutput = []any{map[string]any{"type": "input_image", "image_url": imageURL}}
+			}
+			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": modelOutput})
 			input = append(input, item)
 		}
 	}
@@ -335,13 +353,13 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 		Sender: types.BrainSource, Recipient: recipient, GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, false)
 }
 
-// prompt は、長期メモリ、記録ごとの本文と添付画像、今回の依頼を順に1件の入力へ入れる。
+// prompt は、長期メモリ、記録ごとの本文、今回の会話の添付画像、今回の依頼を順に1件の入力へ入れる。
 // 会話が増えても前回の並びが変わらないよう、添付画像はその記録の直後に置く。
 func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.RawMessage, checkpointCandidate, error) {
 	order, previous := s.checkpoint.snapshot()
 	candidate := checkpointCandidate{order: order}
 	records, pastCount, _ := s.cfg.History.ConversationSnapshot()
-	imageURLs, err := s.cfg.History.ImageURLs(records)
+	imageURLs, err := s.cfg.History.ImageURLs(records[pastCount:])
 	if err != nil {
 		return nil, candidate, err
 	}
@@ -368,13 +386,10 @@ func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.Ra
 			heading = "\n" + heading
 		}
 		content = append(content, map[string]any{"type": "input_text", "text": heading})
-		for _, record := range records {
+		for i, record := range records {
 			content = append(content, map[string]any{"type": "input_text", "text": conversation.ContextRecord(record) + "\n"})
-			for _, image := range record.Images {
-				content = append(content,
-					map[string]any{"type": "input_text", "text": "添付画像: " + image.ID},
-					map[string]any{"type": "input_image", "image_url": imageURLs[image.ID]},
-				)
+			if i >= pastCount {
+				content = append(content, conversation.ImageContent([]types.ConversationRecord{record}, imageURLs)...)
 			}
 			ends = append(ends, len(content))
 		}

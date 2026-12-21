@@ -54,7 +54,7 @@ func (s *Store) deleteImages(images []types.ConversationImage) error {
 // DiscardImages は入力をキューへ届けられなかった場合に、まだ履歴に属していない画像を破棄する。
 func (s *Store) DiscardImages(images []types.ConversationImage) error { return s.deleteImages(images) }
 
-// SnapshotWithImages は通常の応答に使う履歴とその画像だけを読み出す。
+// SnapshotWithImages は退避前の履歴とその画像をすべて読み出す。
 func (s *Store) SnapshotWithImages() ([]types.ConversationRecord, map[string]string, error) {
 	records := s.Snapshot()
 	urls, err := s.ImageURLs(records)
@@ -82,15 +82,28 @@ func (s *Store) ImageURLs(records []types.ConversationRecord) (map[string]string
 
 // Image は現在の履歴から参照されている画像だけを画面へ返す。
 func (s *Store) Image(id string) ([]byte, string, error) {
+	return s.recordedImage(id, false)
+}
+
+// RecordedImage は退避済みも含め、実際に履歴に残っている記録の添付画像だけを返す。
+func (s *Store) RecordedImage(id string) ([]byte, string, error) {
+	return s.recordedImage(id, true)
+}
+
+func (s *Store) recordedImage(id string, includeArchived bool) ([]byte, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, record := range s.records[s.firstActive:] {
-		if record.Archived {
+	start := s.firstActive
+	if includeArchived {
+		start = 0
+	}
+	for _, record := range s.records[start:] {
+		if record.Archived && !includeArchived {
 			continue
 		}
 		for _, image := range record.Images {
 			if image.ID == id {
-				path, err := s.imagePath(id)
+				path, err := s.imagePath(image.ID)
 				if err != nil {
 					return nil, "", err
 				}
