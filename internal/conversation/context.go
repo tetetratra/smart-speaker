@@ -10,7 +10,7 @@ import (
 )
 
 // HistoryReferenceBytes は、頭脳AIに画像の参照だけを渡す、確定済みの履歴のUTF-8バイト数を返す。
-func HistoryReferenceBytes(records []types.ConversationRecord) int {
+func HistoryReferenceBytes(records []types.ConversationInput) int {
 	total := 0
 	for _, record := range records {
 		total += len(ContextRecord(record)) + 1
@@ -20,11 +20,11 @@ func HistoryReferenceBytes(records []types.ConversationRecord) int {
 
 // HistoryBytes は、記録の文章のUTF-8バイト数と添付画像の保存サイズの合計を返す。
 // 画像を展開する場合の大きさを測る。
-func HistoryBytes(records []types.ConversationRecord) int {
+func HistoryBytes(records []types.ConversationInput) int {
 	total := HistoryReferenceBytes(records)
 	for _, record := range records {
-		for _, image := range record.Images {
-			total += image.Size
+		if media, ok := record.Record.(types.ConversationMediaRecord); ok {
+			total += media.SizeBytes
 		}
 	}
 	return total
@@ -45,7 +45,7 @@ const ContextHistoryHeading = "## 過去の会話\n" + historyLegend + "\n"
 
 // RestoreContext は接続時に渡す文脈を作る。履歴はメモリ化で一定の大きさに保つので、ここでは切り詰めない。
 // 変わりにくい長期メモリを先に、末尾に増えていく会話を後に置き、接続をまたいでも先頭がそろうようにする。
-func RestoreContext(records []types.ConversationRecord, memories []string) string {
+func RestoreContext(records []types.ConversationInput, memories []string) string {
 	var text strings.Builder
 	if len(memories) > 0 {
 		text.WriteString("## 長期メモリ\n")
@@ -68,7 +68,7 @@ func RestoreContext(records []types.ConversationRecord, memories []string) strin
 
 // ContextRecord は記録を1行にする。ID や世代などの内部の項目と、音声の未送信部分などのメタデータは渡さない。
 // 本文の改行はそのまま残す。日時で始まる行が記録の区切りになる。
-func ContextRecord(record types.ConversationRecord) string {
+func ContextRecord(record types.ConversationInput) string {
 	label := record.Role
 	// ツールの本文はツール名で始まるので、出どころを重ねない。
 	if record.Source != "" && record.Source != "realtime" && record.Role != types.RoleTool {
@@ -82,14 +82,16 @@ func ContextRecord(record types.ConversationRecord) string {
 		label += " 見出し=" + strconv.Quote(record.Title)
 	}
 	line := "[" + record.CreatedAt.In(japanLocation).Format("01/02 15:04") + "] " + label
-	if record.Text != "" {
-		line += ": " + record.Text
-	}
-	if record.Reference != "" {
-		line += "\n補足（読み上げない）: " + record.Reference
-	}
-	for _, image := range record.Images {
-		line += fmt.Sprintf("\n[添付画像: %s]", image.ID)
+	switch body := record.Record.(type) {
+	case types.ConversationRecord:
+		if body.Text != "" {
+			line += ": " + body.Text
+		}
+		if body.Reference != "" {
+			line += "\n補足（読み上げない）: " + body.Reference
+		}
+	case types.ConversationMediaRecord:
+		line += fmt.Sprintf("\n[添付画像: %s]", body.MediaID)
 	}
 	return line
 }

@@ -222,7 +222,7 @@ func TestInspectorRefreshesForRealSyncAndAsyncShellCompletions(t *testing.T) {
 	}
 	select {
 	case done := <-delivered:
-		if !strings.Contains(done.Record.Text, `"exit_code":7`) {
+		if !strings.Contains(done.TextRecord().Text, `"exit_code":7`) {
 			t.Fatal(done)
 		}
 	case <-ctx.Done():

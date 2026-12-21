@@ -44,7 +44,7 @@ func TestMessageForAudioSentIncludesSegmentDuration(t *testing.T) {
 
 // 画面がチャット欄の発話を応答と組にできるよう、記録には世代を載せる。
 func TestMessageForRecordIncludesGeneration(t *testing.T) {
-	msg, _, ok := messageForEvent(types.EventConversationRecordAdded{ConversationRecord: types.ConversationRecord{ID: "1/user1", Role: types.RoleUser, Text: "おはよう", GenerationID: 3}})
+	msg, _, ok := messageForEvent(types.EventConversationRecordAdded{ConversationInput: types.ConversationInput{ID: "1/user1", Role: types.RoleUser, Record: types.ConversationRecord{Text: "おはよう", GenerationID: 3}}})
 	if !ok {
 		t.Fatal("messageForEvent returned ok=false")
 	}
@@ -55,9 +55,10 @@ func TestMessageForRecordIncludesGeneration(t *testing.T) {
 }
 
 func TestRecordedFlagsAreSentInWebSocketMessage(t *testing.T) {
-	msg, _, ok := messageForEvent(types.EventConversationRecordAdded{ConversationRecord: types.ConversationRecord{
-		ID: "known", Role: types.RoleAgent, Text: "返答",
-	}, ConversationFlags: &types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true, RetainTitleOnly: true}})
+	msg, _, ok := messageForEvent(types.EventConversationRecordAdded{ConversationInput: types.ConversationInput{
+		ID: "known", Role: types.RoleAgent, Record: types.ConversationRecord{Text: "返答"},
+		ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true, RetainTitleOnly: true},
+	}})
 	if !ok {
 		t.Fatal("既知の記録を送っていません")
 	}

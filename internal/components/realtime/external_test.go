@@ -11,7 +11,7 @@ import (
 )
 
 func testInput(id, text string) types.ConversationInput {
-	return types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleUserPost, Source: types.TextInputSource, Text: text}, ConversationFlags: types.ConversationFlags{RealtimeContext: true}}
+	return types.ConversationInput{ID: id, Role: types.RoleUserPost, Source: types.TextInputSource, Record: types.ConversationRecord{Text: text}, ConversationFlags: types.ConversationFlags{RealtimeContext: true}}
 }
 
 func TestContextAdditionDoesNotStartOrInterruptResponse(t *testing.T) {
@@ -99,7 +99,7 @@ func TestSensorIsSavedWithoutLeakingIntoVoiceInput(t *testing.T) {
 			inbound := make(chan types.ConversationInput, 2)
 			r := createRigWithStages(t, "", inbound, newSpeechStages)
 			if withSensor {
-				inbound <- types.ConversationInput{Record: types.ConversationRecord{ID: "sensor", Role: types.RoleSystem, Source: "sensor", Text: "室温が変化しました"}}
+				inbound <- types.ConversationInput{ID: "sensor", Role: types.RoleSystem, Source: "sensor", Record: types.ConversationRecord{Text: "室温が変化しました"}}
 			}
 			// 同じ経路の次の投稿を待てば、先の通知が Realtime に送られなかったことも順に確認できる。
 			inbound <- testInput("post", "テスト用のメモ")
@@ -132,17 +132,17 @@ func TestPassiveInputAllowlist(t *testing.T) {
 		t.Run(fmt.Sprintf("ready=%t", ready), func(t *testing.T) {
 			s := newTestStage(t)
 			s.ready = ready
-			for i, record := range []types.ConversationRecord{
-				{Role: types.RoleSystem, Source: "sensor", Text: "室温の変化"},
-				{Role: types.RoleTool, Source: "set_whiteboard", Text: "ツール結果"},
-				{Role: types.RoleBackground, Source: "web_search", Text: "背景情報"},
-				{Role: types.RoleUserPost, Source: "http", Text: "エージェントからの投稿"},
-				{Role: types.RoleUserPost, Source: "unknown", Text: "新しい種別"},
-				{Role: types.RoleSystem, Source: types.TextInputSource, Text: "本人の投稿ではない"},
-				{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "  ", Images: []types.ConversationImage{{ID: "attached"}}},
+			for i, record := range []types.ConversationInput{
+				{Role: types.RoleSystem, Source: "sensor", Record: types.ConversationRecord{Text: "室温の変化"}},
+				{Role: types.RoleTool, Source: "set_whiteboard", Record: types.ConversationRecord{Text: "ツール結果"}},
+				{Role: types.RoleBackground, Source: "web_search", Record: types.ConversationRecord{Text: "背景情報"}},
+				{Role: types.RoleUserPost, Source: "http", Record: types.ConversationRecord{Text: "エージェントからの投稿"}},
+				{Role: types.RoleUserPost, Source: "unknown", Record: types.ConversationRecord{Text: "新しい種別"}},
+				{Role: types.RoleSystem, Source: types.TextInputSource, Record: types.ConversationRecord{Text: "本人の投稿ではない"}},
+				{Role: types.RoleUserPost, Source: types.TextInputSource, Record: types.ConversationMediaRecord{MediaID: "attached", MediaType: "image/png"}},
 			} {
 				record.ID = fmt.Sprint(i)
-				s.handle(context.Background(), types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{RealtimeContext: true}}})
+				s.handle(context.Background(), types.EventConversationInput{ConversationInput: record.WithFlags(types.ConversationFlags{RealtimeContext: true})})
 			}
 			if len(s.externalOrder) != 0 {
 				t.Fatalf("許可していない記録を保持: %v", s.externalOrder)
@@ -152,15 +152,14 @@ func TestPassiveInputAllowlist(t *testing.T) {
 				{ConversationFlags: types.ConversationFlags{ModelShouldRespond: true, RealtimeContext: true}},
 				{},
 			} {
-				flags.Record = testInput("not-context", "参考情報にしない").Record
+				flags = testInput("not-context", "参考情報にしない").WithFlags(flags.ConversationFlags)
 				s.handle(t.Context(), types.EventConversationInput{ConversationInput: flags})
 			}
 			if len(s.externalOrder) != 0 {
 				t.Fatalf("参考情報を許可しないフラグの記録を保持: %v", s.externalOrder)
 			}
 			post := testInput("post", "確認済み")
-			post.Record.Metadata = map[string]any{"note": "非公開の付随情報"}
-			post.Record.Images = []types.ConversationImage{{ID: "image"}}
+			post.Metadata = map[string]any{"note": "非公開の付随情報"}
 			s.handle(context.Background(), types.EventConversationInput{ConversationInput: post})
 			s.ready = true
 			s.flushExternal()

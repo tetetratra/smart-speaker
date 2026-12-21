@@ -44,7 +44,7 @@ func TestCommittedVoiceUsesOneResponseAndDeliversTheThreeValues(t *testing.T) {
 		t.Fatal("同じ発話の結果が一度だけ届く必要がある")
 	}
 	got := (<-s.input.Downstream).(types.EventVoiceDecision)
-	if got.Record.ID != "1/admitted" || got.Record.Text != "昨日の予定は？" || got.Record.GenerationID != current ||
+	if got.Record.ID != "1/admitted" || got.Record.TextRecord().Text != "昨日の予定は？" || got.Record.TextRecord().GenerationID != current ||
 		got.Reply != "見てみるね。" || !got.DelegateToBrain || got.Context != s.voice.ctx {
 		t.Fatal(got)
 	}
@@ -110,8 +110,8 @@ func TestVoiceNeverSpeaksForEmptyInvalidOrIncompleteInput(t *testing.T) {
 				t.Fatal("会話の進行に渡すか、一時停止が解除されなかった")
 			}
 			if tc.recordError {
-				record := (<-s.response.Downstream).(types.EventConversationInput).Record
-				if record.Error == "" || record.Role != types.RoleSystem {
+				record := (<-s.response.Downstream).(types.EventConversationInput).ConversationInput
+				if record.TextRecord().Error == "" || record.Role != types.RoleSystem {
 					t.Fatal(record)
 				}
 			}
@@ -176,7 +176,7 @@ func TestOutOfTurnSpeechWaitsUntilVoiceDeliverySettles(t *testing.T) {
 			serverEventForTest(s, voiceWireEvent("response.created", "r", "in_progress", meta))
 			serverEventForTest(s, voiceWireEvent("response.done", "r", "completed", meta, voiceFunctionBody("明日のこと", tc.reply, tc.delegate)))
 			input := (<-s.input.Downstream).(types.EventVoiceDecision)
-			if s.cfg.Generation.Current() != gen || input.Record.GenerationID != gen {
+			if s.cfg.Generation.Current() != gen || input.Record.TextRecord().GenerationID != gen {
 				t.Fatal("返答を配送している間に外部通知が世代を進めた")
 			}
 			noCommand(t, s)

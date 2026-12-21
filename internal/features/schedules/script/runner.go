@@ -47,7 +47,7 @@ func (r *Runner) TestWithEvent(ctx context.Context, id, name, source string, eve
 func (r *Runner) run(parent context.Context, id, name, source string, event json.RawMessage, testing bool) (runErr error) {
 	runID := uuid.NewString()
 	metadata, _ := json.Marshal(map[string]string{"delivery": "history_only", "schedule_id": id, "schedule_name": name, "run_id": runID})
-	publish := func(ctx context.Context, record types.ConversationRecord) error {
+	publish := func(ctx context.Context, record types.ConversationInput) error {
 		if r.deliver == nil {
 			return fmt.Errorf("履歴の送信経路がありません")
 		}
@@ -57,12 +57,12 @@ func (r *Runner) run(parent context.Context, id, name, source string, event json
 		input.RetainTitleOnly = true
 		return r.deliver(ctx, input)
 	}
-	if err := publish(parent, types.ConversationRecord{ID: "start", Role: types.RoleSystem, Title: "スケジュール開始：" + name, Text: "[スケジュール開始: " + name + "]"}); err != nil {
+	if err := publish(parent, types.ConversationInput{ID: "start", Role: types.RoleSystem, Title: "スケジュール開始：" + name, Record: types.ConversationRecord{Text: "[スケジュール開始: " + name + "]"}}); err != nil {
 		return err
 	}
 	defer func() {
 		if runErr != nil {
-			_ = publish(parent, types.ConversationRecord{ID: "end", Role: types.RoleSystem, Title: "スケジュール失敗：" + name, Text: "[スケジュール失敗: " + name + "] " + runErr.Error(), Error: runErr.Error()})
+			_ = publish(parent, types.ConversationInput{ID: "end", Role: types.RoleSystem, Title: "スケジュール失敗：" + name, Record: types.ConversationRecord{Text: "[スケジュール失敗: " + name + "] " + runErr.Error(), Error: runErr.Error()}})
 		}
 	}()
 	ctx, cancel := context.WithTimeout(parent, r.timeout)

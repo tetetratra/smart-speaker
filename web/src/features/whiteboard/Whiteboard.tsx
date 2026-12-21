@@ -81,10 +81,11 @@ export function Whiteboard({ tools, pastTools, speech, history = false }: { tool
           }
           const entry = event.entry
           const tone = !history && (entry.role === 'user' || entry.role === 'agent') && !entry.error ? 'system' : entryTone(entry)
+          const past = history && index < (pastTools?.length ?? 0)
           return (
             <React.Fragment key={event.id}>
               {history && !!pastTools?.length && index === pastTools.length && <div className="live-history-divider" role="separator" aria-label="今回の会話との区切り"><span>今回の会話</span></div>}
-              <details className="live-board-event live-tool-entry" onToggle={event => {
+              <details className={`live-board-event live-tool-entry${history && entry.kind === 'media' ? ' live-history-media-entry' : ''}`} onToggle={event => {
                 if (event.currentTarget.open) follow.current = false
               }}>
                 <summary className={`live-tool-toast ${tone}`}>
@@ -95,11 +96,12 @@ export function Whiteboard({ tools, pastTools, speech, history = false }: { tool
                   <span className="live-tool-entry-status">▾</span>
                 </summary>
                 <div className="live-tool-entry-body">
-                  {entry.kind === 'inbound' ? <>
+                  {entry.kind !== 'tool' ? <>
                     <p>{new Date(event.timestamp).toLocaleString('ja-JP')}<br />出どころ: {entry.name}{entry.error && <><br />失敗: {entry.error}</>}</p>
-                    {entry.text && <><h3>モデルに渡した本文</h3><pre>{entry.text}</pre></>}
-                    {entry.images?.map(image => <img key={image.id} className="live-history-image"
-                      src={apiURL(`/api/conversation/images/${image.id}`)} alt="会話に添付した画像" loading="lazy" />)}
+                    {entry.kind === 'inbound' ? (entry.text && <><h3>モデルに渡した本文</h3><pre>{entry.text}</pre></>) : !past && entry.media.mediaType.startsWith('image/') ? (
+                      <img className="live-history-image"
+                        src={apiURL(`/api/conversation/images/${encodeURIComponent(entry.media.mediaId)}`)} alt="会話に添付した画像" loading="lazy" />
+                    ) : <div>{entry.media.mediaType.startsWith('image/') ? '画像ID' : 'メディアID'}: <code>{entry.media.mediaId}</code></div>}
                   </> : <>
                     <p>{new Date(event.timestamp).toLocaleString('ja-JP')}{entry.error && '（失敗）'}<br />呼び出しID: {entry.call_id || '（なし）'}</p>
                     {entry.arguments && <><h3>引数</h3><pre>{prettyJSON(entry.arguments)}</pre></>}

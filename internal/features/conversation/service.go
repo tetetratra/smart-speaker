@@ -40,10 +40,9 @@ func (s *Service) Submit(ctx context.Context, sender, text string) (time.Time, e
 		return time.Time{}, err
 	}
 	accepted := time.Now().UTC()
-	err := s.Deliver(ctx, types.ConversationInput{
-		Record:            types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: "http", Sender: sender, Title: sender + "から", Text: text, CreatedAt: accepted, External: true},
-		ConversationFlags: types.ConversationFlags{ModelShouldRespond: true},
-	})
+	err := s.Deliver(ctx,
+		types.ConversationInput{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: "http", Sender: sender, Title: sender + "から", CreatedAt: accepted, External: true, Record: types.ConversationRecord{Text: text}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}},
+	)
 	return accepted, err
 }
 
@@ -56,7 +55,7 @@ func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespon
 	if err := ctx.Err(); err != nil {
 		return time.Time{}, err
 	}
-	var images []types.ConversationImage
+	var images []types.ConversationMediaRecord
 	if len(imageURLs) > 0 {
 		prepare := s.PrepareImages
 		if prepare == nil {
@@ -71,34 +70,40 @@ func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespon
 			return time.Time{}, err
 		}
 	}
-	subject := text
-	if subject == "" {
-		subject = "画像のみ"
-	}
 	accepted := time.Now().UTC()
-	err := s.Deliver(ctx, types.ConversationInput{
-		Record: types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost,
-			Source: types.TextInputSource, Title: "ユーザー: " + subject, Text: text, Images: images, CreatedAt: accepted},
-		ConversationFlags: types.ConversationFlags{ModelShouldRespond: modelShouldRespond, RealtimeContext: !modelShouldRespond && text != ""},
-	})
-	if err != nil && len(images) > 0 {
-		err = errors.Join(err, s.History.DiscardImages(images))
+	for i, image := range images {
+		input := types.ConversationInput{
+			ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: types.TextInputSource,
+			Title: "画像", CreatedAt: accepted, Record: image,
+			ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true},
+		}
+		if err := s.Deliver(ctx, input); err != nil {
+			return accepted, errors.Join(err, s.History.DiscardImages(images[i:]))
+		}
 	}
+	if text == "" {
+		return accepted, nil
+	}
+	err := s.Deliver(ctx, types.ConversationInput{
+		ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: types.TextInputSource,
+		Title: "ユーザー: " + text, CreatedAt: accepted, Record: types.ConversationRecord{Text: text},
+		ConversationFlags: types.ConversationFlags{ModelShouldRespond: modelShouldRespond, RealtimeContext: !modelShouldRespond},
+	})
 	return accepted, err
 }
 
-func (s *Service) Since(since time.Time) []types.ConversationRecord {
-	result, _, _ := s.SinceWithBoundary(since)
+func (s *Service) Since(since time.Time) []types.ConversationInput {
+	result, _ := s.SinceWithBoundary(since)
 	return result
 }
 
-func (s *Service) SinceWithBoundary(since time.Time) ([]types.ConversationRecord, string, map[string]types.ConversationFlags) {
-	result := []types.ConversationRecord{}
-	records, _, startID, flags := s.History.ConversationSnapshotWithFlags()
+func (s *Service) SinceWithBoundary(since time.Time) ([]types.ConversationInput, string) {
+	result := []types.ConversationInput{}
+	records, _, startID := s.History.ConversationSnapshot()
 	for _, record := range records {
 		if !record.CreatedAt.Before(since) {
 			result = append(result, record)
 		}
 	}
-	return result, startID, flags
+	return result, startID
 }

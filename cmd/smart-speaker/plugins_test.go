@@ -48,7 +48,7 @@ func TestPluginsAreWiredIntoApp(t *testing.T) {
 	t.Cleanup(func() { closeHTTPServer(server); closeStages(chat) })
 	rec := httptest.NewRecorder()
 	server.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/location", strings.NewReader(`{"place":"自宅"}`)))
-	if rec.Code != http.StatusOK || len(delivered) != 1 || delivered[0].Record.Source != userlocation.Source {
+	if rec.Code != http.StatusOK || len(delivered) != 1 || delivered[0].Source != userlocation.Source {
 		t.Fatalf("位置情報APIが本体の Deliver に届いていません: status=%d delivered=%#v", rec.Code, delivered)
 	}
 

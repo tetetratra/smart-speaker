@@ -193,11 +193,11 @@ func testImageResponse(t *testing.T, respond *bool) {
 	post(text, urls, respond)
 	if respond != nil && !*respond {
 		deadline := time.Now().Add(3 * time.Second)
-		for len(history.Snapshot()) == 0 && time.Now().Before(deadline) {
+		for len(history.Snapshot()) < len(urls) && time.Now().Before(deadline) {
 			time.Sleep(time.Millisecond)
 		}
-		if len(history.Snapshot()) != 1 {
-			t.Fatal("画像付きの記録が保存されません")
+		if len(history.Snapshot()) != len(urls) {
+			t.Fatal("画像が別々の行に保存されていません")
 		}
 		select {
 		case <-received:
@@ -209,9 +209,27 @@ func testImageResponse(t *testing.T, respond *bool) {
 		post("画像の違いを教えて", nil, nil)
 	}
 	parts := reply()
-	record := history.Snapshot()[0]
-	if record.Role != types.RoleUserPost || len(record.Images) != 2 || record.Text != strings.TrimSpace(text) {
-		t.Fatal(record)
+	rows := history.Snapshot()
+	if len(rows) < 3 {
+		t.Fatal("画像2件と本文が履歴にありません", rows)
+	}
+	var media []types.ConversationMediaRecord
+	for _, row := range rows[:2] {
+		image, ok := row.Record.(types.ConversationMediaRecord)
+		if !ok || row.Role != types.RoleUserPost || row.Title != "画像" || row.ModelShouldRespond || !row.UserAlreadyKnows ||
+			row.ModelAlreadyKnows || row.Subscribable || row.RealtimeContext || row.RetainTitleOnly {
+			t.Fatal("画像は本文と分け、応答を求めず記録する想定です", row)
+		}
+		media = append(media, image)
+	}
+	record := rows[2]
+	if record.Role != types.RoleUserPost || !record.ModelShouldRespond || record.TextRecord().Text != "画像の違いを教えて" {
+		t.Fatal("画像の次に、応答を求める本文がありません", record)
+	}
+	select {
+	case <-received:
+		t.Fatal("一度の投稿で応答が複数回要求されました")
+	case <-time.After(50 * time.Millisecond):
 	}
 	check := func(parts []map[string]any, question string) {
 		t.Helper()
@@ -239,20 +257,25 @@ func testImageResponse(t *testing.T, respond *bool) {
 			t.Fatal("大きい画像の縦横比か内容が違います", actual.Bounds())
 		}
 		want := "user_post(text_input) 見出し=" + strconv.Quote(record.Title)
-		if record.Text != "" {
-			want += ": " + record.Text
+		if record.TextRecord().Text != "" {
+			want += ": " + record.TextRecord().Text
 		}
 		if record.Title == "" || !strings.Contains(text.String(), want+"\n") {
 			t.Fatal("投稿の種類・見出し・本文が頭脳AIに渡りません", text.String())
 		}
-		// 本文の直後に、ID付きの画像が順に並ぶ。後続の返信や発話の後ろにまとめて送らない。
+		// 各画像は同じIDが付いた自分の記録の直後に来る。質問は画像2件の後。
 		first := imagePositions[0]
-		if first < 2 || imagePositions[1] != first+2 || !strings.Contains(parts[first-2]["text"].(string), "[添付画像: "+record.Images[0].ID+"]") {
-			t.Fatal("画像が対応する会話記録の直後にありません")
+		second := imagePositions[1]
+		if first < 2 || second != first+3 || second+1 >= len(parts) ||
+			!strings.Contains(parts[second+1]["text"].(string), want) {
+			t.Fatal("画像2件の後に質問が来ていません", imagePositions)
 		}
-		for i, image := range record.Images {
-			if parts[imagePositions[i]-1]["text"] != "添付画像: "+image.ID || strings.Count(text.String(), image.ID) < 2 {
-				t.Fatal("履歴と画像の対応がありません")
+		for i, image := range media {
+			pos := imagePositions[i]
+			if !strings.Contains(parts[pos-2]["text"].(string), "[添付画像: "+image.MediaID+"]") ||
+				parts[pos-1]["text"] != "添付画像: "+image.MediaID ||
+				strings.Count(text.String(), image.MediaID) < 2 {
+				t.Fatal("画像が対応する会話記録の直後にありません")
 			}
 		}
 		tail := parts[len(parts)-1]
@@ -263,11 +286,9 @@ func testImageResponse(t *testing.T, respond *bool) {
 		}
 	}
 	check(parts, "画像の違いを教えて")
-	if respond == nil || *respond {
-		last := parts[len(parts)-2]
-		if last["type"] != "input_image" || last["prompt_cache_breakpoint"] == nil {
-			t.Fatal("現在の発話の画像までキャッシュの境目に含めていません")
-		}
+	last := parts[len(parts)-2]
+	if last["type"] != "input_text" || !strings.Contains(last["text"].(string), record.TextRecord().Text) || last["prompt_cache_breakpoint"] == nil {
+		t.Fatal("画像に続く質問までキャッシュの境目に含めていません")
 	}
 	second := send("最初の画像は何色？")
 	check(second, "最初の画像は何色？")
@@ -276,7 +297,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 	checkImageHistoryPrefix(t, parts, second)
 	checkImageHistoryPrefix(t, second, third)
 	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+record.Images[0].ID, nil))
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+media[0].MediaID, nil))
 	// 保存・画面・頭脳AIで同じ縮小済みのデータを使う。元画像のファイルは追加しない。
 	var resizedURL string
 	for _, part := range parts {
@@ -287,7 +308,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 	}
 	want := decodeTestImageURL(t, resizedURL)
 	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" ||
-		!bytes.Equal(w.Body.Bytes(), want) || record.Images[0].Size != len(want) {
+		!bytes.Equal(w.Body.Bytes(), want) || media[0].SizeBytes != len(want) {
 		t.Fatal("画面・頭脳AI・履歴のサイズは同じ保存済み画像を指す想定です", w.Code, w.Header())
 	}
 	dir := filepath.Join(filepath.Dir(historyPath), "conversation-images")
@@ -295,22 +316,22 @@ func testImageResponse(t *testing.T, respond *bool) {
 	if err != nil || len(files) != 2 {
 		t.Fatal("添付につき1ファイルだけを保存する想定です", err, files)
 	}
-	for _, img := range record.Images {
-		info, err := os.Stat(filepath.Join(dir, img.ID))
-		if err != nil || info.Size() != int64(img.Size) {
+	for _, img := range media {
+		info, err := os.Stat(filepath.Join(dir, img.MediaID))
+		if err != nil || info.Size() != int64(img.SizeBytes) {
 			t.Fatal("添付の保存サイズがメタデータと一致しません", err)
 		}
 	}
-	if err := history.ArchivePrefix([]types.ConversationRecord{record}); err != nil {
+	if err := history.ArchivePrefix(rows[:2]); err != nil {
 		t.Fatal(err)
 	}
 	for _, part := range send("最後の確認です") {
-		if part["type"] == "input_image" || (part["type"] == "input_text" && strings.Contains(part["text"].(string), record.Images[0].ID)) {
+		if part["type"] == "input_image" || (part["type"] == "input_text" && strings.Contains(part["text"].(string), media[0].MediaID)) {
 			t.Fatal("退避した会話の画像か参照が再送されています")
 		}
 	}
 	w = httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+record.Images[0].ID, nil))
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+media[0].MediaID, nil))
 	if w.Code != 404 {
 		t.Fatal("退避後も画面用のAPIから画像を取得できます", w.Code)
 	}
@@ -324,26 +345,29 @@ func testImageResponse(t *testing.T, respond *bool) {
 	registerConversationHTTP(restartedMux, runtimeServices{History: reopened})
 	w = httptest.NewRecorder()
 	restartedMux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation?since=2000-01-01T00:00:00Z", nil))
-	if w.Code != 200 || strings.Contains(w.Body.String(), record.ID) {
-		t.Fatal("再起動後の共有履歴に退避した記録が出ています", w.Code)
+	if w.Code != 200 || strings.Contains(w.Body.String(), rows[0].ID) || strings.Contains(w.Body.String(), rows[1].ID) {
+		t.Fatal("再起動後の共有履歴に退避した画像の行が出ています", w.Code)
 	}
-	var original types.ConversationRecord
-	if err := reopened.WalkOriginals(func(r types.ConversationRecord) bool {
-		if r.ID == record.ID {
-			original = r
-			return false
-		}
+	found := map[string]types.ConversationInput{}
+	if err := reopened.WalkOriginals(func(r types.ConversationInput) bool {
+		found[r.ID] = r
 		return true
-	}); err != nil || original.ID == "" || original.Text != record.Text || len(original.Images) != len(urls) {
-		t.Fatal("再起動後に元の記録が読めません", err)
+	}); err != nil {
+		t.Fatal(err)
 	}
-	gotImages, err := reopened.ImageURLs([]types.ConversationRecord{original})
+	for i, image := range media {
+		if original := found[rows[i].ID]; original.Record != image {
+			t.Fatal("再起動後に元の画像の行が読めません", original)
+		}
+	}
+	gotImages, err := reopened.ImageURLs([]types.ConversationInput{found[rows[0].ID], found[rows[1].ID]})
 	if err != nil {
 		t.Fatal("再起動後に元の画像が読めません", err)
 	}
-	if gotImages[original.Images[0].ID] != resizedURL || gotImages[original.Images[1].ID] != urls[1] {
-		t.Fatal("再起動後の画像の内容か順序が違います")
+	if gotImages[media[0].MediaID] != resizedURL || gotImages[media[1].MediaID] != urls[1] {
+		t.Fatal("再起動後の画像の内容が違います")
 	}
+
 }
 
 // 直前の独立した依頼が書き込んだ境目を次の依頼にも付ける。
@@ -405,7 +429,17 @@ func TestConversationHTTPLeavesPreviouslyStoredLargeImageUntouched(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := history.Append(types.ConversationRecord{ID: "legacy", Images: images}); err != nil {
+	old, err := json.Marshal(map[string]any{
+		"version": 2,
+		"records": []map[string]any{{
+			"ID": "legacy", "Role": types.RoleUserPost,
+			"Images": []map[string]any{{"id": images[0].MediaID, "media_type": images[0].MediaType, "size": images[0].SizeBytes}},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, old, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	restarted, err := conversationhistory.NewStore(path)
@@ -415,12 +449,12 @@ func TestConversationHTTPLeavesPreviouslyStoredLargeImageUntouched(t *testing.T)
 	mux := http.NewServeMux()
 	registerConversationHTTP(mux, runtimeServices{History: restarted})
 	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+images[0].ID, nil))
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+images[0].MediaID, nil))
 	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), data.Bytes()) {
 		t.Fatal("既存の画像に変更が入りました", w.Code)
 	}
 	_, urls, err := restarted.SnapshotWithImages()
-	if err != nil || !bytes.Equal(decodeTestImageURL(t, urls[images[0].ID]), data.Bytes()) {
+	if err != nil || !bytes.Equal(decodeTestImageURL(t, urls[images[0].MediaID]), data.Bytes()) {
 		t.Fatal("既存の原寸画像が通常の応答で使えません", err)
 	}
 }
@@ -448,10 +482,13 @@ func checkImageGateway(t *testing.T, archived bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := images[0].ID
+	id := images[0].MediaID
 	wantURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
 	// 40分前に画像を受け取った状態から、同じ入口へ今の投稿が届くと会話が切り替わる。
-	if err := history.Append(types.ConversationRecord{ID: "photo", Role: types.RoleUserPost, Text: "昨日ではなく、先ほど送った写真です", Images: images, CreatedAt: time.Now().Add(-40 * time.Minute)}); err != nil {
+	if err := history.Append(types.ConversationInput{
+		ID: "photo", Role: types.RoleUserPost, Title: "画像", CreatedAt: time.Now().Add(-40 * time.Minute), Record: images[0],
+		ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true},
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -530,7 +567,7 @@ func checkImageGateway(t *testing.T, archived bool) {
 		deadline := time.Now().Add(3 * time.Second)
 		for time.Now().Before(deadline) {
 			for _, r := range history.Snapshot() {
-				if r.Text == want {
+				if r.TextRecord().Text == want {
 					return
 				}
 			}
@@ -604,7 +641,7 @@ func checkImageGateway(t *testing.T, archived bool) {
 			t.Fatal("画像は新しい依頼で読む想定です")
 		}
 		b, _ := json.Marshal(input)
-		if !bytes.Contains(b, []byte("さっき送った写真の左上は何色")) || !bytes.Contains(b, []byte("添付を見て元の依頼に答えて")) {
+		if !bytes.Contains(b, []byte("さっき送った写真の左上は何色")) || bytes.Contains(b, []byte("添付を見て元の依頼に答えて")) {
 			t.Fatal("元の依頼と添付の対応がありません")
 		}
 		for _, value := range input["content"].([]any) {
@@ -620,18 +657,20 @@ func checkImageGateway(t *testing.T, archived bool) {
 	waitRecord("左上は赤だよ。")
 	var attachments, replies, toolCalls int
 	for _, r := range history.Snapshot() {
+		media, isMedia := r.Record.(types.ConversationMediaRecord)
 		switch {
-		case r.Source == "read_conversation_image" && r.Role == types.RoleBackground && len(r.Images) == 1:
+		case r.Source == "read_conversation_image" && r.Role == types.RoleBackground && isMedia:
 			attachments++
-			if r.Images[0] != images[0] {
+			if media != images[0] || !r.ModelShouldRespond || !r.UserAlreadyKnows || r.ModelAlreadyKnows ||
+				r.Subscribable || r.RealtimeContext || r.RetainTitleOnly || r.Title != "画像" {
 				t.Fatal("元の画像参照と一致しません")
 			}
 		case r.Role == types.RoleTool && r.Source == "read_conversation_image":
 			toolCalls++
-		case r.Role == types.RoleBackground && r.Source == types.BrainSource && r.Text != "お茶にしよう。":
+		case r.Role == types.RoleBackground && r.Source == types.BrainSource && r.TextRecord().Text != "お茶にしよう。":
 			replies++
-			if r.Text != "左上は赤だよ。" {
-				t.Fatal("元の依頼が先に答えています", r.Text)
+			if r.TextRecord().Text != "左上は赤だよ。" {
+				t.Fatal("元の依頼が先に答えています", r.TextRecord().Text)
 			}
 		}
 	}

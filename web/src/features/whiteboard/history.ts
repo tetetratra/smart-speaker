@@ -1,4 +1,4 @@
-import type { ConversationRecord } from '../conversation/protocol.ts'
+import type { ConversationMediaRecord, ConversationRecord } from '../conversation/protocol.ts'
 
 type ToolEntry = {
   kind: 'tool'
@@ -14,7 +14,6 @@ type ToolEntry = {
 }
 type InboundEntry = {
   kind: 'inbound'
-  images?: ConversationRecord['images']
   id: string
   role: string
   name: string
@@ -23,7 +22,17 @@ type InboundEntry = {
   error?: string
   started_at: string
 }
-export type HistoryEntry = (ToolEntry | InboundEntry) &
+type MediaEntry = {
+  kind: 'media'
+  id: string
+  role: string
+  name: string
+  title?: string | null
+  error?: string
+  started_at: string
+  media: ConversationMediaRecord
+}
+export type HistoryEntry = (ToolEntry | InboundEntry | MediaEntry) &
   Pick<ConversationRecord, 'response_author' | 'realtime_context' | 'model_should_respond' | 'user_already_knows' | 'model_already_knows' | 'subscribable' | 'retain_title_only'>
 
 // historyEntries は記録から表示用の履歴を組み立てる。
@@ -34,13 +43,19 @@ export function historyEntries(records: Iterable<ConversationRecord>): HistoryEn
   return [...records].map((record): HistoryEntry => {
     const { id, role, response_author, realtime_context, model_should_respond, user_already_knows, model_already_knows, subscribable, retain_title_only } = record
     const base = { id, role, response_author, realtime_context, model_should_respond, user_already_knows, model_already_knows, subscribable, retain_title_only }
+    if (record.record?.kind === 'media') {
+      return {
+        ...base, kind: 'media', name: record.source, title: record.title,
+        error: record.error || undefined, started_at: record.created_at, media: record.record,
+      }
+    }
     return role === 'tool' ? {
       ...base, kind: 'tool', call_id: record.call_id ?? '', name: record.source,
       title: record.title, arguments: record.arguments ?? '', output: record.output ?? '',
       error: record.error || undefined, started_at: record.started_at ?? record.created_at,
     } : {
       ...base, kind: 'inbound', name: record.source,
-      title: record.title, text: record.text, images: record.images, error: record.error || undefined, started_at: record.created_at,
+      title: record.title, text: record.text ?? '', error: record.error || undefined, started_at: record.created_at,
     }
   })
 }

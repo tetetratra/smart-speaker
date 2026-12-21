@@ -219,9 +219,7 @@ func createRigWithStages(t *testing.T, initialText string, inbound <-chan types.
 					case types.EventConversationInput:
 						managerQueue.Push(e)
 					case types.EventVoiceDecision:
-						managerQueue.Push(types.EventConversationInput{ConversationInput: types.ConversationInput{
-							Record: e.Record, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true},
-						}})
+						managerQueue.Push(types.EventConversationInput{ConversationInput: e.Record.WithFlags(types.ConversationFlags{ModelAlreadyKnows: true})})
 					}
 
 					select {
@@ -368,7 +366,7 @@ func TestAudioInputAndResponseProduceHistoryRecords(t *testing.T) {
 	request, _ := r.waitResponse()
 	r.voiceReply("response1", "おはよう", "こんにちは。", request["metadata"])
 	voice := r.waitVoiceInput()
-	if voice.Record.Text != "おはよう" || voice.Reply != "こんにちは。" {
+	if voice.Record.TextRecord().Text != "おはよう" || voice.Reply != "こんにちは。" {
 		t.Fatal(voice)
 	}
 	spoken := r.speak(voice.Reply)
@@ -377,7 +375,7 @@ func TestAudioInputAndResponseProduceHistoryRecords(t *testing.T) {
 	for time.Now().Before(deadline) {
 		records := r.records()
 		if len(records) == 2 {
-			if records[0].Role != types.RoleUser || records[0].Text != "おはよう" || records[1].Role != types.RoleAgent || records[1].Text != "こんにちは。" {
+			if records[0].Role != types.RoleUser || records[0].TextRecord().Text != "おはよう" || records[1].Role != types.RoleAgent || records[1].TextRecord().Text != "こんにちは。" {
 				t.Fatal(records)
 			}
 			return
@@ -499,7 +497,7 @@ func TestReconnectDoesNotRestoreHistoryAndAcceptsNextTurn(t *testing.T) {
 	r.utterance("user1")
 	request1, _ := r.waitResponse()
 	r.voiceReply("r1", "前の会話を覚えて", "", request1["metadata"])
-	if input := r.waitVoiceInput(); input.Record.Text != "前の会話を覚えて" {
+	if input := r.waitVoiceInput(); input.Record.TextRecord().Text != "前の会話を覚えて" {
 		t.Fatal(input)
 	}
 	r.send(map[string]any{"type": "error", "error": map[string]any{"code": "server_error", "message": "一時的な切断"}})
@@ -572,13 +570,13 @@ func (r *rig) waitRecord(id string) {
 
 // records は、それまでに記録係へ送った記録が保存されるのを待ってから、履歴を返す。
 // 記録係は届いた順に保存するので、目印の記録を送り、それが保存されたら先行の記録も保存済みとみなす。目印は返す履歴から除く。
-func (r *rig) records() []types.ConversationRecord {
+func (r *rig) records() []types.ConversationInput {
 	r.marks++
 	id := fmt.Sprintf("__mark__/%d", r.marks)
-	r.managerQueue.Push(types.EventConversationInput{ConversationInput: types.ConversationInput{Record: types.ConversationRecord{ID: id, Role: types.RoleSystem}, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true}}})
+	r.managerQueue.Push(types.EventConversationInput{ConversationInput: types.ConversationInput{ID: id, Role: types.RoleSystem, Record: types.ConversationRecord{}, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true}}})
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		var records []types.ConversationRecord
+		var records []types.ConversationInput
 		found := false
 		for _, record := range r.history.Snapshot() {
 			if record.ID == id {

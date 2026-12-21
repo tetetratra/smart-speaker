@@ -11,7 +11,7 @@ import (
 type BrainRequest struct {
 	RequestID string
 	// Inputは今回応答する記録。同時に届いた別の記録を対象にしないために渡す。
-	Input *ConversationRecord
+	Input *ConversationInput
 	// RealtimeHandoff は会話AIから依頼とここまでの応答を引き継いだ場合だけ入る。
 	RealtimeHandoff *RealtimeHandoff
 	// Silence は再生完了後に返答がなく、続きを考える依頼。新しい入力が来ると Context を取り消す。
@@ -41,7 +41,7 @@ func (req BrainRequest) ReplyTo() string {
 
 type SilenceFollowup struct {
 	Number  int // 最初の返答を除き、今回が何回目の追い発話か。
-	Reply   ConversationRecord
+	Reply   ConversationInput
 	Context context.Context
 }
 
@@ -73,7 +73,7 @@ type EventResponseRequest struct{ ResponseRequest }
 // EventVoiceDecision は、会話AIが確定した発話と一次返答・委譲判断を会話の進行係に渡す。
 // 次の発話や端末切替で Context が取り消されたら、返答や委譲を行わない。
 type EventVoiceDecision struct {
-	Record          ConversationRecord
+	Record          ConversationInput
 	Reply           string
 	DelegateToBrain bool
 	Context         context.Context

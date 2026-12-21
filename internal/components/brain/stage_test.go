@@ -40,10 +40,10 @@ func TestNamedReplyKeepsSenderAndTargetAcrossToolCall(t *testing.T) {
 	tool := &contextTool{}
 	s := testStage(t, api, tool)
 	s.cfg.Recipients = func() []string { return []string{"検証AI"} }
-	input := types.ConversationRecord{ID: "external", Role: types.RoleUserPost, Sender: "検証AI", Text: "作業を依頼する"}
+	input := types.ConversationInput{ID: "external", Role: types.RoleUserPost, Sender: "検証AI", Record: types.ConversationRecord{Text: "作業を依頼する"}}
 	s.think(context.Background(), types.BrainRequest{RequestID: "named", Input: &input})
 	got := records(s)
-	if len(got) != 2 || got[1].Record.Sender != "brain" || got[1].Record.Recipient != "検証AI" || got[1].Record.Text != "受け付けた。\n## 参考\nあとで結果が届く。" || got[1].Record.Reference != "" {
+	if len(got) != 2 || got[1].Sender != "brain" || got[1].Recipient != "検証AI" || got[1].TextRecord().Text != "受け付けた。\n## 参考\nあとで結果が届く。" || got[1].TextRecord().Reference != "" {
 		t.Fatal(got)
 	}
 	if tool.raw != `{"reply_to":"検証AI"}` {
@@ -65,13 +65,13 @@ func TestReplySeparatesSpeechAndReference(t *testing.T) {
 	s := testStage(t, api, &lightTool{})
 	s.think(context.Background(), types.BrainRequest{RequestID: "reference"})
 	got := records(s)
-	if len(got) != 1 || got[0].Record.Text != "画像は読めるよ。" || got[0].Record.Reference != "追加の説明：https://example.com" {
+	if len(got) != 1 || got[0].TextRecord().Text != "画像は読めるよ。" || got[0].TextRecord().Reference != "追加の説明：https://example.com" {
 		t.Fatal(got)
 	}
 	format := api.payloads[0]["text"].(map[string]any)["format"].(map[string]any)
 	schema := format["schema"].(map[string]any)
 	properties := schema["properties"].(map[string]any)
-	if got[0].Record.Metadata[types.FollowUpOnSilenceKey] != true || properties[types.FollowUpOnSilenceKey].(map[string]any)["type"] != "boolean" || properties["reference"] == nil {
+	if got[0].Metadata[types.FollowUpOnSilenceKey] != true || properties[types.FollowUpOnSilenceKey].(map[string]any)["type"] != "boolean" || properties["reference"] == nil {
 		t.Fatal(schema)
 	}
 	required := schema["required"].([]any)
@@ -94,7 +94,7 @@ func TestSpeechSanitizedToEmptyDoesNotRequestRegeneration(t *testing.T) {
 	s := testStage(t, api, &lightTool{})
 	s.think(context.Background(), types.BrainRequest{RequestID: "empty-after-sanitizing"})
 	got := records(s)
-	if len(got) != 1 || got[0].Record.Text != failedText || got[0].Record.Reference != "" {
+	if len(got) != 1 || got[0].TextRecord().Text != failedText || got[0].TextRecord().Reference != "" {
 		t.Fatal(got)
 	}
 }
@@ -102,18 +102,18 @@ func TestSpeechSanitizedToEmptyDoesNotRequestRegeneration(t *testing.T) {
 func TestFailedReplyStaysWithExternalSender(t *testing.T) {
 	for _, reply := range []string{`broken`, `{"output":[]}`, `{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":\"未登録\",\"text\":\"結果\"}"}]}]}`} {
 		s := testStage(t, &fakeAPI{replies: []string{reply}}, &lightTool{})
-		input := types.ConversationRecord{Sender: "検証AI"}
+		input := types.ConversationInput{Sender: "検証AI", Record: types.ConversationRecord{}}
 		s.think(context.Background(), types.BrainRequest{Input: &input})
 		got := records(s)
-		if len(got) != 1 || got[0].Record.Recipient != "検証AI" {
+		if len(got) != 1 || got[0].Recipient != "検証AI" {
 			t.Fatal(got)
 		}
 	}
 }
 
 func TestNotificationFindsOriginalSender(t *testing.T) {
-	input := types.ExternalInput(types.ConversationRecord{Source: "claude_code"}, json.RawMessage(`{"reply_to":"検証AI"}`))
-	if got := (types.BrainRequest{Input: &input.Record}).ReplyTo(); got != "検証AI" {
+	input := types.ExternalInput(types.ConversationInput{Source: "claude_code", Record: types.ConversationRecord{}}, json.RawMessage(`{"reply_to":"検証AI"}`))
+	if got := (types.BrainRequest{Input: &input}).ReplyTo(); got != "検証AI" {
 		t.Fatal(got)
 	}
 }
@@ -149,7 +149,7 @@ func testStage(t *testing.T, api *fakeAPI, tool tools.Handler) *stage {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := history.Append(types.ConversationRecord{ID: "1", Role: types.RoleUser, Text: "電気消して", CreatedAt: time.Now()}); err != nil {
+	if err := history.Append(types.ConversationInput{ID: "1", Role: types.RoleUser, CreatedAt: time.Now(), Record: types.ConversationRecord{Text: "電気消して"}}); err != nil {
 		t.Fatal(err)
 	}
 	memories, err := memory.NewStore(filepath.Join(t.TempDir(), "memories.json"))
@@ -185,7 +185,7 @@ func TestThinkPreservesWakeOnAnswer(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatal(got)
 		}
-		actual, _ := got[0].Record.Metadata[types.WakeMetadataKey].(bool)
+		actual, _ := got[0].Metadata[types.WakeMetadataKey].(bool)
 		if actual != wake {
 			t.Fatal(got)
 		}
@@ -208,11 +208,11 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatal(got)
 	}
-	if call := got[0]; call.Record.Role != types.RoleTool || call.Record.CallID != "call1" || call.UserAlreadyKnows || !call.ModelAlreadyKnows {
+	if call := got[0]; call.Role != types.RoleTool || call.TextRecord().CallID != "call1" || call.UserAlreadyKnows || !call.ModelAlreadyKnows {
 		t.Fatal(call)
 	}
 	answer := got[1]
-	if answer.Record.Source != types.BrainSource || answer.Record.Text != "寝室の電気を消したよ。" || answer.Record.Metadata[types.BrainRequestMetadataKey] != "req1" || answer.UserAlreadyKnows || !answer.ModelAlreadyKnows {
+	if answer.Source != types.BrainSource || answer.TextRecord().Text != "寝室の電気を消したよ。" || answer.Metadata[types.BrainRequestMetadataKey] != "req1" || answer.UserAlreadyKnows || !answer.ModelAlreadyKnows {
 		t.Fatal(answer)
 	}
 	first := api.payloads[0]
@@ -290,7 +290,7 @@ func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 		!strings.Contains(first[3]["text"].(string), "## 現在の日時") {
 		t.Fatal(first)
 	}
-	if err := s.cfg.History.Append(types.ConversationRecord{ID: "2", Role: types.RoleUser, Text: "ありがとう", CreatedAt: time.Now()}); err != nil {
+	if err := s.cfg.History.Append(types.ConversationInput{ID: "2", Role: types.RoleUser, CreatedAt: time.Now(), Record: types.ConversationRecord{Text: "ありがとう"}}); err != nil {
 		t.Fatal(err)
 	}
 	second := parts()
@@ -301,7 +301,7 @@ func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 	if _, _, err := s.cfg.Memory.Upsert(memory.UpsertInput{Content: "朝はコーヒーを飲む"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.cfg.History.Append(types.ConversationRecord{ID: "3", Role: types.RoleUser, Text: "続けて", CreatedAt: time.Now()}); err != nil {
+	if err := s.cfg.History.Append(types.ConversationInput{ID: "3", Role: types.RoleUser, CreatedAt: time.Now(), Record: types.ConversationRecord{Text: "続けて"}}); err != nil {
 		t.Fatal(err)
 	}
 	if third := parts(); ttls(third) != "12h,-,-,-,,-" {
@@ -315,12 +315,12 @@ func TestThinkReportsNothingToSayAndFailure(t *testing.T) {
 	s := testStage(t, api, &lightTool{})
 	s.think(context.Background(), types.BrainRequest{RequestID: "empty"})
 	empty := records(s)[0]
-	if empty.Record.Text != nothingToSayText || api.payloads[0]["model"] != "brain-model" {
+	if empty.TextRecord().Text != nothingToSayText || api.payloads[0]["model"] != "brain-model" {
 		t.Fatal(empty)
 	}
 	s.think(context.Background(), types.BrainRequest{RequestID: "failed"})
 	failed := records(s)[0]
-	if failed.Record.Text != failedText {
+	if failed.TextRecord().Text != failedText {
 		t.Fatal(failed)
 	}
 }
@@ -336,7 +336,7 @@ func TestThinkStopsWhenGenerationAdvances(t *testing.T) {
 	s.cfg.Executor = execution.New(map[string]tools.Handler{"switchbot_execute_scene": advancing{tool: tool, gen: s.cfg.Generation}})
 	s.think(context.Background(), types.BrainRequest{RequestID: "req1", GenerationID: gen})
 	got := records(s)
-	if len(api.payloads) != 1 || len(got) != 2 || got[0].Record.Role != types.RoleTool || got[1].Record.Text != abortedText {
+	if len(api.payloads) != 1 || len(got) != 2 || got[0].Role != types.RoleTool || got[1].TextRecord().Text != abortedText {
 		t.Fatal(len(api.payloads), got)
 	}
 }
@@ -377,7 +377,7 @@ func TestThinkExplicitNoReply(t *testing.T) {
 	api.replies = []string{silentOutput}
 	s.think(context.Background(), types.BrainRequest{RequestID: "silent", GenerationID: s.cfg.Generation.Current()})
 	got := records(s)[0]
-	if !got.UserAlreadyKnows || got.Record.Text != "" || got.Record.Metadata[types.BrainNoReplyMetadataKey] != true || got.Record.Metadata[types.BrainRequestMetadataKey] != "silent" {
+	if !got.UserAlreadyKnows || got.TextRecord().Text != "" || got.Metadata[types.BrainNoReplyMetadataKey] != true || got.Metadata[types.BrainRequestMetadataKey] != "silent" {
 		t.Fatal(got)
 	}
 }
@@ -385,18 +385,18 @@ func TestThinkExplicitNoReply(t *testing.T) {
 func TestSendTextUsesConversationReplyRecipient(t *testing.T) {
 	const body = " **原文**。\nhttps://example.invalid/ "
 	const participant = "検証AI"
-	shellResult := types.ConversationRecord{Role: types.RoleBackground, Source: "shell"}
-	unnamedCompletion := types.ExternalInput(shellResult, nil).Record
-	namedCompletion := types.ExternalInput(shellResult, json.RawMessage(`{"reply_to":"検証AI"}`)).Record
+	shellResult := types.ConversationInput{Role: types.RoleBackground, Source: "shell", Record: types.ConversationRecord{}}
+	unnamedCompletion := types.ExternalInput(shellResult, nil)
+	namedCompletion := types.ExternalInput(shellResult, json.RawMessage(`{"reply_to":"検証AI"}`))
 	for _, tc := range []struct {
 		name      string
-		input     types.ConversationRecord
+		input     types.ConversationInput
 		recipient string
 	}{
-		{"音声", types.ConversationRecord{Role: types.RoleUser, Source: types.RealtimeSource}, ""},
-		{"画面から続きの依頼", types.ConversationRecord{Role: types.RoleUserPost, Source: types.TextInputSource, Text: "続けて"}, ""},
+		{"音声", types.ConversationInput{Role: types.RoleUser, Source: types.RealtimeSource, Record: types.ConversationRecord{}}, ""},
+		{"画面から続きの依頼", types.ConversationInput{Role: types.RoleUserPost, Source: types.TextInputSource, Record: types.ConversationRecord{Text: "続けて"}}, ""},
 		{"シェルの後続通知", unnamedCompletion, ""},
-		{"名前付きの相手", types.ConversationRecord{Role: types.RoleUserPost, Source: "http", Sender: participant, External: true}, participant},
+		{"名前付きの相手", types.ConversationInput{Role: types.RoleUserPost, Source: "http", Sender: participant, External: true, Record: types.ConversationRecord{}}, participant},
 		{"名前付きの相手への後続通知", namedCompletion, participant},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -415,13 +415,13 @@ func TestSendTextUsesConversationReplyRecipient(t *testing.T) {
 			if len(api.payloads) != 1 || len(got) != 2 {
 				t.Fatalf("モデル呼び出し %d件、記録 %d件。本文を受け取ったらモデルを再度呼び出さないこと", len(api.payloads), len(got))
 			}
-			if r := got[0].Record; r.Role != types.RoleTool || r.CallID != "first" || r.Arguments != "" || r.Output != `{"accepted":true}` {
+			if r := got[0]; r.Role != types.RoleTool || r.TextRecord().CallID != "first" || r.TextRecord().Arguments != "" || r.TextRecord().Output != `{"accepted":true}` {
 				t.Fatalf("音読ツールを1回だけ実行し、本文を記録に重複させないこと: %+v", r)
 			}
-			if (got[1].Record.Metadata[types.FollowUpOnSilenceKey] == true) != (tc.recipient == "") {
-				t.Fatal(got[1].Record.Metadata)
+			if (got[1].Metadata[types.FollowUpOnSilenceKey] == true) != (tc.recipient == "") {
+				t.Fatal(got[1].Metadata)
 			}
-			if r := got[1].Record; r.Text != body || r.Recipient != tc.recipient || r.Source != types.BrainSource {
+			if r := got[1]; r.TextRecord().Text != body || r.Recipient != tc.recipient || r.Source != types.BrainSource {
 				t.Fatalf("本文を変えず、通常の依頼元へ1回だけ返すこと: %+v", r)
 			}
 		})
@@ -436,7 +436,7 @@ func TestSilenceOriginIsPassedToAsyncTool(t *testing.T) {
 	}}
 	s := testStage(t, api, tool)
 	s.think(t.Context(), types.BrainRequest{RequestID: "silence", GenerationID: s.cfg.Generation.Current(),
-		Silence: &types.SilenceFollowup{Number: 3, Reply: types.ConversationRecord{Text: "前の段落"}, Context: t.Context()}})
+		Silence: &types.SilenceFollowup{Number: 3, Reply: types.ConversationInput{Record: types.ConversationRecord{Text: "前の段落"}}, Context: t.Context()}})
 	if !strings.Contains(promptText(api.payloads[0]), "3回目の追い発話") {
 		t.Fatal("頭脳AIに追い発話の回数が渡らない")
 	}
@@ -444,7 +444,7 @@ func TestSilenceOriginIsPassedToAsyncTool(t *testing.T) {
 		t.Fatal(tool.raw)
 	}
 	got := records(s)
-	if len(got) != 2 || got[1].Record.Metadata[types.BrainNoReplyMetadataKey] != true {
+	if len(got) != 2 || got[1].Metadata[types.BrainNoReplyMetadataKey] != true {
 		t.Fatal(got)
 	}
 }
@@ -460,9 +460,9 @@ func TestSilenceMalformedReplyIsNotAnExplicitNoReply(t *testing.T) {
 			out, _ := json.Marshal(map[string]any{"output": []any{map[string]any{"type": "message", "content": []any{map[string]string{"type": "output_text", "text": final}}}}})
 			s := testStage(t, &fakeAPI{replies: []string{string(out)}}, &lightTool{})
 			s.think(t.Context(), types.BrainRequest{RequestID: "silence", GenerationID: s.cfg.Generation.Current(),
-				Silence: &types.SilenceFollowup{Reply: types.ConversationRecord{Text: "前の返答"}, Context: t.Context()}})
+				Silence: &types.SilenceFollowup{Reply: types.ConversationInput{Record: types.ConversationRecord{Text: "前の返答"}}, Context: t.Context()}})
 			got := records(s)
-			if len(got) != 1 || got[0].Record.Error == "" || got[0].Record.Metadata[types.BrainNoReplyMetadataKey] == true {
+			if len(got) != 1 || got[0].TextRecord().Error == "" || got[0].Metadata[types.BrainNoReplyMetadataKey] == true {
 				t.Fatal(got)
 			}
 		})
@@ -489,9 +489,9 @@ func TestSilenceDoesNotRepeatPreviousText(t *testing.T) {
 			s.cfg.Tools = func() []any { return []any{tool.Definition()} }
 			s.cfg.Executor = execution.New(map[string]tools.Handler{sendtext.Name: tool})
 			s.think(t.Context(), types.BrainRequest{RequestID: "silence", GenerationID: s.cfg.Generation.Current(),
-				Silence: &types.SilenceFollowup{Reply: types.ConversationRecord{Text: body}, Context: t.Context()}})
+				Silence: &types.SilenceFollowup{Reply: types.ConversationInput{Record: types.ConversationRecord{Text: body}}, Context: t.Context()}})
 			got := records(s)
-			if len(got) != tc.wantRecords || (len(got) > 0 && got[0].Record.Role != types.RoleTool) {
+			if len(got) != tc.wantRecords || (len(got) > 0 && got[0].Role != types.RoleTool) {
 				t.Fatal(got)
 			}
 		})

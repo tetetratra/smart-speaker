@@ -117,7 +117,7 @@ func writeCheckpoint(path string, value checkpointFile) error {
 
 // makeCheckpoint は境目までにAPIへ渡す入力を照合する。IDが同じまま本文や画像が変わることもあるため、IDだけでは判定しない。
 // 変わる依頼文と時刻、今回付ける履歴の境目は含めない。保存するのは件数と照合値だけ。
-func makeCheckpoint(endpoint string, settings map[string]any, records []types.ConversationRecord, content []any) (historyCheckpoint, error) {
+func makeCheckpoint(endpoint string, settings map[string]any, records []types.ConversationInput, content []any) (historyCheckpoint, error) {
 	ids := make([]string, len(records))
 	for i, record := range records {
 		ids[i] = record.ID

@@ -30,13 +30,15 @@ func TestSubscribableRecordRunsMatchingSchedule(t *testing.T) {
 	s := New(service)
 	go s.Stage().Run(ctx)
 	created := time.Date(2026, 11, 15, 18, 0, 0, 0, time.UTC)
-	record := types.ConversationRecord{Source: "user_location", Title: "自宅", Text: "変わった", Metadata: map[string]any{"place": "自宅", "previous_place": "会社"}, CreatedAt: created}
+	record := types.ConversationInput{Source: "user_location", Title: "自宅", Metadata: map[string]any{"place": "自宅", "previous_place": "会社"}, CreatedAt: created, Record:
 	// 購読可能でない記録や、Source の違う記録では動かない。
-	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record}}
+	types.ConversationRecord{Text: "変わった"}}
+
+	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: record}
 	other := record
 	other.Source = "web_search"
-	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: types.ConversationInput{Record: other, ConversationFlags: types.ConversationFlags{Subscribable: true}}}
-	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{Subscribable: true}}}
+	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: other.WithFlags(types.ConversationFlags{Subscribable: true})}
+	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: record.WithFlags(types.ConversationFlags{Subscribable: true})}
 	select {
 	case d := <-ran:
 		var payload map[string]any
@@ -68,13 +70,13 @@ func TestDeliverEmitsNonSubscribableInput(t *testing.T) {
 	}
 	s := New(service)
 	go s.Stage().Run(ctx)
-	if err := s.Deliver(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: "r"}, ConversationFlags: types.ConversationFlags{Subscribable: true, ModelShouldRespond: true}}); err != nil {
+	if err := s.Deliver(ctx, types.ConversationInput{ID: "r", Record: types.ConversationRecord{}, ConversationFlags: types.ConversationFlags{Subscribable: true, ModelShouldRespond: true}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case e := <-s.Stage().Downstream:
 		input, ok := e.(types.EventConversationInput)
-		if !ok || input.Record.ID != "r" || input.Subscribable || !input.ModelShouldRespond {
+		if !ok || input.ConversationInput.ID != "r" || input.Subscribable || !input.ModelShouldRespond {
 			t.Fatalf("流れたイベントが不正: %#v", e)
 		}
 	case <-ctx.Done():

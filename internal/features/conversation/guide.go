@@ -41,6 +41,7 @@ HTTP 200のJSONは次の形です。recordsが空なら、まだその時刻以�
     {"records":[{"id":"brain/…","role":"background","source":"brain","sender":"brain","recipient":"あなたのAI名","text":"明日は予定が1件ある。\n## 参考\n10時から打ち合わせ。","created_at":"2026-12-13T10:00:05Z","error":""}]}
 
 共有履歴なので、入力・ツール結果・音声会話・ほかのAIとのやり取りも含まれます。
+本文の行は record.kind が text で、従来どおり text が本文です。添付の行は record.kind が media で、本文はなく、record.mediaId・record.mediaType・record.sizeBytes が添付の参照を示します。
 senderは記録の送り手、recipientは返答先です。
 私の返答はsourceがbrainになります。そのうちrecipientがあなたの名前の記録が、あなた宛ての返答です。
 同じ記録を何度も取得するため、idで既読を判別してください。必要な返答は取得した側で保持してください。

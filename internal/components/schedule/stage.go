@@ -21,13 +21,13 @@ type Stage struct {
 	node    *graph.Stage
 	service *schedules.Service
 	// records は、届いた購読可能な記録の待機列。スケジュールの実行中もグラフからの受け取りを止めないために使う。
-	records *eventqueue.Queue[types.ConversationRecord]
+	records *eventqueue.Queue[types.ConversationInput]
 	// outputs は、記録係（conversationrecorder）へ送るスケジュールの実行結果の待機列。
 	outputs *eventqueue.Queue[types.Event]
 }
 
 func New(service *schedules.Service) *Stage {
-	s := &Stage{service: service, records: eventqueue.New[types.ConversationRecord](nil), outputs: eventqueue.New[types.Event](nil)}
+	s := &Stage{service: service, records: eventqueue.New[types.ConversationInput](nil), outputs: eventqueue.New[types.Event](nil)}
 	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s
 }
@@ -65,7 +65,7 @@ func (s *Stage) run(ctx context.Context) {
 			}
 			// 記録係（conversationrecorder）からは、会話に入る記録がすべて届く。購読可能なものだけを扱う。
 			if input, ok := e.(types.EventConversationInput); ok && input.Subscribable {
-				s.records.Push(input.Record)
+				s.records.Push(input.ConversationInput)
 			}
 		}
 	}()
@@ -93,8 +93,8 @@ func (s *Stage) run(ctx context.Context) {
 	}
 }
 
-func (s *Stage) handle(ctx context.Context, record types.ConversationRecord) {
-	payload, err := json.Marshal(recordPayload{Source: record.Source, Title: record.Title, Text: record.Text, Metadata: record.Metadata, CreatedAt: record.CreatedAt})
+func (s *Stage) handle(ctx context.Context, record types.ConversationInput) {
+	payload, err := json.Marshal(recordPayload{Source: record.Source, Title: record.Title, Text: record.TextRecord().Text, Metadata: record.Metadata, CreatedAt: record.CreatedAt})
 	if err != nil {
 		log.Printf("スケジュール: 記録の中身を JSON にできません source=%s: %v", record.Source, err)
 		return

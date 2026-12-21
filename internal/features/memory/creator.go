@@ -53,7 +53,7 @@ type CreatorHook struct {
 }
 
 type operationCreator interface {
-	CreateOperations(context.Context, []types.ConversationRecord, []ExistingMemory) ([]Operation, error)
+	CreateOperations(context.Context, []types.ConversationInput, []ExistingMemory) ([]Operation, error)
 }
 
 type memoryWriter interface {
@@ -103,16 +103,16 @@ func (a IdleAction) Run(ctx context.Context) { a.Hook.MemorizeOld(ctx, a.History
 // 履歴が maxHistoryBytes を超えたときだけ、古い塊から対象にする。
 // 抽出に成功した記録だけを通常の履歴から退避し、失敗したら次の発火で再試行できるよう残す。
 func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhistory.Store) {
-	records, pastCount, _, flags := history.ConversationSnapshotWithFlags()
+	records, pastCount, _ := history.ConversationSnapshot()
 	past := records[:pastCount]
 	bytes := conversation.HistoryReferenceBytes(past)
 	h.capacity.record(bytes, h.now())
-	old := h.selectOld(past, bytes, flags)
+	old := h.selectOld(past, bytes)
 	if len(old) == 0 {
 		return
 	}
 	// メモリ化したことを知らせる記録は、それ自体をメモリにしない。容量超過の対象になったら退避だけする。
-	var targets []types.ConversationRecord
+	var targets []types.ConversationInput
 	for _, record := range old {
 		if record.Source != NoticeSource {
 			targets = append(targets, record)
@@ -128,9 +128,9 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 		} else if err != nil {
 			log.Printf("古い履歴のメモリ化に失敗しました。履歴は残します: %v", err)
 			if ctx.Err() == nil {
-				record := types.ConversationRecord{ID: "memorize/error/" + uuid.NewString(), Role: types.RoleSystem, Source: NoticeSource, Title: "長期メモリ化に失敗",
-					Text: "長期メモリ作成のAPI呼び出しに失敗しました。会話履歴は残します。", Error: err.Error(), CreatedAt: h.now()}
-				if deliveryErr := h.deliver(ctx, types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true}}); deliveryErr != nil {
+				record := types.ConversationInput{ID: "memorize/error/" + uuid.NewString(), Role: types.RoleSystem, Source: NoticeSource, Title: "長期メモリ化に失敗",
+					CreatedAt: h.now(), Record: types.ConversationRecord{Text: "長期メモリ作成のAPI呼び出しに失敗しました。会話履歴は残します。", Error: err.Error()}}
+				if deliveryErr := h.deliver(ctx, record.WithFlags(types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true})); deliveryErr != nil {
 					log.Printf("古い履歴のメモリ化: エラー記録の送信: %v", deliveryErr)
 				}
 			}
@@ -146,7 +146,7 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 		if len(targets) > 0 {
 			// モデルには伝えない。接続中のセッションはメモリ化した会話をまだ持っていて、
 			// この記録が要るのは古い会話が見えなくなる次の接続からで、そのときは履歴から渡る。
-			input := types.ConversationInput{Record: h.notice(until, applied), ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true}}
+			input := h.notice(until, applied).WithFlags(types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true})
 			if err := h.deliver(ctx, input); err != nil {
 				log.Printf("古い履歴のメモリ化: メモリ化した記録の送信: %v", err)
 			}
@@ -157,12 +157,12 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 
 // selectOld は、メモリ化する記録を古いほうから塊の単位で選ぶ。
 // 開始する量と残す量を分け、退避の直後に履歴が少し増えただけでは再び抽出しない。
-func (h *CreatorHook) selectOld(records []types.ConversationRecord, remaining int, flags map[string]types.ConversationFlags) []types.ConversationRecord {
+func (h *CreatorHook) selectOld(records []types.ConversationInput, remaining int) []types.ConversationInput {
 	if remaining <= h.capacity.maxBytes {
 		return nil
 	}
 	selected := 0
-	for _, chunk := range conversationhistory.SplitChunks(records, flags) {
+	for _, chunk := range conversationhistory.SplitChunks(records) {
 		selected += len(chunk)
 		remaining -= conversation.HistoryReferenceBytes(chunk)
 		if remaining <= h.capacity.retainBytes {
@@ -173,24 +173,26 @@ func (h *CreatorHook) selectOld(records []types.ConversationRecord, remaining in
 }
 
 // notice は、until までの会話をメモリ化したことと、反映できた操作の件数を知らせる記録を作る。
-func (h *CreatorHook) notice(until time.Time, applied appliedCounts) types.ConversationRecord {
-	return types.ConversationRecord{
+func (h *CreatorHook) notice(until time.Time, applied appliedCounts) types.ConversationInput {
+	return types.ConversationInput{
 		ID:     "memorize/" + uuid.NewString(),
 		Role:   types.RoleSystem,
 		Source: NoticeSource,
 		Title:  "長期メモリに保存",
-		Text: fmt.Sprintf("%s までの会話を長期メモリにしました（追加%d件・更新%d件・削除%d件）。",
-			until.In(japanLocation).Format("1月2日 15:04"), applied.added, applied.updated, applied.deleted),
-		CreatedAt: h.now(),
+
+		CreatedAt: h.now(), Record: types.
+
+			// appliedCounts は、メモリに反映できた操作の件数。
+			ConversationRecord{Text: fmt.Sprintf("%s までの会話を長期メモリにしました（追加%d件・更新%d件・削除%d件）。",
+			until.In(japanLocation).Format("1月2日 15:04"), applied.added, applied.updated, applied.deleted)},
 	}
 }
 
-// appliedCounts は、メモリに反映できた操作の件数。
 type appliedCounts struct{ added, updated, deleted int }
 
 // ExecRecords は取り出した時点で固定した記録を対象にする。
 // 保存済みメモリを一緒に渡し、LLM が返した add / update / delete を順に適用して、反映できた件数を返す。
-func (h *CreatorHook) ExecRecords(ctx context.Context, records []types.ConversationRecord) (appliedCounts, error) {
+func (h *CreatorHook) ExecRecords(ctx context.Context, records []types.ConversationInput) (appliedCounts, error) {
 	var applied appliedCounts
 	if len(records) == 0 {
 		return applied, nil

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -19,12 +20,12 @@ func (s *Store) imagePath(id string) (string, error) {
 }
 
 // SaveImages は検証・前処理済みの画像を保存する。会話の記録には参照だけを入れる。
-func (s *Store) SaveImages(prepared []types.PreparedConversationImage) ([]types.ConversationImage, error) {
-	images := make([]types.ConversationImage, 0, len(prepared))
+func (s *Store) SaveImages(prepared []types.PreparedConversationImage) ([]types.ConversationMediaRecord, error) {
+	images := make([]types.ConversationMediaRecord, 0, len(prepared))
 	for i, item := range prepared {
-		image := types.ConversationImage{ID: uuid.NewString(), MediaType: item.MediaType, Size: len(item.Data)}
+		image := types.ConversationMediaRecord{MediaID: uuid.NewString(), MediaType: item.MediaType, SizeBytes: len(item.Data)}
 		images = append(images, image)
-		path, _ := s.imagePath(image.ID)
+		path, _ := s.imagePath(image.MediaID)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			s.deleteImages(images[:i])
 			return nil, err
@@ -37,10 +38,10 @@ func (s *Store) SaveImages(prepared []types.PreparedConversationImage) ([]types.
 	return images, nil
 }
 
-func (s *Store) deleteImages(images []types.ConversationImage) error {
+func (s *Store) deleteImages(images []types.ConversationMediaRecord) error {
 	var errs []error
 	for _, image := range images {
-		path, err := s.imagePath(image.ID)
+		path, err := s.imagePath(image.MediaID)
 		if err == nil {
 			err = os.Remove(path)
 		}
@@ -52,30 +53,37 @@ func (s *Store) deleteImages(images []types.ConversationImage) error {
 }
 
 // DiscardImages は入力をキューへ届けられなかった場合に、まだ履歴に属していない画像を破棄する。
-func (s *Store) DiscardImages(images []types.ConversationImage) error { return s.deleteImages(images) }
+func (s *Store) DiscardImages(images []types.ConversationMediaRecord) error {
+	return s.deleteImages(images)
+}
 
 // SnapshotWithImages は退避前の履歴とその画像をすべて読み出す。
-func (s *Store) SnapshotWithImages() ([]types.ConversationRecord, map[string]string, error) {
+func (s *Store) SnapshotWithImages() ([]types.ConversationInput, map[string]string, error) {
 	records := s.Snapshot()
 	urls, err := s.ImageURLs(records)
 	return records, urls, err
 }
 
 // ImageURLs は指定の記録の添付画像を読み出す。原本の退避後も画像IDは変わらない。
-func (s *Store) ImageURLs(records []types.ConversationRecord) (map[string]string, error) {
+func (s *Store) ImageURLs(records []types.ConversationInput) (map[string]string, error) {
 	urls := make(map[string]string)
 	for _, record := range records {
-		for _, image := range record.Images {
-			path, err := s.imagePath(image.ID)
-			if err != nil {
-				return nil, err
-			}
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return nil, fmt.Errorf("添付画像 %s の読み込み: %w", image.ID, err)
-			}
-			urls[image.ID] = "data:" + image.MediaType + ";base64," + base64.StdEncoding.EncodeToString(data)
+		image, ok := record.Record.(types.ConversationMediaRecord)
+		if !ok || !strings.HasPrefix(image.MediaType, "image/") {
+			continue
 		}
+		if _, ok := urls[image.MediaID]; ok {
+			continue
+		}
+		path, err := s.imagePath(image.MediaID)
+		if err != nil {
+			return nil, err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("添付画像 %s の読み込み: %w", image.MediaID, err)
+		}
+		urls[image.MediaID] = "data:" + image.MediaType + ";base64," + base64.StdEncoding.EncodeToString(data)
 	}
 	return urls, nil
 }
@@ -88,7 +96,7 @@ func (s *Store) Image(id string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	path, err := s.imagePath(image.ID)
+	path, err := s.imagePath(image.MediaID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -97,28 +105,28 @@ func (s *Store) Image(id string) ([]byte, string, error) {
 }
 
 // RecordedImageRef は退避済みを含め、履歴に属して実体が残る画像の参照を返す。
-func (s *Store) RecordedImageRef(id string) (types.ConversationImage, error) {
+func (s *Store) RecordedImageRef(id string) (types.ConversationMediaRecord, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	image, err := s.recordedImageLocked(id, true)
 	if err != nil {
-		return types.ConversationImage{}, err
+		return types.ConversationMediaRecord{}, err
 	}
-	path, err := s.imagePath(image.ID)
+	path, err := s.imagePath(image.MediaID)
 	if err != nil {
-		return types.ConversationImage{}, err
+		return types.ConversationMediaRecord{}, err
 	}
 	file, err := os.Stat(path)
 	if err != nil {
-		return types.ConversationImage{}, err
+		return types.ConversationMediaRecord{}, err
 	}
 	if !file.Mode().IsRegular() {
-		return types.ConversationImage{}, os.ErrNotExist
+		return types.ConversationMediaRecord{}, os.ErrNotExist
 	}
 	return image, nil
 }
 
-func (s *Store) recordedImageLocked(id string, includeArchived bool) (types.ConversationImage, error) {
+func (s *Store) recordedImageLocked(id string, includeArchived bool) (types.ConversationMediaRecord, error) {
 	start := s.firstActive
 	if includeArchived {
 		start = 0
@@ -127,11 +135,10 @@ func (s *Store) recordedImageLocked(id string, includeArchived bool) (types.Conv
 		if record.Archived && !includeArchived {
 			continue
 		}
-		for _, image := range record.Images {
-			if image.ID == id {
-				return image, nil
-			}
+		image, ok := record.Input.Record.(types.ConversationMediaRecord)
+		if ok && image.MediaID == id && strings.HasPrefix(image.MediaType, "image/") {
+			return image, nil
 		}
 	}
-	return types.ConversationImage{}, os.ErrNotExist
+	return types.ConversationMediaRecord{}, os.ErrNotExist
 }

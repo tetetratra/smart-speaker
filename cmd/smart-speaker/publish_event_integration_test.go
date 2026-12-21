@@ -118,24 +118,24 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 			for !eventSeen || !toolSeen || !subscriberSeen {
 				select {
 				case input := <-inputs:
-					switch input.Record.Source {
+					switch input.Source {
 					case types.BrainSource:
 						answerSaved = true
 					case events.Source:
-						if !input.Subscribable || input.RealtimeContext || input.ModelShouldRespond != respond || input.Record.Title != "定例会議" ||
-							input.Record.Text != "定例会議の開始5分前です。" || input.Record.Metadata["kind"] != "meeting_before_start" ||
-							input.Record.ID == "" || input.Record.CreatedAt.IsZero() {
+						if !input.Subscribable || input.RealtimeContext || input.ModelShouldRespond != respond || input.Title != "定例会議" ||
+							input.TextRecord().Text != "定例会議の開始5分前です。" || input.Metadata["kind"] != "meeting_before_start" ||
+							input.ID == "" || input.CreatedAt.IsZero() {
 							t.Fatalf("発行した入力が不正: %#v", input)
 						}
 						eventSeen = true
-						eventID = input.Record.ID
+						eventID = input.ID
 					case "publish_event":
-						if input.Subscribable || input.ModelShouldRespond || input.Record.Role != types.RoleTool {
+						if input.Subscribable || input.ModelShouldRespond || input.Role != types.RoleTool {
 							t.Fatalf("ツールの実行結果が購読または応答対象になりました: %#v", input)
 						}
 						toolSeen = true
 					case "set_whiteboard":
-						if !strings.Contains(input.Record.Arguments, "定例会議の開始5分前です。") || input.Subscribable {
+						if !strings.Contains(input.TextRecord().Arguments, "定例会議の開始5分前です。") || input.Subscribable {
 							t.Fatalf("購読スケジュールの実行結果が不正: %#v", input)
 						}
 						subscriberSeen = true
@@ -158,7 +158,7 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 				for !answerSaved {
 					select {
 					case input := <-inputs:
-						answerSaved = input.Record.Source == types.BrainSource
+						answerSaved = input.Source == types.BrainSource
 					case <-ctx.Done():
 						t.Fatal("頭脳AIの返答が履歴に保存されません")
 					}
@@ -172,7 +172,7 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 				case request := <-requests:
 					t.Fatalf("不要な頭脳AIへの依頼です: %s", request)
 				case input := <-inputs:
-					if input.Record.Source == "set_whiteboard" || input.Record.ID == eventID {
+					if input.Source == "set_whiteboard" || input.ID == eventID {
 						t.Fatalf("イベントの購読が一度を超えました: %#v", input)
 					}
 				case <-timer.C:
@@ -180,14 +180,14 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 				}
 			}
 			var count int
-			records, _, _, flags := history.ConversationSnapshotWithFlags()
+			records, _, _ := history.ConversationSnapshot()
 			for _, record := range records {
 				if record.ID != eventID {
 					continue
 				}
 				count++
-				f, ok := flags[record.ID]
-				if !ok || !f.Subscribable || f.ModelShouldRespond != respond || f.RealtimeContext || !f.RetainTitleOnly {
+				f := record.ConversationFlags
+				if !f.Subscribable || f.ModelShouldRespond != respond || f.RealtimeContext || !f.RetainTitleOnly {
 					t.Fatalf("イベントの購読・応答のフラグが履歴に保たれていません: %#v", record)
 				}
 			}

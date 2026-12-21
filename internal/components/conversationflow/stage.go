@@ -92,9 +92,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 			s.voiceDecisions = make(map[string]types.EventVoiceDecision)
 		}
 		s.voiceDecisions[e.Record.ID] = e
-		s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{
-			Record: e.Record, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true},
-		}})
+		s.emit(ctx, types.EventConversationInput{ConversationInput: e.Record.WithFlags(types.ConversationFlags{ModelAlreadyKnows: true})})
 	case types.EventSpeechStart:
 		s.cancelSilence()
 	case types.EventPlaybackAcknowledged:
@@ -107,7 +105,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 }
 
 func (s *stage) record(ctx context.Context, input types.ConversationInput) {
-	record := input.Record
+	record := input
 	if record.Source == types.TextInputSource && record.Role == types.RoleUserPost {
 		s.cancelSilence()
 	}
@@ -132,14 +130,14 @@ func (s *stage) record(ctx context.Context, input types.ConversationInput) {
 }
 
 // voiceReplied は、記録係が書き起こしを保存してから、同じ応答で返った文章と委譲判断を使う。
-func (s *stage) voiceReplied(ctx context.Context, input types.ConversationRecord, reply types.EventVoiceDecision) {
+func (s *stage) voiceReplied(ctx context.Context, input types.ConversationInput, reply types.EventVoiceDecision) {
 	delegated := false
 	defer func() {
 		if !delegated && (reply.Reply != "" || reply.DelegateToBrain) {
 			s.emit(ctx, types.EventVoiceTurnSettled{RecordID: input.ID})
 		}
 	}()
-	if reply.Context.Err() != nil || !s.cfg.Generation.IsCurrent(input.GenerationID) {
+	if reply.Context.Err() != nil || !s.cfg.Generation.IsCurrent(input.TextRecord().GenerationID) {
 		return
 	}
 	if reply.Reply == "" && !reply.DelegateToBrain {
@@ -172,7 +170,7 @@ func (s *stage) voiceReplied(ctx context.Context, input types.ConversationRecord
 }
 
 // brainSaid は頭脳AIの話す内容を伝えさせる。今のターンで任せた依頼の最初の答えならターンの中、それ以外はターンの外の発話として扱う。
-func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) {
+func (s *stage) brainSaid(ctx context.Context, record types.ConversationInput) {
 	requestID, _ := record.Metadata[types.BrainRequestMetadataKey].(string)
 	t := s.turn
 	// 無応答の判断と名前付きの返答は読み上げない。自分のターンなら待機を終える。
@@ -196,21 +194,21 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationRecord) 
 			s.endTurn(ctx)
 			return
 		}
-		answer := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, GenerationID: t.generation, Text: record.Text, Reference: record.Reference,
+		answer := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, GenerationID: t.generation, Text: record.TextRecord().Text, Reference: record.TextRecord().Reference,
 			PlaybackReplyID: s.trackPlayback(requestID, record)}
 		s.emit(ctx, types.EventResponseRequest{ResponseRequest: answer})
 		s.endTurn(ctx)
 		return
 	}
 	// ユーザーの発話から任せた依頼（世代つき）の答えなのに、今のターンのものでなければ、ユーザーが話し足してターンが置き換わったあとに届いた古い答え。伝えない。
-	if record.GenerationID != 0 {
+	if record.TextRecord().GenerationID != 0 {
 		return
 	}
 	// ターンの外の発話（後から届いた結果への対応など）は、ユーザーが話しても捨てない。頭脳AIの返答待ちなら、終わるまでためておく。
 	wake, _ := record.Metadata[types.WakeMetadataKey].(bool)
 	origin, _ := record.Metadata[types.UsageOriginMetadataKey].(string)
 	source, _ := record.Metadata[types.UsageSourceMetadataKey].(string)
-	req := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, UsageInputID: origin, UsageSource: source, Text: record.Text, Reference: record.Reference, NewGeneration: true, Wake: wake,
+	req := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, UsageInputID: origin, UsageSource: source, Text: record.TextRecord().Text, Reference: record.TextRecord().Reference, NewGeneration: true, Wake: wake,
 		PlaybackReplyID: s.trackPlayback(requestID, record)}
 	if s.turn != nil {
 		s.held = append(s.held, req)

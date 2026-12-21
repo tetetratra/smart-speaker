@@ -40,7 +40,7 @@ func TestSensorWatcherDeliversChangedLevels(t *testing.T) {
 		watcher.check(context.Background())
 		var texts []string
 		for _, input := range got {
-			texts = append(texts, input.Record.Text)
+			texts = append(texts, input.TextRecord().Text)
 		}
 		if !reflect.DeepEqual(texts, want) {
 			t.Fatalf("届いた記録 = %q、期待値 = %q", texts, want)
@@ -50,12 +50,12 @@ func TestSensorWatcherDeliversChangedLevels(t *testing.T) {
 	check(map[string]any{"temperature": 24.6, "humidity": 46.0, "lightLevel": 3.0},
 		"現在の室温は25℃です。", "現在の湿度は45%です。", "現在の部屋の明るさは4/20です。")
 	first := got[0]
-	if first.Record.Source != TemperatureSource || first.Record.Title != "室温 25℃" || !first.Subscribable ||
-		first.ModelShouldRespond || first.ModelAlreadyKnows || first.UserAlreadyKnows || !first.Record.External ||
-		first.Record.Role != types.RoleSystem || first.Record.Metadata["temperature"] != 24.6 {
+	if first.Source != TemperatureSource || first.Title != "室温 25℃" || !first.Subscribable ||
+		first.ModelShouldRespond || first.ModelAlreadyKnows || first.UserAlreadyKnows || !first.External ||
+		first.Role != types.RoleSystem || first.Metadata["temperature"] != 24.6 {
 		t.Fatalf("温度の記録 = %#v", first)
 	}
-	if light := got[2].Record; light.Source != LightSource || light.Title != "明るさ 4/20" || light.Metadata["light_level"] != 3.0 {
+	if light := got[2]; light.Source != LightSource || light.Title != "明るさ 4/20" || light.Metadata["light_level"] != 3.0 {
 		t.Fatalf("明るさの記録 = %#v", light)
 	}
 

@@ -94,12 +94,12 @@ func TestCommandReturnsAcceptedAndCompletesAfterTurn(t *testing.T) {
 	release <- struct{}{}
 	select {
 	case input := <-delivered:
-		record := input.Record
+		record := input
 		if !input.ModelShouldRespond || !input.RetainTitleOnly || !record.External || record.Role != types.RoleBackground || record.Source != "shell" ||
-			record.Metadata["context"] != `{"reply_to":"検証AI"}` || !record.StartedAt.Equal(result.StartedAt) {
+			record.Metadata["context"] != `{"reply_to":"検証AI"}` || !record.TextRecord().StartedAt.Equal(result.StartedAt) {
 			t.Fatalf("completion = %#v", input)
 		}
-		_, payload, ok := strings.Cut(record.Text, "\n")
+		_, payload, ok := strings.Cut(record.TextRecord().Text, "\n")
 		var body struct {
 			TaskID string `json:"task_id"`
 			Stdout struct {
@@ -118,25 +118,25 @@ func TestCommandReturnsAcceptedAndCompletesAfterTurn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		start := record.StartedAt
-		if err := history.Append(types.ConversationRecord{ID: "request", Role: types.RoleUserPost, CreatedAt: start}); err != nil {
+		start := record.TextRecord().StartedAt
+		if err := history.Append(types.ConversationInput{ID: "request", Role: types.RoleUserPost, CreatedAt: start, Record: types.ConversationRecord{}}); err != nil {
 			t.Fatal(err)
 		}
-		input.Record.CreatedAt = start.Add(time.Second)
+		input.CreatedAt = start.Add(time.Second)
 		if _, err := history.AppendToConversation(input); err != nil {
 			t.Fatal(err)
 		}
-		current, _, _, flags := history.ConversationSnapshotWithFlags()
-		if len(current) != 2 || current[1].Text != record.Text || !flags[record.ID].RetainTitleOnly {
-			t.Fatal("現在の会話には出力の全文と見出しだけ残す指定を保持する", current, flags)
+		current, _, _ := history.ConversationSnapshot()
+		if len(current) != 2 || current[1].TextRecord().Text != record.TextRecord().Text || !current[1].RetainTitleOnly {
+			t.Fatal("現在の会話には出力の全文と見出しだけ残す指定を保持する", current)
 		}
-		if err := history.Append(types.ConversationRecord{ID: "next", Role: types.RoleUserPost, CreatedAt: start.Add(conversationhistory.ChunkGap + time.Minute)}); err != nil {
+		if err := history.Append(types.ConversationInput{ID: "next", Role: types.RoleUserPost, CreatedAt: start.Add(conversationhistory.ChunkGap + time.Minute), Record: types.ConversationRecord{}}); err != nil {
 			t.Fatal(err)
 		}
-		past, pastCount, _, flags := history.ConversationSnapshotWithFlags()
+		past, pastCount, _ := history.ConversationSnapshot()
 		if len(past) != 3 || pastCount != 2 || past[1].ID != record.ID || past[1].Title != "shell_result" ||
-			past[1].Text != "" || flags[record.ID].RetainTitleOnly {
-			t.Fatal("過去では同じ行の見出しだけ残す", past, flags)
+			past[1].TextRecord().Text != "" || past[1].RetainTitleOnly {
+			t.Fatal("過去では同じ行の見出しだけ残す", past)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("completion was not delivered")
@@ -169,8 +169,8 @@ func TestInvalidRunnerOutputIsNotSmuggledIntoConversation(t *testing.T) {
 	}
 	select {
 	case input := <-delivered:
-		if input.Record.Error == "" || strings.Contains(input.Record.Text, large) ||
-			!strings.Contains(input.Record.Text, out["task_id"].(string)) {
+		if input.TextRecord().Error == "" || strings.Contains(input.TextRecord().Text, large) ||
+			!strings.Contains(input.TextRecord().Text, out["task_id"].(string)) {
 			t.Fatalf("invalid completion text or error state")
 		}
 	case <-time.After(3 * time.Second):

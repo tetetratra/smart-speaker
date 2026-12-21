@@ -143,8 +143,8 @@ func TestConfiguredSocketStillExhaustsWhenProviderRejectsIt(t *testing.T) {
 				if i != 2 {
 					continue
 				}
-				if in, ok := e.(types.EventConversationInput); ok && in.Record.Error != "" {
-					errors <- in.Record.Error
+				if in, ok := e.(types.EventConversationInput); ok && in.ConversationInput.TextRecord().Error != "" {
+					errors <- in.ConversationInput.TextRecord().Error
 				}
 			}
 		}()

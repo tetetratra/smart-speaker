@@ -78,17 +78,17 @@ func locationChangedInput(current Record, previous *Record) types.ConversationIn
 		text = "ユーザーの居場所が「" + previous.Place + "」から「" + current.Place + "」に変わりました。"
 		previousPlace = previous.Place
 	}
-	record := types.ConversationRecord{
-		ID:        "location/" + uuid.NewString(),
-		Role:      types.RoleSystem,
-		Source:    Source,
-		Title:     "現在地：" + current.Place,
-		Text:      text,
+	record := types.ConversationInput{
+		ID:     "location/" + uuid.NewString(),
+		Role:   types.RoleSystem,
+		Source: Source,
+		Title:  "現在地：" + current.Place,
+
 		Metadata:  map[string]any{"place": current.Place, "previous_place": previousPlace},
 		CreatedAt: current.UpdatedAt.In(time.Local),
-		External:  true,
+		External:  true, Record: types.ConversationRecord{Text: text},
 	}
-	return types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{Subscribable: true, RetainTitleOnly: true}}
+	return record.WithFlags(types.ConversationFlags{Subscribable: true, RetainTitleOnly: true})
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

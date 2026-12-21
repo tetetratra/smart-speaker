@@ -9,10 +9,10 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"testing"
+	"time"
 
-	"github.com/tetetratra/smart-speaker/internal/conversation"
 	"github.com/tetetratra/smart-speaker/internal/conversation/attachments"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -43,15 +43,21 @@ func TestImageHistorySurvivesRestartAndArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := types.ConversationRecord{ID: "photo", Role: types.RoleUser, Text: "この写真は？", Images: images}
-	if err := store.Append(record); err != nil {
+	start := time.Unix(10, 0)
+	if err := store.Append(types.ConversationInput{ID: "previous", Role: types.RoleUserPost, CreatedAt: start, Record: types.ConversationRecord{Text: "前の会話"}}); err != nil {
 		t.Fatal(err)
 	}
-	images[0].ID = "変更"
-	snapshot := store.Snapshot()
-	snapshot[0].Images[0].ID = "変更"
+	for i, image := range images {
+		id := []string{"photo-1", "photo-2"}[i]
+		if err := store.Append(types.ConversationInput{ID: id, Role: types.RoleUserPost, CreatedAt: start.Add(time.Hour), ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true}, Record: image}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Append(types.ConversationInput{ID: "question", Role: types.RoleUserPost, CreatedAt: start.Add(time.Hour), ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}, Record: types.ConversationRecord{Text: "この写真は？"}}); err != nil {
+		t.Fatal(err)
+	}
 	raw, err := os.ReadFile(path)
-	if err != nil || bytes.Contains(raw, []byte("base64")) {
+	if err != nil || bytes.Contains(raw, []byte("base64")) || bytes.Contains(raw, []byte(`"Images"`)) {
 		t.Fatal(err, string(raw))
 	}
 	restored, err := NewStore(path)
@@ -59,21 +65,23 @@ func TestImageHistorySurvivesRestartAndArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	records, urls, err := restored.SnapshotWithImages()
-	if err != nil || len(records) != 1 || len(urls) != 2 {
+	if err != nil || len(records) != 4 || len(urls) != 2 {
 		t.Fatal(err, records, len(urls))
 	}
-	for _, image := range records[0].Images {
-		if urls[image.ID] != url {
-			t.Fatal("画像が再起動後に一致しません")
+	if _, past, id := restored.ConversationSnapshot(); past != 1 || id != "photo-1" {
+		t.Fatal("画像は続く本文と同じ会話に入る", past, id)
+	}
+	for i, image := range images {
+		got, ok := records[i+1].Record.(types.ConversationMediaRecord)
+		if !ok || got != image || urls[image.MediaID] != url || !records[i+1].UserAlreadyKnows || records[i+1].ModelShouldRespond {
+			t.Fatal("画像が再起動後に一致しません", got, records[i+1])
 		}
-		if data, mime, err := restored.Image(image.ID); err != nil || len(data) != image.Size || mime != "image/png" {
+		if data, mime, err := restored.Image(image.MediaID); err != nil || len(data) != image.SizeBytes || mime != "image/png" {
 			t.Fatal(err, mime)
 		}
 	}
-	withoutImages := records[0]
-	withoutImages.Images = nil
-	if conversation.HistoryBytes(records) <= conversation.HistoryBytes([]types.ConversationRecord{withoutImages}) {
-		t.Fatal("画像がメモリ化の開始条件に数えられていません")
+	if !records[3].ModelShouldRespond || records[3].TextRecord().Text != "この写真は？" {
+		t.Fatal("本文と応答フラグが再起動後に一致しません", records[3])
 	}
 	if err := restored.ArchivePrefix(records); err != nil {
 		t.Fatal(err)
@@ -83,21 +91,25 @@ func TestImageHistorySurvivesRestartAndArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	originals := allOriginals(t, restored)
-	if len(originals) != 1 || !reflect.DeepEqual(originals[0].Images, records[0].Images) {
-		t.Fatal("退避した記録と添付画像の対応が違います", originals)
+	if len(originals) != len(records) {
+		t.Fatal("退避した記録数が違います", originals)
 	}
 	urls, err = restored.ImageURLs(originals)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, image := range originals[0].Images {
-		if urls[image.ID] != url {
+	for _, image := range images {
+		if urls[image.MediaID] != url {
 			t.Fatal("退避後に画像が一致しません")
 		}
-		if _, _, err := restored.Image(image.ID); !errors.Is(err, os.ErrNotExist) {
+		if _, _, err := restored.Image(image.MediaID); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("画面向けに退避済みの画像を返しています", err)
 		}
+		if got, err := restored.RecordedImageRef(image.MediaID); err != nil || got != image {
+			t.Fatal("ツールが退避済みの画像を参照できません", got, err)
+		}
 	}
+
 	records, urls, err = restored.SnapshotWithImages()
 	if err != nil || len(records) != 0 || len(urls) != 0 {
 		t.Fatal(err, records, urls)
@@ -115,7 +127,7 @@ func TestFailedArchivePreservesImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Append(types.ConversationRecord{ID: "photo", Text: "写真", Images: images}); err != nil {
+	if err := store.Append(types.ConversationInput{ID: "photo", Record: images[0]}); err != nil {
 		t.Fatal(err)
 	}
 	// 一時ファイルと同名のディレクトリを作り、記録の入れ替え前に失敗させる。
@@ -134,5 +146,61 @@ func TestFailedArchivePreservesImage(t *testing.T) {
 	}
 	if _, _, err := store.SnapshotWithImages(); err != nil || len(store.Snapshot()) != 1 {
 		t.Fatal("保存失敗で画像か履歴を失いました", err)
+	}
+}
+
+func TestLegacyImagesBecomeSeparateRecordsWithoutCopyingFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "history.json")
+	store, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	images, err := store.SaveImages([]types.PreparedConversationImage{{Data: []byte("example"), MediaType: "image/png"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := images[0]
+	entry := `{"id":"` + image.MediaID + `","media_type":"image/png","size":7}`
+	raw := `{"version":2,"records":[` +
+		`{"ID":"archived","Role":"user_post","Images":[` + entry + `],"archived":true},` +
+		`{"ID":"current","Role":"user_post","Source":"text_input","Title":"質問","Text":"どんな写真？","Images":[` + entry + `],"model_should_respond":true},` +
+		`{"ID":"image-only","Role":"user_post","Images":[` + entry + `]}],"current_conversation_start_id":"current"}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err = NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, past, boundary := store.ConversationSnapshot()
+	if len(rows) != 3 || past != 0 || boundary != "current/media/1" ||
+		rows[0].ID != boundary || rows[0].Record != image || rows[0].ModelShouldRespond ||
+		rows[1].ID != "current" || rows[1].TextRecord().Text != "どんな写真？" || !rows[1].ModelShouldRespond ||
+		rows[2].ID != "image-only" || rows[2].Record != image {
+		t.Fatal(rows, past, boundary)
+	}
+	if got := allOriginals(t, store); len(got) != 4 || got[3].ID != "archived" || got[3].Record != image {
+		t.Fatal("退避済み記録が維持されていません", got)
+	}
+	// 開くだけでは旧ファイルを書き換えない。通常の追記で新形式に移る。
+	if before, err := os.ReadFile(path); err != nil || string(before) != raw {
+		t.Fatal("読み込みがソースを変更しました", err)
+	}
+	if err := store.Append(types.ConversationInput{ID: "next", Record: types.ConversationRecord{Text: "次"}}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopenedRows, _, reopenedBoundary := reopened.ConversationSnapshot()
+	if len(reopenedRows) != 4 || reopenedBoundary != boundary ||
+		!slices.EqualFunc(rows, reopenedRows[:3], func(a, b types.ConversationInput) bool { return a.ID == b.ID }) {
+		t.Fatal(reopenedRows, reopenedBoundary)
+	}
+	files, err := os.ReadDir(filepath.Join(dir, "conversation-images"))
+	if err != nil || len(files) != 1 || files[0].Name() != image.MediaID {
+		t.Fatal("画像ファイルが改名または複製されました", files, err)
 	}
 }

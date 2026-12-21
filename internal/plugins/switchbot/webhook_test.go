@@ -55,14 +55,14 @@ func TestMotionWebhookHandler(t *testing.T) {
 				t.Fatalf("記録の数 = %d", len(got))
 			}
 			r := got[0]
-			if !r.Subscribable || r.ModelShouldRespond || r.Record.Source != MotionSource || !r.Record.External || r.Record.Role != types.RoleSystem || !r.Record.CreatedAt.Equal(now) {
+			if !r.Subscribable || r.ModelShouldRespond || r.Source != MotionSource || !r.External || r.Role != types.RoleSystem || !r.CreatedAt.Equal(now) {
 				t.Fatalf("記録 = %#v", r)
 			}
-			if r.Record.Title != tt.wantTitle || r.Record.Text != tt.wantText {
-				t.Fatalf("Title = %q、Text = %q", r.Record.Title, r.Record.Text)
+			if r.Title != tt.wantTitle || r.TextRecord().Text != tt.wantText {
+				t.Fatalf("Title = %q、Text = %q", r.Title, r.TextRecord().Text)
 			}
-			if got, _ := r.Record.Metadata["device_name"].(string); got != tt.wantName {
-				t.Fatalf("device_name = %q、Metadata = %#v", got, r.Record.Metadata)
+			if got, _ := r.Metadata["device_name"].(string); got != tt.wantName {
+				t.Fatalf("device_name = %q、Metadata = %#v", got, r.Metadata)
 			}
 		})
 	}
@@ -145,8 +145,8 @@ func TestPluginMotionWebhook(t *testing.T) {
 				t.Fatalf("status = %d、記録の数 = %d", rec.Code, len(records))
 			}
 			// 起動時の一覧から作った表で、センサーの名前を引ける。
-			if input := <-records; input.Record.Metadata["device_name"] != "玄関" {
-				t.Fatalf("記録 = %#v", input.Record)
+			if input := <-records; input.Metadata["device_name"] != "玄関" {
+				t.Fatalf("記録 = %#v", input)
 			}
 		})
 	}

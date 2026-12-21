@@ -43,14 +43,14 @@ func TestHTTPUserInputRequestsSpokenReplyWithoutRegisteringParticipant(t *testin
 			t.Fatal(w.Code, w.Body.String())
 		}
 		input := inputs[len(inputs)-1]
-		if input.Record.ID == "" || input.Record.Role != types.RoleUserPost || input.Record.Source != types.TextInputSource ||
-			input.Record.Sender != "" || input.Record.Recipient != "" || input.Record.External ||
-			input.Record.Text != "明日の予定を\n教えて" || !input.Record.CreatedAt.Equal(receipt.AcceptedAt) ||
+		if input.ID == "" || input.Role != types.RoleUserPost || input.Source != types.TextInputSource ||
+			input.Sender != "" || input.Recipient != "" || input.External ||
+			input.TextRecord().Text != "明日の予定を\n教えて" || !input.CreatedAt.Equal(receipt.AcceptedAt) ||
 			!input.ModelShouldRespond || input.ModelAlreadyKnows || input.RealtimeContext {
 			t.Fatal(input)
 		}
 	}
-	if inputs[0].Record.ID == inputs[1].Record.ID {
+	if inputs[0].ID == inputs[1].ID {
 		t.Fatal("別々の送信が同じ記録IDになりました")
 	}
 	w := httptest.NewRecorder()
@@ -78,7 +78,7 @@ func TestHTTPValidationAndRegistrationBeforeDelivery(t *testing.T) {
 	deliveries := 0
 	service := &Service{Participants: store, History: history, Deliver: func(_ context.Context, input types.ConversationInput) error {
 		deliveries++
-		if input.Record.Role != types.RoleUserPost || input.Record.Source != "http" || len(store.Names()) != 1 || store.Names()[0] != input.Record.Sender || !input.ModelShouldRespond || input.Record.CreatedAt.IsZero() {
+		if input.Role != types.RoleUserPost || input.Source != "http" || len(store.Names()) != 1 || store.Names()[0] != input.Sender || !input.ModelShouldRespond || input.CreatedAt.IsZero() {
 			t.Fatal(input, store.Names())
 		}
 		return nil
@@ -126,16 +126,16 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Now()
-	for _, record := range []types.ConversationRecord{
-		{ID: "user", Role: types.RoleUser, Text: "買い物メモを書いて", CreatedAt: at},
-		{ID: "agent", Role: types.RoleAgent, Text: "書いたよ", CreatedAt: at},
-		{ID: "tool", Role: types.RoleTool, Source: "set_whiteboard", Title: "買い物", CallID: "c1", StartedAt: at, CreatedAt: at, Arguments: `{"content":"牛乳"}`, Output: `{"content":"牛乳"}`},
+	for _, record := range []types.ConversationInput{
+		{ID: "user", Role: types.RoleUser, CreatedAt: at, Record: types.ConversationRecord{Text: "買い物メモを書いて"}},
+		{ID: "agent", Role: types.RoleAgent, CreatedAt: at, Record: types.ConversationRecord{Text: "書いたよ"}},
+		{ID: "tool", Role: types.RoleTool, Source: "set_whiteboard", Title: "買い物", CreatedAt: at, Record: types.ConversationRecord{CallID: "c1", StartedAt: at, Arguments: `{"content":"牛乳"}`, Output: `{"content":"牛乳"}`}},
 	} {
 		var err error
 		if record.ID == "agent" {
-			_, err = history.AppendToConversation(types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true}})
+			_, err = history.AppendToConversation(record.WithFlags(types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true}))
 		} else if record.ID == "tool" {
-			_, err = history.AppendToConversation(types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{RetainTitleOnly: true}})
+			_, err = history.AppendToConversation(record.WithFlags(types.ConversationFlags{RetainTitleOnly: true}))
 		} else {
 			err = history.Append(record)
 		}
@@ -155,8 +155,8 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 	}
 	flags := map[string]bool{"model_already_knows": true, "model_should_respond": false, "user_already_knows": true, "subscribable": false, "realtime_context": false}
 	for key, want := range flags {
-		if _, exists := response.Records[0][key]; exists || response.Records[1][key] != want {
-			t.Fatalf("GETで %s の未記録と値を区別できません: %s", key, w.Body.String())
+		if response.Records[0][key] != false || response.Records[1][key] != want {
+			t.Fatalf("GETで %s の値が保存時と異なります: %s", key, w.Body.String())
 		}
 	}
 	tool := response.Records[2]
@@ -187,8 +187,11 @@ func TestHTTPUserInputKeepsPassiveTextAndImageOnlyDistinct(t *testing.T) {
 		}
 	}
 	if len(inputs) != 2 || !inputs[0].RealtimeContext || inputs[0].ModelShouldRespond ||
-		inputs[1].RealtimeContext || inputs[1].ModelShouldRespond || len(inputs[1].Record.Images) != 1 {
+		inputs[1].RealtimeContext || inputs[1].ModelShouldRespond {
 		t.Fatal(inputs)
+	}
+	if image, ok := inputs[1].Record.(types.ConversationMediaRecord); !ok || image.MediaID == "" || !inputs[1].UserAlreadyKnows {
+		t.Fatal(inputs[1])
 	}
 }
 
@@ -230,7 +233,7 @@ func TestHTTPHistoryCapacityUsesLastCheck(t *testing.T) {
 
 	now := time.Now()
 	for i, at := range []time.Time{now.Add(-time.Hour), now} {
-		if err := history.Append(types.ConversationRecord{ID: []string{"past", "current"}[i], Role: types.RoleUser, Text: strings.Repeat("あ", 50), CreatedAt: at}); err != nil {
+		if err := history.Append(types.ConversationInput{ID: []string{"past", "current"}[i], Role: types.RoleUser, CreatedAt: at, Record: types.ConversationRecord{Text: strings.Repeat("あ", 50)}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -245,6 +248,6 @@ func TestHTTPHistoryCapacityUsesLastCheck(t *testing.T) {
 
 type unusedMemoryCreator struct{}
 
-func (unusedMemoryCreator) CreateOperations(context.Context, []types.ConversationRecord, []memory.ExistingMemory) ([]memory.Operation, error) {
+func (unusedMemoryCreator) CreateOperations(context.Context, []types.ConversationInput, []memory.ExistingMemory) ([]memory.Operation, error) {
 	panic("上限内のチェックでは抽出しない")
 }

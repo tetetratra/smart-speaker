@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/conversation/attachments"
-	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 func RegisterHTTP(mux *http.ServeMux, service *Service) {
@@ -105,7 +104,7 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 				return
 			}
 			records := []map[string]any{}
-			snapshot, startID, flags := service.SinceWithBoundary(since)
+			snapshot, startID := service.SinceWithBoundary(since)
 			for _, record := range snapshot {
 				sender := record.Sender
 				if sender == "" {
@@ -114,11 +113,7 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 				if sender == "" {
 					sender = record.Role
 				}
-				var savedFlags *types.ConversationFlags
-				if f, ok := flags[record.ID]; ok {
-					savedFlags = &f
-				}
-				message := RecordMessage(record, savedFlags)
+				message := RecordMessage(record)
 				message["sender"] = sender
 				records = append(records, message)
 			}
