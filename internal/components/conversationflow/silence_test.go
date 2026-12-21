@@ -83,10 +83,6 @@ func TestSilenceCancelsForInputAndDisconnection(t *testing.T) {
 			s, ack := beginSilenceTest(t)
 			s.playbackAcknowledged(ack)
 			s.handle(t.Context(), interrupt)
-			// 応答不要の文字入力なら、既存の参考情報通知だけが出る。
-			if name == "文字入力" {
-				s.next(t)
-			}
 			s.playbackAcknowledged(ack)
 			s.silenceElapsed(t.Context())
 			s.none(t)

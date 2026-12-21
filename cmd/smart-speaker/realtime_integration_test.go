@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"nhooyr.io/websocket"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -52,9 +53,36 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	audioText := uuid.NewString() + " **原文** https://example.invalid/"
 	var sendText atomic.Bool
 	var audioCalls, brainCalls atomic.Int32
+	const delegatedSpeech = "ホワイトボード: 買い物メモ"
+	historyPath := filepath.Join(t.TempDir(), "conversation-history.json")
+	var checkSaved atomic.Bool
+	verifySaved := func() {
+		t.Helper()
+		raw, err := os.ReadFile(historyPath)
+		if err != nil {
+			t.Errorf("応答依頼時に会話履歴を読めません: %v", err)
+			return
+		}
+		var saved struct {
+			Records []struct{ Role, Text string }
+		}
+		if err := json.Unmarshal(raw, &saved); err != nil {
+			t.Errorf("会話履歴を解析できません: %v", err)
+			return
+		}
+		for _, record := range saved.Records {
+			if record.Role == "user" && record.Text == delegatedSpeech {
+				return
+			}
+		}
+		t.Error("応答を依頼する前に書き起こしが履歴に保存されていません")
+	}
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/responses" {
 			brainCalls.Add(1)
+			if checkSaved.Load() {
+				verifySaved()
+			}
 		}
 		if r.URL.Path == "/responses" && sendText.Load() {
 			var payload struct{ Tools []struct{ Name string } }
@@ -90,6 +118,9 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 				t.Error(err)
 				return
 			}
+			if strings.Contains(payload.Text, "ちょっと見てみるね") {
+				verifySaved()
+			}
 			ttsMu.Lock()
 			ttsTexts = append(ttsTexts, payload.Text)
 			ttsMu.Unlock()
@@ -99,7 +130,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	defer fake.Close()
 	cfg := app.Config{APIKey: "local", RealtimeEndpoint: strings.Replace(fake.URL, "http", "ws", 1) + "/realtime", Memory: app.MemoryConfig{Model: "local"},
 		Brain:                   app.BrainConfig{Endpoint: fake.URL + "/responses", Model: "local"},
-		ConversationHistoryPath: filepath.Join(t.TempDir(), "conversation-history.json")}
+		ConversationHistoryPath: historyPath}
 	memoryStore, err := memory.NewStore(filepath.Join(t.TempDir(), "memory.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -449,7 +480,8 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	t.Logf("割り込み→世代更新・再生停止→履歴補正→世代%vの音声送信を確認", firstGeneration+1)
 
 	// 頭脳AIに任せる依頼は、会話AIの一次応答に続けて、頭脳AIがツールを呼んで用意した内容を伝える。
-	if err = backend.Say("ホワイトボード: 買い物メモ"); err != nil {
+	checkSaved.Store(true)
+	if err = backend.Say(delegatedSpeech); err != nil {
 		t.Fatal(err)
 	}
 	var firstSpoken, whiteboard, answered bool
@@ -474,6 +506,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 			}
 		}
 	}
+	checkSaved.Store(false)
 	ttsMu.Lock()
 	synthesized := strings.Join(ttsTexts, "")
 	ttsMu.Unlock()

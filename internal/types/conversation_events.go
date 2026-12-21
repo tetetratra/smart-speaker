@@ -1,7 +1,5 @@
 package types
 
-import "context"
-
 // 記録係（conversationrecorder）とやりとりするイベント。会話の中身は EventConversationInput で運び、
 // 会話の時計を進める合図は、別のイベントで運ぶ。
 
@@ -9,8 +7,6 @@ import "context"
 // 記録係は bool の名前と値を変えずに履歴に保存する。
 type ConversationInput struct {
 	Record ConversationRecord
-	// VoiceReply は、その発話と同じ応答で会話AIが返した文と委譲の要否。保存せず、記録係から会話の進行に渡す。
-	VoiceReply *VoiceReply
 	// ModelAlreadyKnows は、モデルがもう知っている（文脈に足さず、記録だけする）ことを表す。
 	ModelAlreadyKnows bool
 	// ModelShouldRespond は、モデルに文脈へ足したうえで応答も依頼することを表す。
@@ -24,13 +20,6 @@ type ConversationInput struct {
 	// RealtimeContext は、会話AIにこの記録を参考情報として追加することを表す。
 	// すでに送った音声の書き起こしや、別経路で読み上げる返答は含めない。
 	RealtimeContext bool
-}
-
-// VoiceReply は、書き起こしに対応する会話AIの返答。次の発話や端末切替が先なら Context は取り消される。
-type VoiceReply struct {
-	Text            string
-	DelegateToBrain bool
-	Context         context.Context
 }
 
 // EventConversationInput は会話の中身を運ぶ。

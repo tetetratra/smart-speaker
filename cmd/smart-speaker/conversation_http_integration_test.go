@@ -137,7 +137,10 @@ func TestHTTPConversationPollsFollowup(t *testing.T) {
 			if !ok {
 				return
 			}
-			spoken <- e
+			// 記録係が配る参考情報用の記録は、読み上げ依頼ではない。
+			if _, ok := e.(types.EventConversationInput); !ok {
+				spoken <- e
+			}
 		}
 	}
 	g := graph.New()

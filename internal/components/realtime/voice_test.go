@@ -43,9 +43,9 @@ func TestCommittedVoiceUsesOneResponseAndDeliversTheThreeValues(t *testing.T) {
 	if len(s.input.Downstream) != 1 {
 		t.Fatal("同じ発話の結果が一度だけ届く必要がある")
 	}
-	got := (<-s.input.Downstream).(types.EventConversationInput)
+	got := (<-s.input.Downstream).(types.EventVoiceDecision)
 	if got.Record.ID != "1/admitted" || got.Record.Text != "昨日の予定は？" || got.Record.GenerationID != current ||
-		got.VoiceReply == nil || got.VoiceReply.Text != "見てみるね。" || !got.VoiceReply.DelegateToBrain || got.UserAlreadyKnows {
+		got.Reply != "見てみるね。" || !got.DelegateToBrain || got.Context != s.voice.ctx {
 		t.Fatal(got)
 	}
 	noCommand(t, s) // 関数の結果を返したり、二度目のモデル呼び出しをしたりしない。
@@ -175,7 +175,7 @@ func TestOutOfTurnSpeechWaitsUntilVoiceDeliverySettles(t *testing.T) {
 			noCommand(t, s)
 			serverEventForTest(s, voiceWireEvent("response.created", "r", "in_progress", meta))
 			serverEventForTest(s, voiceWireEvent("response.done", "r", "completed", meta, voiceFunctionBody("明日のこと", tc.reply, tc.delegate)))
-			input := (<-s.input.Downstream).(types.EventConversationInput)
+			input := (<-s.input.Downstream).(types.EventVoiceDecision)
 			if s.cfg.Generation.Current() != gen || input.Record.GenerationID != gen {
 				t.Fatal("返答を配送している間に外部通知が世代を進めた")
 			}

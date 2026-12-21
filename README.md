@@ -249,10 +249,11 @@ flowchart LR
 
     memoryCreator <==>|"HTTPS<br/>メモリ抽出"| openaiResponses
     brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの Web 検索"| openaiResponses
-    rtIn -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの書き起こしと、同じ応答の返答文・委譲判断"| recorder
+    rtIn -->|"EventVoiceDecision<br/>書き起こし・一次返答・委譲判断"| flow
+    flow -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの書き起こし"| recorder
     rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録（割り込みと判定されたあとに足す）"| recorder
     brain -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録・話す内容"| recorder
-    recorder -->|"EventConversationInput<br/>保存した記録（音声の場合は返答文と委譲判断も渡す）"| flow
+    recorder -->|"EventConversationInput<br/>保存した記録"| flow
     flow -->|"EventConversationActive<br/>会話AIが返答するか、頭脳AIに任せた"| clock
     rtIn -->|"EventConversationActive<br/>タップでの半覚醒・リマインダーからの話しかけ"| clock
     clock -->|"TalkAction<br/>会話のたびに最後の会話の時刻を知らせる<br/>（張り直すかは realtime-session が決める）"| rtSession
@@ -262,7 +263,8 @@ flowchart LR
     flow -->|"EventBrainRequest<br/>会話AIが追加の回答や処理を任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応<br/>頭脳AIが続きを希望した返答の再生完了後の無音"| brain
     brain -->|"ツール呼び出し"| toolset
     flow -->|"EventGenerationChanged<br/>割り込みと判定して世代を進めた（遮られた記録を足させる）"| rtOut
-    flow -->|"EventResponseRequest<br/>読み上げる文（会話AIまたは頭脳AIの返答）<br/>EventVoiceTurnSettled<br/>その発話への対応を終えた<br/><br/>EventConversationInput{RealtimeContext: true}<br/>会話AIに渡す参考情報"| rtOut
+    flow -->|"EventResponseRequest<br/>読み上げる文（会話AIまたは頭脳AIの返答）<br/>EventVoiceTurnSettled<br/>その発話への対応を終えた"| rtOut
+    recorder -->|"EventConversationInput<br/>応答を求めない本人の文字入力だけ参考情報にする"| rtOut
     recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（trigger.source が一致するスケジュールを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"アクションの呼び出しと結果・スクリプトの失敗"| scheduler
@@ -459,8 +461,9 @@ sequenceDiagram
     rtapi-->>rtin: input_audio_buffer.committed<br/>話し終えたので、発話を会話に確定した
     rtin->>rtapi: response.create<br/>確定した発話への応答を一度頼む
     rtapi-->>rtin: response.done<br/>書き起こした文・一次応答・委譲の要否
-    rtin->>recorder: EventConversationInput<br/>書き起こした文を会話履歴に保存する
-    recorder->>flow: EventConversationInput<br/>保存した発話と、今回の返答文・委譲判断を合わせて渡す
+    rtin->>flow: EventVoiceDecision<br/>書き起こし・一次応答・委譲判断を渡す
+    flow->>recorder: EventConversationInput<br/>書き起こした文だけを保存する
+    recorder->>flow: EventConversationInput<br/>保存した発話を返す
     flow->>clock: EventConversationActive<br/>相手にする発話として時計を進める
     Note over flow: 新しい依頼に対応するため世代を進める<br/>相槌など応答しない発話なら、止めていた読み上げを続ける
 
