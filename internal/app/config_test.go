@@ -191,7 +191,7 @@ func TestBuildConfigDerivesStorePathsFromMemoryStorePath(t *testing.T) {
 	}
 }
 
-func TestBuildConfigHistoryLimitOmitsHysteresisOnlyForPositiveOverride(t *testing.T) {
+func TestBuildConfigHistoryLimits(t *testing.T) {
 	for _, tc := range []struct {
 		yaml string
 		high int
@@ -201,6 +201,12 @@ func TestBuildConfigHistoryLimitOmitsHysteresisOnlyForPositiveOverride(t *testin
 		{"memory:\n  history_max_bytes: 0\n", 300_000, 100_000},
 		{"memory:\n  history_max_bytes: -1\n", 300_000, 100_000},
 		{"memory:\n  history_max_bytes: 1500000\n", 1_500_000, 1_500_000},
+		{"memory:\n  history_max_bytes: 300000\n  history_retain_bytes: 100000\n", 300_000, 100_000},
+		{"memory:\n  history_max_bytes: 500000\n  history_retain_bytes: 200000\n", 500_000, 200_000},
+		{"memory:\n  history_retain_bytes: 50000\n", 300_000, 50_000},
+		{"memory:\n  history_max_bytes: 200000\n  history_retain_bytes: 250000\n", 200_000, 200_000},
+		{"memory:\n  history_max_bytes: 200000\n  history_retain_bytes: 0\n", 200_000, 200_000},
+		{"memory:\n  history_retain_bytes: -1\n", 300_000, 100_000},
 	} {
 		cfg := mustLoadFromYAML(t, tc.yaml, minimalEnv)
 		if cfg.Memory.HistoryMaxBytes != tc.high || cfg.Memory.HistoryRetainBytes != tc.low {
