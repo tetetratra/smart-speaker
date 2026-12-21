@@ -38,17 +38,18 @@ type CreatorHookConfig struct {
 	MaxHistoryBytes int
 	// RetainHistoryBytes は処理後の上限。開始上限を明示し、こちらを省略した場合は同じ上限を使う。
 	RetainHistoryBytes int
+	// HistoryCapacity を共有する場合、しきい値もそこから読む。
+	HistoryCapacity *HistoryCapacity
 	// Now は今の日時。テストで差し替える。
 	Now func() time.Time
 }
 
 type CreatorHook struct {
-	operationCreator   operationCreator
-	memory             memoryWriter
-	deliver            gateway.Deliver
-	maxHistoryBytes    int
-	retainHistoryBytes int
-	now                func() time.Time
+	operationCreator operationCreator
+	memory           memoryWriter
+	deliver          gateway.Deliver
+	capacity         *HistoryCapacity
+	now              func() time.Time
 }
 
 type operationCreator interface {
@@ -73,18 +74,14 @@ func NewCreatorHook(cfg CreatorHookConfig) (*CreatorHook, error) {
 		return nil, fmt.Errorf("memory creator hook: deliver is required")
 	}
 	h := &CreatorHook{
-		operationCreator:   cfg.OperationCreator,
-		memory:             cfg.Memory,
-		deliver:            cfg.Deliver,
-		maxHistoryBytes:    cfg.MaxHistoryBytes,
-		retainHistoryBytes: cfg.RetainHistoryBytes,
-		now:                cfg.Now,
+		operationCreator: cfg.OperationCreator,
+		memory:           cfg.Memory,
+		deliver:          cfg.Deliver,
+		capacity:         cfg.HistoryCapacity,
+		now:              cfg.Now,
 	}
-	if h.maxHistoryBytes <= 0 {
-		h.maxHistoryBytes = DefaultMaxHistoryBytes
-		h.retainHistoryBytes = DefaultRetainHistoryBytes
-	} else if h.retainHistoryBytes <= 0 {
-		h.retainHistoryBytes = h.maxHistoryBytes
+	if h.capacity == nil {
+		h.capacity = NewHistoryCapacity(cfg.MaxHistoryBytes, cfg.RetainHistoryBytes, true)
 	}
 	if h.now == nil {
 		h.now = time.Now
@@ -107,7 +104,10 @@ func (a IdleAction) Run(ctx context.Context) { a.Hook.MemorizeOld(ctx, a.History
 // 抽出に成功した記録だけを通常の履歴から退避し、失敗したら次の発火で再試行できるよう残す。
 func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhistory.Store) {
 	records, pastCount, _ := history.ConversationSnapshot()
-	old := h.selectOld(records[:pastCount])
+	past := records[:pastCount]
+	bytes := conversation.HistoryReferenceBytes(past)
+	h.capacity.record(bytes, h.now())
+	old := h.selectOld(past, bytes)
 	if len(old) == 0 {
 		return
 	}
@@ -140,6 +140,9 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 			log.Printf("古い履歴のメモリ化: 履歴の退避に失敗しました。履歴は残します: %v", err)
 			return
 		}
+		// 抽出中に次の会話が始まっている可能性があるので、退避後の過去分を測る。
+		records, pastCount, _ := history.ConversationSnapshot()
+		h.capacity.record(conversation.HistoryReferenceBytes(records[:pastCount]), h.now())
 		if len(targets) > 0 {
 			// モデルには伝えない。接続中のセッションはメモリ化した会話をまだ持っていて、
 			// この記録が要るのは古い会話が見えなくなる次の接続からで、そのときは履歴から渡る。
@@ -154,16 +157,15 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 
 // selectOld は、メモリ化する記録を古いほうから塊の単位で選ぶ。
 // 開始する量と残す量を分け、退避の直後に履歴が少し増えただけでは再び抽出しない。
-func (h *CreatorHook) selectOld(records []types.ConversationRecord) []types.ConversationRecord {
-	remaining := conversation.HistoryReferenceBytes(records)
-	if remaining <= h.maxHistoryBytes {
+func (h *CreatorHook) selectOld(records []types.ConversationRecord, remaining int) []types.ConversationRecord {
+	if remaining <= h.capacity.maxBytes {
 		return nil
 	}
 	selected := 0
 	for _, chunk := range conversationhistory.SplitChunks(records) {
 		selected += len(chunk)
 		remaining -= conversation.HistoryReferenceBytes(chunk)
-		if remaining <= h.retainHistoryBytes {
+		if remaining <= h.capacity.retainBytes {
 			break
 		}
 	}

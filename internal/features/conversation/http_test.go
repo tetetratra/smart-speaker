@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -182,4 +183,61 @@ func TestHTTPUserInputKeepsPassiveTextAndImageOnlyDistinct(t *testing.T) {
 		inputs[1].RealtimeContext || inputs[1].ModelShouldRespond || len(inputs[1].Record.Images) != 1 {
 		t.Fatal(inputs)
 	}
+}
+
+func TestHTTPHistoryCapacityUsesLastCheck(t *testing.T) {
+	history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	capacity := memory.NewHistoryCapacity(420_000, 120_000, true)
+	hook, err := memory.NewCreatorHook(memory.CreatorHookConfig{
+		Memory: &memory.Store{}, OperationCreator: unusedMemoryCreator{}, HistoryCapacity: capacity,
+		Deliver: func(context.Context, types.ConversationInput) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	RegisterHTTP(mux, &Service{History: history, HistoryCapacity: capacity})
+	get := func() memory.HistoryCapacitySnapshot {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation?since=0001-01-01T00:00:00Z", nil))
+		var response struct {
+			Capacity memory.HistoryCapacitySnapshot `json:"history_capacity"`
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return response.Capacity
+	}
+	if before := get(); before.Last != nil || !before.Enabled || before.MaxBytes != 420_000 || before.RetainBytes != 120_000 {
+		t.Fatalf("チェック前 = %+v", before)
+	}
+	hook.MemorizeOld(context.Background(), history)
+	measured := get()
+	if measured.Last == nil || measured.Last.Bytes != 0 || measured.Last.CheckedAt.IsZero() {
+		t.Fatalf("空の過去分を計測 = %+v", measured.Last)
+	}
+
+	now := time.Now()
+	for i, at := range []time.Time{now.Add(-time.Hour), now} {
+		if err := history.Append(types.ConversationRecord{ID: []string{"past", "current"}[i], Role: types.RoleUser, Text: strings.Repeat("あ", 50), CreatedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stale := get(); stale.Last == nil || stale.Last.Bytes != measured.Last.Bytes || !stale.Last.CheckedAt.Equal(measured.Last.CheckedAt) {
+		t.Fatalf("GETで再計測されました: %+v", stale.Last)
+	}
+	hook.MemorizeOld(context.Background(), history)
+	if updated := get(); updated.Last == nil || updated.Last.Bytes <= 0 || updated.Last.Bytes >= 300 {
+		t.Fatalf("現在の会話を含まない測定 = %+v", updated.Last)
+	}
+}
+
+type unusedMemoryCreator struct{}
+
+func (unusedMemoryCreator) CreateOperations(context.Context, []types.ConversationRecord, []memory.ExistingMemory) ([]memory.Operation, error) {
+	panic("上限内のチェックでは抽出しない")
 }

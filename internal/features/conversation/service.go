@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tetetratra/smart-speaker/internal/conversation/attachments"
+	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -18,9 +19,10 @@ var ErrInvalidInput = errors.New("senderとtextに空でない文字列を指定
 var ErrEmptyText = errors.New("textに空でない文字列を指定してください")
 
 type Service struct {
-	Participants *participants.Store
-	History      *conversationhistory.Store
-	Deliver      func(context.Context, types.ConversationInput) error
+	Participants    *participants.Store
+	History         *conversationhistory.Store
+	HistoryCapacity *memory.HistoryCapacity
+	Deliver         func(context.Context, types.ConversationInput) error
 	// PrepareImages は添付の検証と前処理。nil なら検証だけ行う。
 	PrepareImages func([]string) ([]types.PreparedConversationImage, error)
 }

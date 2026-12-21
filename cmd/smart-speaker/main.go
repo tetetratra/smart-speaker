@@ -82,6 +82,7 @@ func main() {
 		log.Print("aiusage: 計測を開始できません")
 	}
 	services := runtimeServices{Usage: usage, AppContext: ctx, TTS: ttsSelector, History: historyStore, Participants: participantStore}
+	services.HistoryCapacity = memory.NewHistoryCapacity(cfg.Memory.HistoryMaxBytes, cfg.Memory.HistoryRetainBytes, cfg.ConversationIdleTimeout > 0)
 	// グラフの外からの入力（Claude Codeの通知・位置や室温などの変化）は、gateway を通ってグラフへ入る。
 	// サービスはグラフのコンポーネントより先に作るので、gateway だけ先に作って送り口を渡す。
 	services.Gateway = gateway.New()
@@ -209,6 +210,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 		Deliver:            gw.Deliver,
 		MaxHistoryBytes:    cfg.Memory.HistoryMaxBytes,
 		RetainHistoryBytes: cfg.Memory.HistoryRetainBytes,
+		HistoryCapacity:    services.HistoryCapacity,
 	})
 	if err != nil {
 		return appStages{}, fmt.Errorf("failed to init memory creator hook: %w", err)

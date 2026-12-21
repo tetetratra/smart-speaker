@@ -7,6 +7,26 @@ import { historyEntries } from '../whiteboard/history'
 import type { ConversationRecord } from './protocol'
 import type { ConnectionStatus } from './sessionReducer'
 
+type HistoryCapacity = {
+  max_bytes: number
+  retain_bytes: number
+  enabled: boolean
+  last_measurement: { bytes: number; checked_at: string } | null
+}
+const formatBytes = new Intl.NumberFormat('ja-JP')
+const formatCheckedAt = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'short', timeStyle: 'short' })
+
+function PastHistoryCapacity({ capacity }: { capacity: HistoryCapacity }) {
+  const last = capacity.last_measurement
+  return (
+    <section aria-label="過去の会話の容量">
+      <div>過去の会話：{last ? `${formatBytes.format(last.bytes)} / ${formatBytes.format(capacity.max_bytes)} バイト` : `未計測（上限 ${formatBytes.format(capacity.max_bytes)} バイト）`}</div>
+      <div>{capacity.enabled ? `上限を超えると ${formatBytes.format(capacity.retain_bytes)} バイト以下まで整理` : '自動整理は無効'}</div>
+      {last && <div>最終計測：<time dateTime={last.checked_at}>{formatCheckedAt.format(new Date(last.checked_at))}</time></div>}
+    </section>
+  )
+}
+
 // 保存済みの履歴はこの画面だけで取得し、吹き出しやツールによる画面移動には使わない。
 export function ConversationHistoryScreen({ records, currentConversationStartId, connection, onBack }: {
   records: Map<string, ConversationRecord>
@@ -14,7 +34,7 @@ export function ConversationHistoryScreen({ records, currentConversationStartId,
   connection: ConnectionStatus
   onBack: () => void
 }) {
-  const [saved, setSaved] = useState<{ records: ConversationRecord[]; startId?: string; baseline: Map<string, ConversationRecord> }>()
+  const [saved, setSaved] = useState<{ records: ConversationRecord[]; startId?: string; capacity?: HistoryCapacity; baseline: Map<string, ConversationRecord> }>()
   const liveRecords = useRef(records)
   liveRecords.current = records
   const [loading, setLoading] = useState(true)
@@ -23,9 +43,9 @@ export function ConversationHistoryScreen({ records, currentConversationStartId,
     const controller = new AbortController()
     const baseline = liveRecords.current
     setError('')
-    requestJSON<{ records: ConversationRecord[]; current_conversation_start_id?: string }>(
+    requestJSON<{ records: ConversationRecord[]; current_conversation_start_id?: string; history_capacity?: HistoryCapacity }>(
       '/api/conversation?since=0001-01-01T00:00:00Z', '会話履歴を取得できませんでした', { signal: controller.signal },
-    ).then(data => setSaved({ records: data.records, startId: data.current_conversation_start_id, baseline }))
+    ).then(data => setSaved({ records: data.records, startId: data.current_conversation_start_id, capacity: data.history_capacity, baseline }))
       .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '会話履歴を取得できませんでした') })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
@@ -50,6 +70,7 @@ export function ConversationHistoryScreen({ records, currentConversationStartId,
   return (
     <PageLayout onBack={onBack}>
       <h1>会話履歴</h1>
+      {saved?.capacity && <PastHistoryCapacity capacity={saved.capacity} />}
       <RoutingLegend />
       {error && <div role="alert" className="error-banner">{error}</div>}
       {loading ? <p>読み込み中…</p> : <Whiteboard tools={current} pastTools={past} history />}
