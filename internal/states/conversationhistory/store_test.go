@@ -351,14 +351,14 @@ func TestToolAndNotificationDetailsAreTrimmedOnlyAtConversationBoundary(t *testi
 	if len(got) != 9 || past != 8 || id != "next" || got[1].Text != "既存の過去ログの詳細" {
 		t.Fatal("境目または古い履歴が変わった")
 	}
-	if mcp := got[7]; mcp.Text != "playwright__browser_find" || mcp.Output != "" || flags["mcp"].RetainTitleOnly {
+	if mcp := got[7]; mcp.Title != "playwright__browser_find" || mcp.Text != "" || mcp.Output != "" || flags["mcp"].RetainTitleOnly {
 		t.Fatal("確定したMCP記録に名前以外が残った")
 	}
 	tool := got[3]
-	if tool.Text != tool.Title || tool.Title != "元の見出し" || tool.Arguments != "" || tool.Output != "" || tool.Reference != "" || tool.Error != "詳細は省略" || flags["tool"].RetainTitleOnly {
+	if tool.Text != "" || tool.Title != "元の見出し" || tool.Arguments != "" || tool.Output != "" || tool.Reference != "" || tool.Error != "詳細は省略" || flags["tool"].RetainTitleOnly {
 		t.Fatal("ツールの詳細が残っているか見出しが変わった")
 	}
-	if got[4].Title != "明るさ 2/20" || got[4].Text != got[4].Title || got[4].Reference != "" || got[5].Text != "" || got[2].Text != "ユーザーの発話" || got[6].Text != "あなたへの回答\n続き" {
+	if got[4].Title != "明るさ 2/20" || got[4].Text != "" || got[4].Reference != "" || got[5].Text != "" || got[2].Text != "ユーザーの発話" || got[6].Text != "あなたへの回答\n続き" {
 		t.Fatal("通知が短縮されていないか、会話本文が変わった")
 	}
 }
@@ -369,7 +369,7 @@ func TestRetentionDecisionIsIndependentOfRoleSourceAndBody(t *testing.T) {
 		return storedRecord{ConversationRecord: types.ConversationRecord{ID: id, Role: "independent-role", Source: "not-a-title", Title: title, Text: "本文の先頭\n続き", Arguments: "引数", Output: "結果", Reference: "補足"}, ConversationFlags: &types.ConversationFlags{RetainTitleOnly: titleOnly}}
 	}
 	got := pastConversation([]storedRecord{policy("full", "見出し", false), policy("compact", "完成済みの見出し", true), policy("empty", "", true)})
-	if len(got) != 3 || got[0].Text != "本文の先頭\n続き" || got[1].ID != "compact" || got[1].Text != "完成済みの見出し" || got[2].ID != "empty" || got[2].Text != "" {
+	if len(got) != 3 || got[0].Text != "本文の先頭\n続き" || got[1].ID != "compact" || got[1].Title != "完成済みの見出し" || got[1].Text != "" || got[2].ID != "empty" || got[2].Text != "" {
 		t.Fatalf("保持方針どおりでない: %+v", got)
 	}
 	for _, r := range got[1:] {
