@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { requestJSON } from '../../shared/backend'
 import { PageLayout } from '../../shared/ui/PageLayout'
-import { Whiteboard } from '../whiteboard/Whiteboard'
+import { ConversationHistoryList } from '../whiteboard/ConversationHistoryList'
 import { RoutingLegend } from '../whiteboard/RoutingMarks'
 import { historyEntries } from '../whiteboard/history'
 import type { ConversationRecord } from './protocol'
@@ -56,7 +56,7 @@ export function ConversationHistoryScreen({ records, currentConversationStartId,
     for (const record of records.values()) {
       if (saved?.baseline.get(record.id) !== record) merged.set(record.id, record)
     }
-    // サーバーが示した先頭で分けたあと、各側を呼び出し時刻で並べる。
+    // サーバーが示した先頭で分けたあと、それぞれを記録時刻順に並べる。
     // 後から届いた結果も、表示用の時刻だけで前の会話へ戻さない。
     const start = currentConversationStartId && merged.has(currentConversationStartId)
       ? currentConversationStartId : saved?.startId
@@ -73,7 +73,7 @@ export function ConversationHistoryScreen({ records, currentConversationStartId,
       {saved?.capacity && <PastHistoryCapacity capacity={saved.capacity} />}
       <RoutingLegend />
       {error && <div role="alert" className="error-banner">{error}</div>}
-      {loading ? <p>読み込み中…</p> : <Whiteboard tools={current} pastTools={past} history />}
+      {loading ? <p>読み込み中…</p> : <ConversationHistoryList tools={current} pastTools={past} />}
     </PageLayout>
   )
 }

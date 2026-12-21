@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bubbleOf, bubbleTimeoutMs, initialSessionState, sessionReducer, whiteboardRecords, type SessionEvent, type SessionState } from './sessionReducer.ts'
+import { bubbleOf, bubbleTimeoutMs, initialSessionState, sessionReducer, type SessionEvent, type SessionState } from './sessionReducer.ts'
 import { historyEntries } from '../whiteboard/history.ts'
 
-test('HTTPの入力と頭脳AIの返答は両方ともホワイトボードに残し、音声の吹き出しを変えない', () => {
+test('HTTPの入力と頭脳AIの返答は両方とも会話履歴に残し、音声の吹き出しを変えない', () => {
   const state = run(userRecords(['音声の質問', 3]))
   const exchange = message({ type: 'conversation_records', records: [
     { ...record('http-input', 'user_post', '外部AIからの質問', 0), source: 'http' },
@@ -12,7 +12,7 @@ test('HTTPの入力と頭脳AIの返答は両方ともホワイトボードに�
   const next = sessionReducer(state, exchange)
   assert.equal(bubbleOf(next).user, '音声の質問')
   assert.equal(next.waitingForResponse, state.waitingForResponse)
-  assert.deepEqual(historyEntries(whiteboardRecords([...next.records.values()])).map(entry => entry.kind === 'inbound' && [entry.name, entry.text]), [
+  assert.deepEqual(historyEntries(next.records.values()).map(entry => entry.kind === 'inbound' && [entry.name, entry.text]), [
     ['http', '外部AIからの質問'], ['brain', '頭脳AIの返答'],
   ])
   assert.equal(sessionReducer(next, exchange).records.size, 2)
@@ -96,11 +96,10 @@ test('今の世代の発話が届いたら認識を完了にする', () => {
   assert.equal(state.recognition, 'error')
 })
 
-test('ユーザーの発話以外の記録はホワイトボードに足し、同じ ID は重複させない', () => {
+test('履歴では同じ ID の記録を重複させない', () => {
   const board = message({ type: 'conversation_records', records: [record('t1', 'tool', '', 1), record('u1', 'user', '書いて', 1)] })
   const state = run(board, board)
   assert.deepEqual([...state.records.keys()], ['t1', 'u1'])
-  assert.deepEqual(whiteboardRecords([...state.records.values()]).map(record => record.id), ['t1'])
   assert.equal(state.utterance, undefined)
 })
 
@@ -112,23 +111,22 @@ test('接続の出来事ごとに、消すものと残すものを分ける', ()
   )
   const kept = (state: SessionState) => ({
     connection: state.connection, mic: state.mic, recognition: state.recognition, generation: state.generation,
-    bubble: bubbleOf(state).visible, speaking: state.speaking, board: whiteboardRecords([...state.records.values()]).length,
+    bubble: bubbleOf(state).visible, speaking: state.speaking, history: state.records.size,
   })
-  assert.deepEqual(kept(talking()), { connection: 'online', mic: 'idle', recognition: 'done', generation: 3, bubble: true, speaking: true, board: 1 })
-  // 接続を試み始めた: 世代・発話・再生中の区間を消し、ホワイトボードの記録は残す。
-  assert.deepEqual(kept(sessionReducer(talking(), { type: 'connecting' })), { connection: 'connecting', mic: 'idle', recognition: 'connecting', generation: 0, bubble: false, speaking: false, board: 1 })
+  assert.deepEqual(kept(talking()), { connection: 'online', mic: 'idle', recognition: 'done', generation: 3, bubble: true, speaking: true, history: 2 })
+  // 接続を試み始めた: 世代・発話・再生中の区間を消し、会話履歴は残す。
+  assert.deepEqual(kept(sessionReducer(talking(), { type: 'connecting' })), { connection: 'connecting', mic: 'idle', recognition: 'connecting', generation: 0, bubble: false, speaking: false, history: 2 })
   // マイクを取れなくても、他端末の音声会話の表示は続ける。
-  assert.deepEqual(kept(sessionReducer(talking(), { type: 'mic_failed' })), { connection: 'online', mic: 'idle', recognition: 'stopped', generation: 3, bubble: true, speaking: true, board: 1 })
+  assert.deepEqual(kept(sessionReducer(talking(), { type: 'mic_failed' })), { connection: 'online', mic: 'idle', recognition: 'stopped', generation: 3, bubble: true, speaking: true, history: 2 })
   // 再接続を待つ間にも、吹き出しは残さない。
-  assert.deepEqual(kept(sessionReducer(talking(), { type: 'closed' })), { connection: 'offline', mic: 'idle', recognition: 'stopped', generation: 3, bubble: false, speaking: false, board: 1 })
+  assert.deepEqual(kept(sessionReducer(talking(), { type: 'closed' })), { connection: 'offline', mic: 'idle', recognition: 'stopped', generation: 3, bubble: false, speaking: false, history: 2 })
   // 手動で切断した: 吹き出しと読み上げ中の印を消す。
-  assert.deepEqual(kept(sessionReducer(talking(), { type: 'disconnected' })), { connection: 'offline', mic: 'idle', recognition: 'stopped', generation: 3, bubble: false, speaking: false, board: 1 })
+  assert.deepEqual(kept(sessionReducer(talking(), { type: 'disconnected' })), { connection: 'offline', mic: 'idle', recognition: 'stopped', generation: 3, bubble: false, speaking: false, history: 2 })
 })
 
 test('音声の履歴を受け取り直しても吹き出しは更新しない', () => {
   const records = [record('1', 'user', '昔の発話'), record('2', 'tool', '結果')]
   const state = run(message({ type: 'conversation_records', records }))
-  assert.deepEqual(whiteboardRecords(records).map(r => r.id), ['2'])
   assert.equal(bubbleOf(state).visible, false)
   assert.equal(state.records.size, 2)
 })
@@ -269,7 +267,7 @@ test('返答待ち中に音声の検出・終了が重なっても、確定し�
   assert.equal(bubbleOf(state).visible, true)
 })
 
-test('既知の発話や通知も全履歴に保持し、ホワイトボードと吹き出しには追加しない', () => {
+test('既知の発話や通知も全履歴に保持し、吹き出しには追加しない', () => {
   const before = run(userRecords(['質問', 2]), progress(2, '返答'))
   const records = [
     { ...record('agent', 'agent', '返答', 2), user_already_knows: true },
@@ -280,7 +278,6 @@ test('既知の発話や通知も全履歴に保持し、ホワイトボード�
   assert.equal(next.records.size, 3)
   assert.deepEqual(bubbleOf(next), bubbleOf(before))
   assert.equal(next.waitingForResponse, before.waitingForResponse)
-  assert.deepEqual(whiteboardRecords(records), [])
 })
 
 test('APIエラーでは応答待ちを終え、再接続成功で認識状態を戻す', () => {
@@ -294,7 +291,7 @@ test('APIエラーでは応答待ちを終え、再接続成功で認識状態�
 })
 
 
-test('テキスト投稿は入力元によらずホワイトボードへ渡し、画像だけでは吹き出しもホワイトボードも変えない', () => {
+test('テキスト投稿と画像を履歴に残し、吹き出しは変えない', () => {
   for (const source of ['text_input', 'http', '別の入力元']) {
     for (const text of ['投稿の本文', '']) {
       const before = run(userRecords(['音声の質問', 3]))
@@ -307,17 +304,14 @@ test('テキスト投稿は入力元によらずホワイトボードへ渡し�
       assert.deepEqual(next.records.get('image'), photo)
       assert.deepEqual(bubbleOf(next), bubbleOf(before))
       assert.equal(next.waitingForResponse, before.waitingForResponse)
-      const entries = historyEntries(whiteboardRecords([...next.records.values()]))
-      assert.equal(entries.length, 1)
-      assert.equal(entries[0].kind, 'inbound')
-      if (entries[0].kind === 'inbound') {
-        assert.equal(entries[0].text, text)
+      const entries = historyEntries(next.records.values())
+      assert.equal(entries.length, 2)
+      assert.equal(entries[1].kind, 'inbound')
+      if (entries[1].kind === 'inbound') {
+        assert.equal(entries[1].text, text)
       }
     }
   }
-  // 音声の記録は Source によらずホワイトボードには出さない。
-  const speech = { ...record('speech', 'user', '音声の発言'), source: 'http' }
-  assert.deepEqual(whiteboardRecords([speech]), [])
 })
 
 test('応答が来ない発話だけの吹き出しにも期限があり、次の発話を空から表示する', () => {

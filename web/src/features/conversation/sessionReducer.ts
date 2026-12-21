@@ -190,10 +190,6 @@ function reduceUtterance(state: SessionState, text: unknown, generation?: number
   }
 }
 
-export function whiteboardRecords(records: ConversationRecord[]) {
-  return records.filter(record => !record.user_already_knows && record.role !== 'user')
-}
-
 export type Bubble = {
   user: string
   assistant: string

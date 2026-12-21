@@ -45,6 +45,7 @@ type Config struct {
 	Actions    *actions.Runtime
 	WakeMode   *wakemode.Store
 	Theme      *theme.Store
+	Whiteboard *whiteboard.Store
 	Displays   *display.Store
 	Schedules  *schedules.Service
 	Memory     *memory.Store
@@ -60,7 +61,11 @@ type Config struct {
 func New(cfg Config) *Registry {
 	var entries []entry
 
-	whiteboardTool := whiteboard.New()
+	board := cfg.Whiteboard
+	if board == nil {
+		board, _ = whiteboard.NewStore("")
+	}
+	whiteboardTool := &whiteboard.Tool{Store: board}
 	sendText := sendtext.Tool{}
 	toolEntries := []entry{
 		{def: whiteboardTool.Definition(), handler: whiteboardTool},

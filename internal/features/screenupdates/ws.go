@@ -96,7 +96,7 @@ func (s *Session) Handle(kind string, data json.RawMessage) bool {
 		return true
 	}
 	for _, setting := range s.settings {
-		if kind == setting.CommandType {
+		if setting.Apply != nil && kind == setting.CommandType {
 			result := setting.Apply(s.ctx, data)
 			if setting.ResultType != "" {
 				setting.publish(s.send, setting.ResultType, result)
