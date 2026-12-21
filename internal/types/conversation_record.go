@@ -13,7 +13,9 @@ const (
 	RoleUser = "user"
 	// RoleUserPost はテキスト・画像やHTTP経由で送られた入力。
 	RoleUserPost = "user_post"
-	// RoleAgent はモデルの発話。
+	// RoleAgentReply は頭脳AIが用意した返答。読み上げた発話とは別の記録。
+	RoleAgentReply = "agent_reply"
+	// RoleAgent はモデルが実際に読み上げた発話。
 	RoleAgent = "agent"
 	// RoleTool は、実行し終えたツール1回分（呼び出しと結果）。
 	RoleTool = "tool"

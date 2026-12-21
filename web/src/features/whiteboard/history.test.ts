@@ -89,3 +89,13 @@ test('メディアの種類はタイトルや本文ではなく record.kind で�
   assert.equal(text.text, 'この資料を説明して')
   assert.deepEqual(conversationEvents(entries).map(event => event.entry.id), ['image', 'text'])
 })
+
+test('頭脳AIの返答と実際の発話をRoleだけで区別し、失敗は先に判定する', () => {
+  const entries = historyEntries([
+    record('reply', { role: 'agent_reply', source: 'brain' }),
+    record('speech', { role: 'agent', source: 'realtime' }),
+    record('notice', { role: 'background', source: 'brain' }),
+    record('failed', { role: 'agent_reply', error: '失敗' }),
+  ])
+  assert.deepEqual(entries.map(entryTone), ['agent_reply', 'agent', 'background', 'failed'])
+})
