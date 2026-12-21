@@ -20,6 +20,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/ttsselection"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
+	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -39,16 +40,16 @@ type entry struct {
 
 // Config はツールの生成に必要な設定を持ちます。
 type Config struct {
-	AppContext       context.Context
-	Actions          *actions.Runtime
-	WakeMode         *wakemode.Store
-	Theme            *theme.Store
-	Displays         *display.Store
-	Schedules        *schedules.Service
-	Memory           *memory.Store
-	ReadHistoryImage func(string) ([]byte, string, error)
-	TTS              *tts.Selector
-	Deliver          func(context.Context, types.ConversationInput) error
+	AppContext context.Context
+	Actions    *actions.Runtime
+	WakeMode   *wakemode.Store
+	Theme      *theme.Store
+	Displays   *display.Store
+	Schedules  *schedules.Service
+	Memory     *memory.Store
+	History    *conversationhistory.Store
+	TTS        *tts.Selector
+	Deliver    func(context.Context, types.ConversationInput) error
 	// PluginTools は、いま使えるプラグインのツールを返す。Definitions と Handlers のたびに呼ぶ。
 	// tools.DefinitionProvider を実装しないものは登録しない。
 	PluginTools func() []tools.Handler
@@ -66,8 +67,8 @@ func New(cfg Config) *Registry {
 		{def: navigationTool.Definition(), handler: navigationTool},
 		{def: sendText.Definition(), handler: sendText},
 	}
-	if cfg.ReadHistoryImage != nil {
-		t := historyimage.Tool{Read: cfg.ReadHistoryImage}
+	if cfg.History != nil && cfg.Deliver != nil {
+		t := historyimage.Tool{History: cfg.History, Deliver: cfg.Deliver}
 		toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 	}
 	if cfg.TTS != nil {

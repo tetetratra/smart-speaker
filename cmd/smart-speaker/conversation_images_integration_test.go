@@ -420,7 +420,12 @@ func TestConversationHTTPLeavesPreviouslyStoredLargeImageUntouched(t *testing.T)
 	}
 }
 
-func TestConversationHTTPReopensPastImageOnlyInToolContinuation(t *testing.T) {
+func TestConversationHTTPReattachesPastImageThroughGateway(t *testing.T) {
+	t.Run("確定した会話", func(t *testing.T) { checkImageGateway(t, false) })
+	t.Run("メモリ化で退避した会話", func(t *testing.T) { checkImageGateway(t, true) })
+}
+
+func checkImageGateway(t *testing.T, archived bool) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	path := filepath.Join(t.TempDir(), "history.json")
@@ -455,19 +460,20 @@ func TestConversationHTTPReopensPastImageOnlyInToolContinuation(t *testing.T) {
 		calls <- payload
 		var item map[string]any
 		answer := "お茶にしよう。"
+		requestBytes, _ := json.Marshal(payload["input"])
 		if payload["previous_response_id"] == "resp-photo" {
+			msg, _ := json.Marshal(map[string]any{"recipient": nil, "no_reply": true, "text": ""})
+			item = map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(msg)}}}
+		} else if bytes.Contains(requestBytes, []byte(wantURL)) {
 			answer = "左上は赤だよ。"
-		} else {
-			requestBytes, _ := json.Marshal(payload["input"])
-			if strings.Contains(string(requestBytes), "さっき送った写真の左上は何色") {
-				args, _ := json.Marshal(map[string]string{"image_id": id})
-				item = map[string]any{"type": "function_call", "name": "read_conversation_image", "call_id": "call-photo", "arguments": string(args)}
-			}
+		} else if strings.Contains(string(requestBytes), "さっき送った写真の左上は何色") {
+			args, _ := json.Marshal(map[string]string{"image_id": id})
+			item = map[string]any{"type": "function_call", "name": "read_conversation_image", "call_id": "call-photo", "arguments": string(args)}
 		}
 		responseID := "resp-text"
-		if item != nil {
+		if item != nil && item["type"] == "function_call" {
 			responseID = "resp-photo"
-		} else {
+		} else if item == nil {
 			msg, _ := json.Marshal(map[string]any{"recipient": nil, "text": answer})
 			item = map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(msg)}}}
 		}
@@ -548,34 +554,92 @@ func TestConversationHTTPReopensPastImageOnlyInToolContinuation(t *testing.T) {
 		t.Fatalf("会話が切り替わっていません: %d", pastCount)
 	}
 
-	post("さっき送った写真の左上は何色だった？")
-	second := checkPast(next())
-	// 最初の履歴見出しと、画像IDで終わる確定済みの履歴は変わらない。
-	firstPrefix, _ := json.Marshal(first[:2])
-	secondPrefix, _ := json.Marshal(second[:2])
-	if !bytes.Equal(firstPrefix, secondPrefix) || first[1].(map[string]any)["prompt_cache_breakpoint"] == nil {
-		t.Fatal("画像の参照を置いた確定済み履歴の境目が安定しません")
+	question := "さっき送った写真の左上は何色だった？"
+	if archived {
+		// メモリ化後も依頼元が知っている正確なIDに限り、読み直せる。元IDの画面公開はしない。
+		if err := history.ArchivePrefix(history.Snapshot()[:1]); err != nil {
+			t.Fatal(err)
+		}
+		question += " 添付画像ID: " + id
 	}
-	continuation := next()
-	result := continuation["input"].([]any)[0].(map[string]any)
-	if continuation["previous_response_id"] != "resp-photo" || result["type"] != "function_call_output" || result["call_id"] != "call-photo" {
-		t.Fatal("画像が元の応答のツール結果として届きません")
+	post(question)
+	request := next()
+	if !archived {
+		second := checkPast(request)
+		// 最初の履歴見出しと、画像IDで終わる確定済みの履歴は変わらない。
+		firstPrefix, _ := json.Marshal(first[:2])
+		secondPrefix, _ := json.Marshal(second[:2])
+		if !bytes.Equal(firstPrefix, secondPrefix) || first[1].(map[string]any)["prompt_cache_breakpoint"] == nil {
+			t.Fatal("画像の参照を置いた確定済み履歴の境目が安定しません")
+		}
+	} else {
+		raw, _ := json.Marshal(request["input"])
+		if bytes.Contains(raw, []byte("data:image/")) || !bytes.Contains(raw, []byte(id)) {
+			t.Fatal("確認を頼まれる前に退避済み画像が入力に混ざりました")
+		}
 	}
-	parts := result["output"].([]any)
-	part := parts[0].(map[string]any)
-	if len(parts) != 1 || part["type"] != "input_image" || part["image_url"] != wantURL {
-		t.Fatal("添付した画像がマルチモーダル入力として届きません")
+	// 元の依頼のツール結果と画像で始まる別の依頼は並行し、到着順は決まらない。
+	var accepted, withImage int
+	for range 2 {
+		payload := next()
+		input := payload["input"].([]any)[0].(map[string]any)
+		if payload["previous_response_id"] == "resp-photo" {
+			if input["type"] != "function_call_output" || input["call_id"] != "call-photo" || input["output"] != `{"accepted":true}` {
+				t.Fatal("元の依頼には受付結果だけを返します")
+			}
+			accepted++
+			continue
+		}
+		if payload["previous_response_id"] != nil {
+			t.Fatal("画像は新しい依頼で読む想定です")
+		}
+		b, _ := json.Marshal(input)
+		if !bytes.Contains(b, []byte("さっき送った写真の左上は何色")) || !bytes.Contains(b, []byte("添付を見て元の依頼に答えて")) {
+			t.Fatal("元の依頼と添付の対応がありません")
+		}
+		for _, value := range input["content"].([]any) {
+			part := value.(map[string]any)
+			if part["type"] == "input_image" && part["image_url"] == wantURL {
+				withImage++
+			}
+		}
+	}
+	if accepted != 1 || withImage != 1 {
+		t.Fatal(accepted, withImage)
 	}
 	waitRecord("左上は赤だよ。")
+	var attachments, replies, toolCalls int
+	for _, r := range history.Snapshot() {
+		switch {
+		case r.Source == "read_conversation_image" && r.Role == types.RoleBackground && len(r.Images) == 1:
+			attachments++
+			if r.Images[0].ID == id {
+				t.Fatal("元IDを使い回しています")
+			}
+		case r.Role == types.RoleTool && r.Source == "read_conversation_image":
+			toolCalls++
+		case r.Role == types.RoleBackground && r.Source == types.BrainSource && r.Text != "お茶にしよう。":
+			replies++
+			if r.Text != "左上は赤だよ。" {
+				t.Fatal("元の依頼が先に答えています", r.Text)
+			}
+		}
+	}
+	if attachments != 1 || replies != 1 || toolCalls != 1 {
+		t.Fatal(attachments, replies, toolCalls)
+	}
 	state, err := os.ReadFile(path)
 	if err != nil || bytes.Contains(state, []byte("data:image/")) || !bytes.Contains(state, []byte("read_conversation_image")) {
 		t.Fatal("履歴ファイルには画像本体ではなく読み出し記録だけが必要です", err)
 	}
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+id, nil))
-	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), buf.Bytes()) {
+	if archived {
+		if w.Code != http.StatusNotFound {
+			t.Fatal("元の退避済みIDから画像を取得できました", w.Code)
+		}
+	} else if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), buf.Bytes()) {
 		t.Fatal("確定後も画面用の画像取得は変わらない必要があります", w.Code)
 	}
-	post("別の話をしよう")
-	checkPast(next())
+
 }

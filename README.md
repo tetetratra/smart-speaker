@@ -266,7 +266,7 @@ flowchart LR
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"アクションの呼び出しと結果・スクリプトの失敗"| scheduler
     scheduler -->|"EventConversationInput{}<br/>スクリプトから呼んだアクションの記録・スクリプトの失敗<br/>EventConversationInput{ModelShouldRespond: true}<br/>remind の対応依頼（先行記録と同じ待機列）"| recorder
-    toolset -->|"Deliver<br/>Claude Codeの通知<br/>publish_event のイベント<br/>会話からの remind の対応依頼"| gateway
+    toolset -->|"Deliver<br/>Claude Codeの通知<br/>publish_event のイベント<br/>会話からの remind の対応依頼<br/>過去の画像の再添付"| gateway
     locationAPI -->|"Deliver<br/>居場所の変化"| gateway
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
     hub2Watcher -->|"Deliver<br/>温度・湿度・明るさの段階の変化"| gateway
@@ -305,6 +305,7 @@ flowchart LR
         displayTool["list_display<br/>select_display<br/>会話する端末"]
         volumeTool["【再生音量】<br/>get_playback_volume<br/>set_playback_volume"]
         scheduleTool["register_schedule<br/>list_schedules<br/>update_schedule<br/>delete_schedule<br/>test_schedule<br/>スケジュール"]
+        historyImageTool["read_conversation_image<br/>履歴にある画像を会話へ再添付"]
         eventTool["publish_event<br/>会話へのイベント発行"]
         remindTool["remind<br/>頭脳AIへ対応を依頼<br/>スケジュールでは先行記録と同じ待機列"]
         actionTool["list_actions<br/>register_action<br/>update_action<br/>delete_action<br/>自作アクションの管理"]
@@ -335,6 +336,7 @@ flowchart LR
     customAction <-.->|"定義の参照"| actionStore
     customAction -->|"Deliver（会話からの実行時）<br/>子アクションの実行記録"| gateway
     actionTool <-.->|"一覧・追加・編集・削除"| actionStore
+    historyImageTool -->|"Deliver<br/>画像を添付して、元の質問への回答を依頼"| gateway
     remindTool -->|"Deliver（会話からの実行時）<br/>頭脳AIへの対応依頼"| gateway
 
     brain -->|"公開されたアクションの呼び出し（Web 検索は Responses API 組み込みのものを使う）"| toolset
