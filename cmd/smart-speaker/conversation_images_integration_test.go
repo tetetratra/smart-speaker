@@ -556,9 +556,14 @@ func checkImageGateway(t *testing.T, archived bool) {
 
 	question := "さっき送った写真の左上は何色だった？"
 	if archived {
-		// メモリ化後も依頼元が知っている正確なIDに限り、読み直せる。元IDの画面公開はしない。
+		// メモリ化後は画面から取得できない。依頼元が知っている正確なIDで再添付して初めて取得できる。
 		if err := history.ArchivePrefix(history.Snapshot()[:1]); err != nil {
 			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+id, nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatal("再添付前に退避済み画像が取得できました", w.Code)
 		}
 		question += " 添付画像ID: " + id
 	}
@@ -613,8 +618,8 @@ func checkImageGateway(t *testing.T, archived bool) {
 		switch {
 		case r.Source == "read_conversation_image" && r.Role == types.RoleBackground && len(r.Images) == 1:
 			attachments++
-			if r.Images[0].ID == id {
-				t.Fatal("元IDを使い回しています")
+			if r.Images[0] != images[0] {
+				t.Fatal("元の画像参照と一致しません")
 			}
 		case r.Role == types.RoleTool && r.Source == "read_conversation_image":
 			toolCalls++
@@ -634,12 +639,19 @@ func checkImageGateway(t *testing.T, archived bool) {
 	}
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+id, nil))
-	if archived {
-		if w.Code != http.StatusNotFound {
-			t.Fatal("元の退避済みIDから画像を取得できました", w.Code)
-		}
-	} else if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), buf.Bytes()) {
-		t.Fatal("確定後も画面用の画像取得は変わらない必要があります", w.Code)
+	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), buf.Bytes()) {
+		t.Fatal("再添付後に元IDで同じ画像が取得できません", w.Code)
 	}
-
+	files, err := os.ReadDir(filepath.Join(filepath.Dir(path), "conversation-images"))
+	if err != nil || len(files) != 1 || files[0].Name() != id {
+		t.Fatal("再添付で元画像とは別のファイルが作られました", err)
+	}
+	if err := history.ArchivePrefix(history.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+id, nil))
+	if w.Code != http.StatusNotFound {
+		t.Fatal("参照する記録がすべて退避された後も画像が取得できました", w.Code)
+	}
 }
