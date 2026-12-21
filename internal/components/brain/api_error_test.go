@@ -1,7 +1,10 @@
 package brain
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,5 +37,27 @@ func TestAPIErrorIsRecordedWithCauseAndSender(t *testing.T) {
 				t.Fatal(record)
 			}
 		})
+	}
+}
+
+func TestImageDataInModelArgumentsAndAPIErrorsDoesNotEnterRecordsOrLogs(t *testing.T) {
+	const url = "data:image/png;base64,cHJpdmF0ZQ=="
+	args, _ := json.Marshal(map[string]string{"image_id": url})
+	call, _ := json.Marshal(map[string]any{"id": "r", "output": []any{map[string]any{"type": "function_call", "call_id": "c", "name": "read_conversation_image", "arguments": string(args)}}})
+	providerError, _ := json.Marshal(map[string]any{"error": map[string]any{"message": "invalid attachment: " + url}})
+	api := &fakeAPI{replies: []string{string(call), string(providerError)}}
+	s := testStage(t, api, &lightTool{})
+	var logs bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(previous)
+	s.think(t.Context(), types.BrainRequest{RequestID: "bad"})
+	rows := records(s)
+	if len(rows) != 2 || rows[0].Record.Arguments != "" || rows[0].Record.Error == "" || rows[1].Record.Error == "" {
+		t.Fatal("不正引数とプロバイダー失敗の記録が正しくありません")
+	}
+	raw, _ := json.Marshal(rows)
+	if strings.Contains(string(raw), "cHJpdmF0ZQ") || strings.Contains(logs.String(), "cHJpdmF0ZQ") {
+		t.Fatal("画像本体が記録かログに残りました")
 	}
 }

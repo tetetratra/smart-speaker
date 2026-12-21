@@ -21,7 +21,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
-	"github.com/tetetratra/smart-speaker/internal/features/historyimage"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/sendtext"
 	"github.com/tetetratra/smart-speaker/internal/graph"
@@ -165,7 +164,6 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		ctx = execution.WithDeliveryContext(ctx, raw)
 	}
 	previous := ""
-	readHistoryImage := false
 	for step := 0; step < maxSteps; step++ {
 		if ctx.Err() != nil {
 			return
@@ -187,9 +185,9 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			if ctx.Err() != nil {
 				return
 			}
-			if readHistoryImage {
+			if strings.Contains(strings.ToLower(err.Error()), "data:image/") {
 				// プロバイダーのエラー本文は、拒否した入力画像のデータを含むことがある。
-				err = fmt.Errorf("添付画像を渡した後の呼び出しに失敗しました")
+				err = fmt.Errorf("頭脳AIの呼び出しに失敗しました（添付画像を含むエラー本文は省略）")
 			}
 			log.Printf("brain: 依頼 %s の呼び出しに失敗しました: %v", req.RequestID, err)
 			s.reply(ctx, req, failedText, "", req.ReplyTo(), err.Error(), false)
@@ -252,11 +250,8 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				return
 			}
 			toolCtx := ctx
-			var readAloud, imageURL string
+			var readAloud string
 			var followUp bool
-			if c.Name == historyimage.Name {
-				toolCtx = historyimage.WithDelivery(ctx, func(url string) { imageURL = url })
-			}
 			if c.Name == sendtext.Name {
 				toolCtx = sendtext.WithDelivery(ctx, func(text string, follow bool) { readAloud, followUp = text, follow })
 			}
@@ -266,7 +261,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			if c.Name == sendtext.Name {
 				// 音読本文は応答の記録に残る。ツール記録にも重複して保存しない。
 				arguments = ""
-			} else if c.Name == historyimage.Name && types.OutputError(output) != "" {
+			} else if strings.Contains(strings.ToLower(arguments), "data:image/") {
 				// 無効な引数をそのまま記録せず、入力画像のデータURLなどを誤って残さない。
 				arguments = ""
 			}
@@ -280,13 +275,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				s.reply(ctx, req, readAloud, "", sender, "", followUp)
 				return
 			}
-			var modelOutput any = output
-			if imageURL != "" && types.OutputError(output) == "" {
-				// 画像は今回の tool call の結果として Responses API にだけ渡す。
-				readHistoryImage = true
-				modelOutput = []any{map[string]any{"type": "input_image", "image_url": imageURL}}
-			}
-			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": modelOutput})
+			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": output})
 			input = append(input, item)
 		}
 	}
