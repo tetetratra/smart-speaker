@@ -137,7 +137,7 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- g.Run(ctx) }()
 	defer func() { cancel(); <-done; _ = g.Close() }()
-	if err := gw.Deliver(ctx, types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleSystem, Source: "test", Text: "アクションを作成、実行、更新、削除してください"}, ModelShouldRespond: true}); err != nil {
+	if err := gw.Deliver(ctx, types.ConversationInput{Record: types.ConversationRecord{Role: types.RoleSystem, Source: "test", Text: "アクションを作成、実行、更新、削除してください"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}}); err != nil {
 		t.Fatal(err)
 	}
 	var before, after, navigated, finished bool

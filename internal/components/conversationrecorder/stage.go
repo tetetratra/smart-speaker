@@ -83,23 +83,16 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 // 全記録を画面へ送り、ホワイトボードへの表示は UserAlreadyKnows を使って画面側で決める。
 func (s *stage) save(ctx context.Context, input types.ConversationInput) {
 	record := input.Record
-	record.ModelAlreadyKnows = &input.ModelAlreadyKnows
-	record.ModelShouldRespond = &input.ModelShouldRespond
-	record.UserAlreadyKnows = &input.UserAlreadyKnows
-	record.Subscribable = &input.Subscribable
-	record.RealtimeContext = &input.RealtimeContext
 
 	log.Printf("会話の記録: %s", recordSummary(record))
-	visible, currentStartID, err := s.history.AppendToConversation(record)
+	currentStartID, err := s.history.AppendToConversation(input)
 	if err != nil {
 		log.Printf("会話の記録: 会話履歴の保存: %v", err)
 	}
 	if record.Source == types.TextInputSource && record.Role == types.RoleUserPost && !record.External {
 		s.cfg.Usage.Input(record.ID, strings.TrimSpace(record.Text) != "", len(record.Images), record.CreatedAt)
 	}
-	if visible {
-		s.emit(ctx, types.EventConversationRecordAdded{ConversationRecord: record, CurrentConversationStartID: currentStartID})
-	}
+	s.emit(ctx, types.EventConversationRecordAdded{ConversationRecord: record, ConversationFlags: &input.ConversationFlags, CurrentConversationStartID: currentStartID})
 }
 
 // recordSummary は、会話の流れを後から追えるよう、ログに出す記録の要約を返す。ツールの結果などは長いので、本文は先頭だけ出す。

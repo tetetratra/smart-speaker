@@ -343,8 +343,8 @@ func (s *stage) apiError(ctx context.Context, err error) {
 }
 
 func (s *stage) recordAPIError(ctx context.Context, err error) {
-	s.saveRecord(ctx, types.ConversationRecord{ID: fmt.Sprintf("%d/api-error/%d", s.epoch, time.Now().UnixNano()), Role: types.RoleSystem, RetainTitleOnly: true,
-		Source: types.RealtimeSource, Title: "Realtime APIの呼び出しに失敗", Text: "Realtime APIの呼び出しに失敗しました。", Error: err.Error(), CreatedAt: time.Now()}, false)
+	s.saveRecord(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: fmt.Sprintf("%d/api-error/%d", s.epoch, time.Now().UnixNano()), Role: types.RoleSystem,
+		Source: types.RealtimeSource, Title: "Realtime APIの呼び出しに失敗", Text: "Realtime APIの呼び出しに失敗しました。", Error: err.Error(), CreatedAt: time.Now()}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: true}})
 }
 
 func (s *stage) disconnect(ctx context.Context, err error) {
@@ -561,7 +561,8 @@ func (s *stage) hasPendingOutput() bool {
 	return false
 }
 
-// saveRecord は、モデルがもう知っている記録を記録係へ保存させる。userAlreadyKnows が false なら画面にも出る。
-func (s *stage) saveRecord(ctx context.Context, record types.ConversationRecord, userAlreadyKnows bool) {
-	s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, ModelAlreadyKnows: true, UserAlreadyKnows: userAlreadyKnows}})
+// saveRecord は、モデルがもう知っている記録を記録係へ渡す。
+func (s *stage) saveRecord(ctx context.Context, input types.ConversationInput) {
+	input.ModelAlreadyKnows = true
+	s.emit(ctx, types.EventConversationInput{ConversationInput: input})
 }

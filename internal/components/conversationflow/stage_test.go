@@ -231,7 +231,7 @@ func TestOutOfTurnWakeIsRetainedWhileBrainIsThinking(t *testing.T) {
 	req := s.next(t).(types.EventBrainRequest)
 	for _, source := range []string{"remind", types.TextInputSource, "claude_code", "custom_event"} {
 		s.record(ctx, types.ConversationInput{
-			Record: types.ConversationRecord{Role: types.RoleSystem, Source: source, Text: "知らせて"}, ModelShouldRespond: true})
+			Record: types.ConversationRecord{Role: types.RoleSystem, Source: source, Text: "知らせて"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}})
 		external := s.next(t).(types.EventBrainRequest)
 		if external.Wake != (source == "remind" || source == types.TextInputSource) {
 			t.Fatal(external)

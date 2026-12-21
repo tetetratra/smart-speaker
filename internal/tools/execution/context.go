@@ -39,19 +39,14 @@ func DeliverInput(ctx context.Context, fallback InputDelivery, input types.Conve
 	return deliver(ctx, input)
 }
 
-type resultStampKey struct{}
-type resultStamp struct {
-	startedAt time.Time
-	omit      bool
-}
+type startedAtKey struct{}
 
-// CompletionDelivery は呼び出し時の送り先と履歴方針を、会話ターンより長く動く処理に渡す。
+// CompletionDelivery は呼び出し時の送り先と開始時刻を、会話ターンより長く動く処理に渡す。
 func CompletionDelivery(ctx context.Context, deliver InputDelivery) func(context.Context, types.ConversationRecord) error {
-	stamp, _ := ctx.Value(resultStampKey{}).(resultStamp)
+	startedAt, _ := ctx.Value(startedAtKey{}).(time.Time)
 	destination := DeliveryContext(ctx)
 	return func(appCtx context.Context, record types.ConversationRecord) error {
-		record.StartedAt = stamp.startedAt
-		record.OmitFromPastHistory = stamp.omit
+		record.StartedAt = startedAt
 		return deliver(appCtx, types.ExternalInput(record, destination))
 	}
 }

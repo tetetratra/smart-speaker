@@ -35,8 +35,8 @@ func TestSubscribableRecordRunsMatchingSchedule(t *testing.T) {
 	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record}}
 	other := record
 	other.Source = "web_search"
-	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: types.ConversationInput{Record: other, Subscribable: true}}
-	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, Subscribable: true}}
+	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: types.ConversationInput{Record: other, ConversationFlags: types.ConversationFlags{Subscribable: true}}}
+	s.Stage().Upstream <- types.EventConversationInput{ConversationInput: types.ConversationInput{Record: record, ConversationFlags: types.ConversationFlags{Subscribable: true}}}
 	select {
 	case d := <-ran:
 		var payload map[string]any
@@ -68,7 +68,7 @@ func TestDeliverEmitsNonSubscribableInput(t *testing.T) {
 	}
 	s := New(service)
 	go s.Stage().Run(ctx)
-	if err := s.Deliver(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: "r"}, Subscribable: true, ModelShouldRespond: true}); err != nil {
+	if err := s.Deliver(ctx, types.ConversationInput{Record: types.ConversationRecord{ID: "r"}, ConversationFlags: types.ConversationFlags{Subscribable: true, ModelShouldRespond: true}}); err != nil {
 		t.Fatal(err)
 	}
 	select {

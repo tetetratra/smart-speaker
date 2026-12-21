@@ -53,7 +53,7 @@ func TestDirectActionsAndRemindKeepOrder(t *testing.T) {
 	sources := []string{"schedule", "read", "remind", "remind"}
 	titles := []string{"スケジュール開始：確認", "read", "リマインダー：確認", "remind"}
 	for i, message := range *messages {
-		if message.Record.Source != sources[i] || message.Record.Title != titles[i] || !message.Record.RetainTitleOnly {
+		if message.Record.Source != sources[i] || message.Record.Title != titles[i] || !message.RetainTitleOnly {
 			t.Fatal(message)
 		}
 		var meta map[string]any

@@ -77,7 +77,7 @@ func TestCommandReturnsAcceptedAndCompletesAfterTurn(t *testing.T) {
 	runner := execution.New(map[string]tools.Handler{toolName: p.Tools()[0]})
 	result := runner.Execute(turn, types.ToolRequest{Name: toolName, Arguments: json.RawMessage(`{"command":"extract synthetic document"}`)})
 	var out map[string]any
-	if err := json.Unmarshal(result.Output, &out); err != nil || out["status"] != "accepted" || out["task_id"] == "" || !result.OmitFromPastHistory {
+	if err := json.Unmarshal(result.Output, &out); err != nil || out["status"] != "accepted" || out["task_id"] == "" {
 		t.Fatalf("accepted = %#v, %v", out, err)
 	}
 	cancel()
@@ -95,7 +95,7 @@ func TestCommandReturnsAcceptedAndCompletesAfterTurn(t *testing.T) {
 	case input := <-delivered:
 		record := input.Record
 		if !input.ModelShouldRespond || !record.External || record.Role != types.RoleBackground || record.Source != "shell" ||
-			record.Metadata["context"] != `{"reply_to":"検証AI"}` || !record.OmitFromPastHistory || !record.StartedAt.Equal(result.StartedAt) {
+			record.Metadata["context"] != `{"reply_to":"検証AI"}` || !record.StartedAt.Equal(result.StartedAt) {
 			t.Fatalf("completion = %#v", input)
 		}
 		_, payload, ok := strings.Cut(record.Text, "\n")
@@ -187,7 +187,7 @@ func TestWaitReturnsResultWithoutCompletionNotification(t *testing.T) {
 			result := runner.Execute(t.Context(), types.ToolRequest{Name: toolName, Arguments: json.RawMessage(`{"command":"extract synthetic fixture","wait":true}`)})
 			var out map[string]any
 			err := json.Unmarshal(result.Output, &out)
-			if err != nil || len(out) != 3 || out["stdout"] != tc.stdout || out["stderr"] != tc.stderr || out["exit_code"] != float64(tc.exit) || !result.OmitFromPastHistory {
+			if err != nil || len(out) != 3 || out["stdout"] != tc.stdout || out["stderr"] != tc.stderr || out["exit_code"] != float64(tc.exit) {
 				t.Fatalf("実行結果 = %#v, %v", out, err)
 			}
 			if len(commands) != 1 || <-commands != "extract synthetic fixture" {

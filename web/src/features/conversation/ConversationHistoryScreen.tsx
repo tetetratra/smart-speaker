@@ -63,7 +63,7 @@ export function ConversationHistoryScreen({ records, currentConversationStartId,
     const all = [...merged.values()]
     const boundary = Math.max(0, all.findIndex(record => record.id === start))
     return {
-      past: historyEntries(all.slice(0, boundary).filter(record => !record.omit_from_past_history)),
+      past: historyEntries(all.slice(0, boundary)),
       current: historyEntries(all.slice(boundary)),
     }
   }, [saved, records, currentConversationStartId])

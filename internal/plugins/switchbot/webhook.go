@@ -60,8 +60,8 @@ func motionWebhookHandler(deliver func(context.Context, types.ConversationInput)
 		}
 		input := types.ConversationInput{
 			Record: types.ConversationRecord{
-				ID:   "switchbot/" + uuid.NewString(),
-				Role: types.RoleSystem, RetainTitleOnly: true,
+				ID:        "switchbot/" + uuid.NewString(),
+				Role:      types.RoleSystem,
 				Source:    MotionSource,
 				Title:     title,
 				Text:      text,
@@ -69,7 +69,7 @@ func motionWebhookHandler(deliver func(context.Context, types.ConversationInput)
 				CreatedAt: now(),
 				External:  true,
 			},
-			Subscribable: true,
+			ConversationFlags: types.ConversationFlags{Subscribable: true, RetainTitleOnly: true},
 		}
 		if err := deliver(r.Context(), input); err != nil {
 			log.Printf("switchbot: 人感センサーの検知を会話へ届けられません: %v", err)
