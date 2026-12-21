@@ -79,6 +79,12 @@ func NewStore(path string) (*Store, error) {
 			store.currentStart = i
 		}
 	}
+	// 旧版のまま未確定だったツール記録にも、次の会話に向けた既存の印を揃える。
+	for i := store.currentStart; i < len(store.records); i++ {
+		if store.records[i].Role == types.RoleTool {
+			store.records[i].OmitFromPastHistory = true
+		}
+	}
 	return store, nil
 }
 
@@ -160,7 +166,9 @@ func (s *Store) AppendToConversation(record types.ConversationRecord) (visible b
 	if s.currentStart < len(s.records) {
 		current := s.records[s.currentStart]
 		currentStartID = current.ID
-		if record.OmitFromPastHistory && !record.StartedAt.IsZero() && record.StartedAt.Before(current.CreatedAt) {
+		// 開始が前の会話だった、遅着の完了通知だけを持ち越さない。
+		// 実行記録そのものは、開始時刻と記録順が前後しても残す。
+		if record.Role != types.RoleTool && record.OmitFromPastHistory && !record.StartedAt.IsZero() && record.StartedAt.Before(current.CreatedAt) {
 			return false, currentStartID, nil
 		}
 		if startsConversation(record) && record.CreatedAt.Sub(s.lastConversationActivity()) >= ChunkGap {
@@ -209,6 +217,9 @@ func pastConversation(records []storedRecord) []storedRecord {
 		record := &kept[i]
 		switch record.Role {
 		case types.RoleTool:
+			if !record.OmitFromPastHistory {
+				continue
+			}
 			record.Text = record.Source
 			record.Reference, record.Arguments, record.Output = "", "", ""
 			record.OmitFromPastHistory = false

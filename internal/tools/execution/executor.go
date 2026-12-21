@@ -53,8 +53,8 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 		argsErr = json.Unmarshal(req.Arguments, &args)
 	}
 	handler, registered := e.handler(req.Name)
-	policy, hasPolicy := handler.(tools.PastHistoryPolicy)
-	stamp := resultStamp{startedAt: startedAt, omit: hasPolicy && policy.OmitFromPastHistory()}
+	// 内蔵・MCP を問わず、ツールの詳細は呼び出した会話だけに残す。
+	stamp := resultStamp{startedAt: startedAt, omit: true}
 	var result map[string]any
 	if err := ctx.Err(); err != nil {
 		result = map[string]any{"error": err.Error()}
