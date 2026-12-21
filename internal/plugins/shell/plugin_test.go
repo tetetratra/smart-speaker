@@ -15,6 +15,7 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/resultfile"
+	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -94,7 +95,7 @@ func TestCommandReturnsAcceptedAndCompletesAfterTurn(t *testing.T) {
 	select {
 	case input := <-delivered:
 		record := input.Record
-		if !input.ModelShouldRespond || !record.External || record.Role != types.RoleBackground || record.Source != "shell" ||
+		if !input.ModelShouldRespond || !input.RetainTitleOnly || !record.External || record.Role != types.RoleBackground || record.Source != "shell" ||
 			record.Metadata["context"] != `{"reply_to":"検証AI"}` || !record.StartedAt.Equal(result.StartedAt) {
 			t.Fatalf("completion = %#v", input)
 		}
@@ -112,6 +113,30 @@ func TestCommandReturnsAcceptedAndCompletesAfterTurn(t *testing.T) {
 			body.Stdout.Path != "/workspace/work/generated/example" || body.Stdout.Size != 21000 ||
 			body.Stderr == nil || *body.Stderr != "" || body.ExitCode == nil || *body.ExitCode != 0 {
 			t.Fatalf("completion payload = %s", payload)
+		}
+		history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := record.StartedAt
+		if err := history.Append(types.ConversationRecord{ID: "request", Role: types.RoleUserPost, CreatedAt: start}); err != nil {
+			t.Fatal(err)
+		}
+		input.Record.CreatedAt = start.Add(time.Second)
+		if _, err := history.AppendToConversation(input); err != nil {
+			t.Fatal(err)
+		}
+		current, _, _, flags := history.ConversationSnapshotWithFlags()
+		if len(current) != 2 || current[1].Text != record.Text || !flags[record.ID].RetainTitleOnly {
+			t.Fatal("現在の会話には出力の全文と見出しだけ残す指定を保持する", current, flags)
+		}
+		if err := history.Append(types.ConversationRecord{ID: "next", Role: types.RoleUserPost, CreatedAt: start.Add(conversationhistory.ChunkGap + time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+		past, pastCount, _, flags := history.ConversationSnapshotWithFlags()
+		if len(past) != 3 || pastCount != 2 || past[1].ID != record.ID || past[1].Title != "shell_result" ||
+			past[1].Text != "shell_result" || flags[record.ID].RetainTitleOnly {
+			t.Fatal("過去では同じ行の見出しだけ残す", past, flags)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("completion was not delivered")
