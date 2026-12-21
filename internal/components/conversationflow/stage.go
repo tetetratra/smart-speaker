@@ -39,6 +39,8 @@ type stage struct {
 	silence silenceState
 	// 記録係が同じ発話を返すまで、一次返答と委譲判断を発話の ID で保持する。
 	voiceDecisions map[string]types.EventVoiceDecision
+	deliveries     map[string]types.EventConversationDelivery
+	brainDecisions map[string]types.EventBrainDecision
 }
 
 func NewStage(cfg Config) (*graph.Stage, error) {
@@ -48,7 +50,8 @@ func NewStage(cfg Config) (*graph.Stage, error) {
 	if cfg.Pause == nil {
 		return nil, fmt.Errorf("conversationflow: 一時停止のStoreが必要")
 	}
-	s := &stage{cfg: cfg}
+	s := &stage{cfg: cfg, deliveries: make(map[string]types.EventConversationDelivery),
+		brainDecisions: make(map[string]types.EventBrainDecision)}
 	s.node = &graph.Stage{Upstream: make(chan types.Event), Downstream: make(chan types.Event), Run: s.run, CloseFn: func() error { return nil }}
 	return s.node, nil
 }
@@ -87,6 +90,14 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 	switch e := e.(type) {
 	case types.EventConversationInput:
 		s.record(ctx, e.ConversationInput)
+	case types.EventConversationDelivery:
+		if e.Subscribable || e.ReplyTo != "" && e.ModelShouldRespond {
+			s.deliveries[e.ID] = e
+		}
+		s.emit(ctx, types.EventConversationInput{ConversationInput: e.ConversationInput})
+	case types.EventBrainDecision:
+		s.brainDecisions[e.Record.ID] = e
+		s.emit(ctx, types.EventConversationInput{ConversationInput: e.Record})
 	case types.EventVoiceDecision:
 		if s.voiceDecisions == nil {
 			s.voiceDecisions = make(map[string]types.EventVoiceDecision)
@@ -106,21 +117,30 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 
 func (s *stage) record(ctx context.Context, input types.ConversationInput) {
 	record := input
+	delivery := s.deliveries[record.ID]
+	delete(s.deliveries, record.ID)
+	if record.Subscribable {
+		s.emit(ctx, types.EventScheduleTrigger{Source: record.Source, Title: record.Title,
+			Text: record.TextRecord().Text, CreatedAt: record.CreatedAt, Metadata: delivery.ScheduleMetadata})
+	}
+	if decision, ok := s.brainDecisions[record.ID]; ok {
+		delete(s.brainDecisions, record.ID)
+		s.brainSaid(ctx, decision)
+		return
+	}
 	if record.Source == types.TextInputSource && record.Role == types.RoleUserPost {
 		s.cancelSilence()
 	}
 	switch {
 	case !input.ModelAlreadyKnows && input.ModelShouldRespond:
 		// 文字入力や、後から届いた結果・知らせへの対応は、頭脳AIが会話の履歴を読んで考える。
-		request := types.BrainRequest{RequestID: uuid.NewString(), Input: &record,
+		request := types.BrainRequest{RequestID: uuid.NewString(), Input: &record, DeliveryReplyTo: delivery.ReplyTo,
 			Wake: record.Source == "remind" || record.Source == types.TextInputSource}
 		// 名前付きの相手へ返す依頼は、再生中の会話やその無音待ちを置き換えない。
 		if request.ReplyTo() == "" {
 			s.expectBrainReply(request.RequestID)
 		}
 		s.emit(ctx, types.EventBrainRequest{BrainRequest: request})
-	case record.Source == types.BrainSource && input.ModelAlreadyKnows:
-		s.brainSaid(ctx, record)
 	default:
 		if result, ok := s.voiceDecisions[record.ID]; ok {
 			delete(s.voiceDecisions, record.ID)
@@ -137,7 +157,7 @@ func (s *stage) voiceReplied(ctx context.Context, input types.ConversationInput,
 			s.emit(ctx, types.EventVoiceTurnSettled{RecordID: input.ID})
 		}
 	}()
-	if reply.Context.Err() != nil || !s.cfg.Generation.IsCurrent(input.TextRecord().GenerationID) {
+	if reply.Context.Err() != nil || !s.cfg.Generation.IsCurrent(reply.GenerationID) {
 		return
 	}
 	if reply.Reply == "" && !reply.DelegateToBrain {
@@ -170,13 +190,13 @@ func (s *stage) voiceReplied(ctx context.Context, input types.ConversationInput,
 }
 
 // brainSaid は頭脳AIの話す内容を伝えさせる。今のターンで任せた依頼の最初の答えならターンの中、それ以外はターンの外の発話として扱う。
-func (s *stage) brainSaid(ctx context.Context, record types.ConversationInput) {
-	requestID, _ := record.Metadata[types.BrainRequestMetadataKey].(string)
+func (s *stage) brainSaid(ctx context.Context, decision types.EventBrainDecision) {
+	record, requestID := decision.Record, decision.RequestID
 	t := s.turn
 	// 無応答の判断と名前付きの返答は読み上げない。自分のターンなら待機を終える。
-	noReply, _ := record.Metadata[types.BrainNoReplyMetadataKey].(bool)
+	noReply := decision.NoReply
 	if s.silence.requestID != "" && requestID == s.silence.requestID {
-		s.finishSilence(ctx, record, noReply)
+		s.finishSilence(ctx, decision)
 		return
 	}
 	if noReply || record.Recipient != "" {
@@ -194,22 +214,19 @@ func (s *stage) brainSaid(ctx context.Context, record types.ConversationInput) {
 			s.endTurn(ctx)
 			return
 		}
-		answer := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, GenerationID: t.generation, Text: record.TextRecord().Text, Reference: record.TextRecord().Reference,
-			PlaybackReplyID: s.trackPlayback(requestID, record)}
+		answer := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, GenerationID: t.generation, Text: record.TextRecord().Text, Reference: decision.Reference,
+			PlaybackReplyID: s.trackPlayback(decision)}
 		s.emit(ctx, types.EventResponseRequest{ResponseRequest: answer})
 		s.endTurn(ctx)
 		return
 	}
 	// ユーザーの発話から任せた依頼（世代つき）の答えなのに、今のターンのものでなければ、ユーザーが話し足してターンが置き換わったあとに届いた古い答え。伝えない。
-	if record.TextRecord().GenerationID != 0 {
+	if decision.GenerationID != 0 {
 		return
 	}
 	// ターンの外の発話（後から届いた結果への対応など）は、ユーザーが話しても捨てない。頭脳AIの返答待ちなら、終わるまでためておく。
-	wake, _ := record.Metadata[types.WakeMetadataKey].(bool)
-	origin, _ := record.Metadata[types.UsageOriginMetadataKey].(string)
-	source, _ := record.Metadata[types.UsageSourceMetadataKey].(string)
-	req := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, UsageInputID: origin, UsageSource: source, Text: record.TextRecord().Text, Reference: record.TextRecord().Reference, NewGeneration: true, Wake: wake,
-		PlaybackReplyID: s.trackPlayback(requestID, record)}
+	req := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, UsageInputID: decision.UsageInputID, UsageSource: decision.UsageSource, Text: record.TextRecord().Text, Reference: decision.Reference, NewGeneration: true, Wake: decision.Wake,
+		PlaybackReplyID: s.trackPlayback(decision)}
 	if s.turn != nil {
 		s.held = append(s.held, req)
 		return

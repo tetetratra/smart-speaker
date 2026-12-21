@@ -107,7 +107,7 @@ func recordSummary(record types.ConversationInput) string {
 	if len(text) > summaryChars {
 		head = string(text[:summaryChars]) + "…"
 	}
-	return fmt.Sprintf("role=%s source=%s generation=%d text=%q chars=%d", record.Role, record.Source, record.TextRecord().GenerationID, head, len(text))
+	return fmt.Sprintf("role=%s source=%s text=%q chars=%d", record.Role, record.Source, head, len(text))
 }
 
 const summaryChars = 40

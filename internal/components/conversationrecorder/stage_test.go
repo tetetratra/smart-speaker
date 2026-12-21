@@ -57,10 +57,6 @@ func TestInputIsSavedBeforeForwardingAndDeliveryIsNotStored(t *testing.T) {
 		if !types.Is[types.EventConversationInput](forwarded) || forwarded.(types.EventConversationInput).ConversationInput.ModelShouldRespond == quiet || len(records) != 1 || records[0].TextRecord().Text != "検索結果" {
 			t.Fatal(forwarded, records)
 		}
-		metadata := records[0].Metadata["context"].(string)
-		if strings.Contains(metadata, "delivery") || !strings.Contains(metadata, "s1") {
-			t.Fatal(metadata)
-		}
 		if records[0].Title != "天気" || !records[0].External {
 			t.Fatal("表示用のタイトルと外部からの入力の印を記録に持つ必要があります", records[0])
 		}
@@ -88,7 +84,7 @@ func TestAllRecordsAndVisibilityAreSentToScreen(t *testing.T) {
 		types.ConversationInput{ID: "user", Role: types.RoleUser, Record: types.ConversationRecord{Text: "こんにちは"}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true}},
 		types.ConversationInput{ID: "agent", Role: types.RoleAgent, Record: types.ConversationRecord{Text: "はい"}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true}},
 		types.ConversationInput{ID: "interrupted", Role: types.RoleSystem, Record: types.ConversationRecord{Text: "遮られた"}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true}},
-		types.ConversationInput{ID: "tool", Role: types.RoleTool, Source: "set_whiteboard", Record: types.ConversationRecord{CallID: "c1"}},
+		types.ConversationInput{ID: "tool", Role: types.RoleTool, Source: "set_whiteboard", Record: types.ConversationRecord{}},
 	} {
 		input.ModelAlreadyKnows = true
 		s.handle(context.Background(), types.EventConversationInput{ConversationInput: input})
@@ -112,12 +108,12 @@ func TestAllRecordsAndVisibilityAreSentToScreen(t *testing.T) {
 
 // ツールの結果などの長い記録は、本文の先頭だけをログに出す。
 func TestRecordSummaryTruncatesLongText(t *testing.T) {
-	short := recordSummary(types.ConversationInput{Role: types.RoleUser, Source: "realtime", Record: types.ConversationRecord{GenerationID: 3, Text: "おはよう"}})
-	if short != `role=user source=realtime generation=3 text="おはよう" chars=4` {
+	short := recordSummary(types.ConversationInput{Role: types.RoleUser, Source: "realtime", Record: types.ConversationRecord{Text: "おはよう"}})
+	if short != `role=user source=realtime text="おはよう" chars=4` {
 		t.Fatal(short)
 	}
 	long := recordSummary(types.ConversationInput{Role: types.RoleTool, Source: "web_search", Record: types.ConversationRecord{Text: strings.Repeat("あ", 100)}})
-	if long != `role=tool source=web_search generation=0 text="`+strings.Repeat("あ", summaryChars)+`…" chars=100` {
+	if long != `role=tool source=web_search text="`+strings.Repeat("あ", summaryChars)+`…" chars=100` {
 		t.Fatal(long)
 	}
 }
@@ -191,10 +187,10 @@ func TestLateShellResultIsSavedAndForwardedInFull(t *testing.T) {
 		return nextForwarded(s).(types.EventConversationInput)
 	}
 	bring(types.ConversationInput{ID: "old", Role: types.RoleUserPost, CreatedAt: start, Record: types.ConversationRecord{Text: "元の会話"}}, false)
-	bring(types.ConversationInput{ID: "started", Title: "run_shell", Role: types.RoleTool, Source: "run_shell", CreatedAt: start.Add(time.Second), Record: types.ConversationRecord{Text: "受付", StartedAt: start.Add(time.Second)}}, true)
+	bring(types.ConversationInput{ID: "started", Title: "run_shell", Role: types.RoleTool, Source: "run_shell", CreatedAt: start.Add(time.Second), Record: types.ConversationRecord{Text: "受付"}}, true)
 	bring(types.ConversationInput{ID: "new", Role: types.RoleUserPost, CreatedAt: start.Add(conversationhistory.ChunkGap), Record: types.ConversationRecord{Text: "新しい会話"}}, false)
-	done := bring(types.ConversationInput{ID: "done", Role: types.RoleBackground, CreatedAt: start.Add(conversationhistory.ChunkGap + 2*time.Second), Record: types.ConversationRecord{Text: "切り詰めない全出力", StartedAt: start.Add(time.Second)}}, false)
-	if !done.ModelShouldRespond || done.ConversationInput.TextRecord().Text != "切り詰めない全出力" || !strings.Contains(done.ConversationInput.Metadata["context"].(string), "sample-peer") {
+	done := bring(types.ConversationInput{ID: "done", Role: types.RoleBackground, CreatedAt: start.Add(conversationhistory.ChunkGap + 2*time.Second), Record: types.ConversationRecord{Text: "切り詰めない全出力"}}, false)
+	if !done.ModelShouldRespond || done.ConversationInput.TextRecord().Text != "切り詰めない全出力" {
 		t.Fatal(done)
 	}
 	got, past, boundary := s.history.ConversationSnapshot()

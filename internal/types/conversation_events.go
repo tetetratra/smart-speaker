@@ -16,7 +16,7 @@ type ConversationInput struct {
 	Sender    string              `json:",omitempty"`
 	Recipient string              `json:",omitempty"`
 	External  bool                `json:",omitempty"`
-	Metadata  map[string]any      `json:",omitempty"`
+	Error     string              `json:",omitempty"`
 	Record    ConversationPayload `json:"-"`
 	ConversationFlags
 }
@@ -77,3 +77,25 @@ type EventConversationRecordAdded struct {
 func (EventConversationInput) isEvent()       {}
 func (EventConversationActive) isEvent()      {}
 func (EventConversationRecordAdded) isEvent() {}
+
+// EventConversationDelivery は外から届いた入力と、保存しない返答先を会話の進行係へ渡す。
+type EventConversationDelivery struct {
+	ConversationInput
+	ReplyTo          string
+	ScheduleMetadata map[string]any
+}
+
+// EventScheduleTrigger は購読スクリプトに渡す。その実行に必要なデータは履歴を経由しない。
+type EventScheduleTrigger struct {
+	Source, Title, Text string
+	CreatedAt           time.Time
+	Metadata            map[string]any
+}
+
+func (EventConversationDelivery) isEvent() {}
+func (EventScheduleTrigger) isEvent()      {}
+
+// EventScreenNavigation は接続中のブラウザに画面切替を依頼する。履歴から再生しない。
+type EventScreenNavigation struct{ Screen string }
+
+func (EventScreenNavigation) isEvent() {}

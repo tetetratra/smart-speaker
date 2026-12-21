@@ -22,7 +22,7 @@ func TestDeliverFlowsAsEventsInOrder(t *testing.T) {
 	for _, want := range []string{"first", "second"} {
 		select {
 		case e := <-g.Stage().Downstream:
-			input, ok := e.(types.EventConversationInput)
+			input, ok := e.(types.EventConversationDelivery)
 			if !ok || input.ConversationInput.ID != want || input.ModelShouldRespond {
 				t.Fatal(e)
 			}

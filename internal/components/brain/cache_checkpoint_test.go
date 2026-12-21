@@ -157,8 +157,8 @@ func runBrainRequest(t *testing.T, cfg Config) {
 	}
 	select {
 	case e, ok := <-node.Downstream:
-		input, correct := e.(types.EventConversationInput)
-		if !ok || !correct || input.ConversationInput.TextRecord().Text != "確認したよ" {
+		input, correct := e.(types.EventBrainDecision)
+		if !ok || !correct || input.Record.TextRecord().Text != "確認したよ" {
 			t.Fatalf("応答: %v", e)
 		}
 	case <-ctx.Done():
@@ -254,7 +254,7 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 	if err := cfg.History.Append(types.ConversationInput{ID: "two", Role: types.RoleUser, CreatedAt: second, Record: types.ConversationRecord{Text: "現在の話題"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.History.Append(types.ConversationInput{ID: "late", Role: types.RoleBackground, CreatedAt: second.Add(time.Second), Record: types.ConversationRecord{Text: "遅れて来た全文", StartedAt: start.Add(time.Second)}}); err != nil {
+	if err := cfg.History.Append(types.ConversationInput{ID: "late", Role: types.RoleBackground, CreatedAt: second.Add(time.Second), Record: types.ConversationRecord{Text: "遅れて来た全文"}}); err != nil {
 		t.Fatal(err)
 	}
 	toParts := func(raw json.RawMessage) []map[string]any {

@@ -115,10 +115,9 @@ func (s *stage) run(ctx context.Context) {
 	}
 }
 
-func (s *stage) emit(ctx context.Context, input types.ConversationInput) {
-	input.ModelAlreadyKnows = true
+func (s *stage) emit(ctx context.Context, e types.Event) {
 	select {
-	case s.node.Downstream <- types.EventConversationInput{ConversationInput: input}:
+	case s.node.Downstream <- e:
 	case <-ctx.Done():
 	}
 }
@@ -217,10 +216,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 					return
 				}
 				// 音声から委譲された場合だけ、待機を解除するための背景記録を流す。
-				s.emit(ctx, types.ConversationInput{
-					ID: "brain/" + req.RequestID + "/no-reply", Role: types.RoleBackground,
-					Title: types.BrainSource, Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(),
-					Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.BrainNoReplyMetadataKey: true}, Record: types.ConversationRecord{GenerationID: req.GenerationID}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true, RetainTitleOnly: true}})
+				s.emit(ctx, types.EventBrainDecision{RequestID: req.RequestID, GenerationID: req.GenerationID, NoReply: true,
+					Record: types.ConversationInput{ID: "brain/" + req.RequestID + "/no-reply", Role: types.RoleBackground,
+						Title: types.BrainSource, Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(),
+						Record: types.ConversationRecord{}, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true, RetainTitleOnly: true}}})
 				return
 			}
 			recipient := ""
@@ -266,10 +265,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			}
 			log.Printf("brain: 依頼 %s ツール %s 引数=%s 結果=%s", req.RequestID, c.Name, arguments, head(output))
 			// ツールの実行はユーザーがまだ知らないので、画面に出す。
-			s.emit(ctx, types.ConversationInput{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool,
-				Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)), Record: types.ConversationRecord{Text: c.Name + ": " + arguments + " → " + output,
-					GenerationID: req.GenerationID,
-					CallID:       c.CallID, StartedAt: result.StartedAt, Arguments: arguments, Output: output, Error: types.OutputError(output)}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: true}})
+			s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool,
+				Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)),
+				Error: types.OutputError(output), Record: types.ConversationRecord{Text: c.Name + ": " + arguments + " → " + output},
+				ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true}}})
 			if readAloud != "" && types.OutputError(output) == "" {
 				// すでに音読する本文があるので、モデルに答えを作らせ直さない。
 				s.reply(ctx, req, readAloud, "", sender, "", followUp)
@@ -309,21 +308,10 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 	if req.Silence != nil && responseError == "" && text != "" && strings.TrimSpace(req.Silence.Reply.TextRecord().Text) == strings.TrimSpace(text) {
 		return
 	}
-	metadata := map[string]any{types.BrainRequestMetadataKey: req.RequestID}
 	id := "brain/" + req.RequestID + "/" + fmt.Sprint(time.Now().UnixNano())
+	origin, source := measureOrigin(req)
 	if s.cfg.Usage != nil {
-		origin, source := measureOrigin(req)
 		s.cfg.Usage.Alias(id, origin)
-		if source != "" {
-			metadata[types.UsageOriginMetadataKey] = origin
-			metadata[types.UsageSourceMetadataKey] = source
-		}
-	}
-	if followUp && recipient == "" && text != "" && responseError == "" {
-		metadata[types.FollowUpOnSilenceKey] = true
-	}
-	if req.Wake {
-		metadata[types.WakeMetadataKey] = true
 	}
 	if recipient != "" && reference != "" {
 		// 外部AIの返答取得は既存の text を読むため、補足を失わないようそこにまとめる。
@@ -342,12 +330,20 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 	if recipient != "" {
 		title = recipient + "宛て"
 	}
-	s.emit(ctx, types.ConversationInput{
-		ID: id, Role: types.RoleBackground, Title: title,
-		Sender: types.BrainSource, Recipient: recipient, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now(),
-		Record:            types.ConversationRecord{Text: text, Reference: reference, Error: responseError, GenerationID: req.GenerationID},
-		ConversationFlags: types.ConversationFlags{RetainTitleOnly: true},
-	})
+	now := time.Now()
+	flags := types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true}
+	if reference != "" {
+		s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{
+			ID: id + "/reference", Role: types.RoleBackground, Source: types.BrainSource, Sender: types.BrainSource,
+			CreatedAt: now, Title: "補足（読み上げない）", Record: types.ConversationRecord{Text: reference}, ConversationFlags: flags,
+		}})
+	}
+	s.emit(ctx, types.EventBrainDecision{RequestID: req.RequestID, GenerationID: req.GenerationID,
+		Reference: reference, FollowUpOnSilence: followUp && recipient == "" && text != "" && responseError == "",
+		Wake: req.Wake, UsageInputID: origin, UsageSource: source,
+		Record: types.ConversationInput{ID: id, Role: types.RoleBackground, Title: title,
+			Sender: types.BrainSource, Recipient: recipient, Source: types.BrainSource, CreatedAt: now, Error: responseError,
+			Record: types.ConversationRecord{Text: text}, ConversationFlags: flags}})
 }
 
 // prompt は、長期メモリ、記録ごとの本文、今回の会話の添付画像、今回の依頼を順に1件の入力へ入れる。
@@ -638,10 +634,10 @@ func replyFormat(recipients []string) map[string]any {
 	}
 	return map[string]any{"type": "json_schema", "name": "conversation_reply", "strict": true,
 		"schema": map[string]any{"type": "object", "properties": map[string]any{
-			"recipient":                map[string]any{"type": []string{"string", "null"}, "enum": choices, "description": "返答する相手の名前。ユーザーへ声で伝える場合はnull。"},
-			"text":                     map[string]any{"type": "string", "description": "そのまま読み上げる完成した話し言葉の本文。補足や伝え方の指示は含めない。no_reply が true なら空文字。"},
-			"reference":                map[string]any{"type": "string", "description": "読み上げずに会話AIへ渡す補足。補足が不要な場合や no_reply が true なら空文字。"},
-			types.FollowUpOnSilenceKey: map[string]any{"type": "boolean", "description": "この返答の後、無音なら続ける具体的な理由がある場合だけtrue。"},
-			"no_reply":                 map[string]any{"type": "boolean", "description": "今回の入力に返答しないと明示的に判断した場合だけ true。単に情報が足りない場合は false。"},
-		}, "required": []string{"recipient", "text", "reference", "no_reply", types.FollowUpOnSilenceKey}, "additionalProperties": false}}
+			"recipient":            map[string]any{"type": []string{"string", "null"}, "enum": choices, "description": "返答する相手の名前。ユーザーへ声で伝える場合はnull。"},
+			"text":                 map[string]any{"type": "string", "description": "そのまま読み上げる完成した話し言葉の本文。補足や伝え方の指示は含めない。no_reply が true なら空文字。"},
+			"reference":            map[string]any{"type": "string", "description": "読み上げずに会話AIへ渡す補足。補足が不要な場合や no_reply が true なら空文字。"},
+			"follow_up_on_silence": map[string]any{"type": "boolean", "description": "この返答の後、無音なら続ける具体的な理由がある場合だけtrue。"},
+			"no_reply":             map[string]any{"type": "boolean", "description": "今回の入力に返答しないと明示的に判断した場合だけ true。単に情報が足りない場合は false。"},
+		}, "required": []string{"recipient", "text", "reference", "no_reply", "follow_up_on_silence"}, "additionalProperties": false}}
 }

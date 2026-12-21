@@ -159,7 +159,6 @@ func TestPassiveInputAllowlist(t *testing.T) {
 				t.Fatalf("参考情報を許可しないフラグの記録を保持: %v", s.externalOrder)
 			}
 			post := testInput("post", "確認済み")
-			post.Metadata = map[string]any{"note": "非公開の付随情報"}
 			s.handle(context.Background(), types.EventConversationInput{ConversationInput: post})
 			s.ready = true
 			s.flushExternal()

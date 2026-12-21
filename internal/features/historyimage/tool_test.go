@@ -40,7 +40,9 @@ func TestOnlyRecordedImageIsReattachedThroughRespondingInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	var inputs []types.ConversationInput
-	tool := historyimage.Tool{History: h, Deliver: func(_ context.Context, in types.ConversationInput) error {
+	var replyTo string
+	tool := historyimage.Tool{History: h, Deliver: func(ctx context.Context, in types.ConversationInput) error {
+		replyTo = types.DeliveryReplyTo(ctx)
 		inputs = append(inputs, in)
 		return h.Append(in)
 	}}
@@ -70,7 +72,7 @@ func TestOnlyRecordedImageIsReattachedThroughRespondingInput(t *testing.T) {
 		t.Fatal(output, err)
 	}
 	in := inputs[0]
-	if in.Record != images[0] || !in.UserAlreadyKnows || in.TextRecord().Text != "" || !in.ModelShouldRespond || in.Role != types.RoleBackground || (types.BrainRequest{Input: &in}).ReplyTo() != "質問した相手" {
+	if in.Record != images[0] || !in.UserAlreadyKnows || in.TextRecord().Text != "" || !in.ModelShouldRespond || in.Role != types.RoleBackground || replyTo != "質問した相手" {
 		t.Fatal(in)
 	}
 	if data, media, err := h.Image(images[0].MediaID); err != nil || media != "image/png" || !bytes.Equal(data, []byte("archived")) {

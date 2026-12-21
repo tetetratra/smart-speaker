@@ -87,9 +87,6 @@ func ContextRecord(record types.ConversationInput) string {
 		if body.Text != "" {
 			line += ": " + body.Text
 		}
-		if body.Reference != "" {
-			line += "\n補足（読み上げない）: " + body.Reference
-		}
 	case types.ConversationMediaRecord:
 		line += fmt.Sprintf("\n[添付画像: %s]", body.MediaID)
 	}

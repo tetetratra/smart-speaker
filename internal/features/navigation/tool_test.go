@@ -6,11 +6,12 @@ import (
 )
 
 func TestToolRun(t *testing.T) {
-	tool := &Tool{}
+	var target string
+	tool := &Tool{Send: func(_ context.Context, screen string) error { target = screen; return nil }}
 	for _, screen := range []string{"live", "scenes", "memory", "schedules", "actions", "settings"} {
 		t.Run(screen, func(t *testing.T) {
 			out, err := tool.Run(context.Background(), map[string]any{"screen": screen})
-			if err != nil || out["screen"] != screen || out["requested"] != true {
+			if err != nil || target != screen || out["screen"] != screen || out["requested"] != true {
 				t.Fatalf("画面切替の依頼が不正です: %v, %v", out, err)
 			}
 		})

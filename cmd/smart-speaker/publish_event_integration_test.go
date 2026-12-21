@@ -123,7 +123,7 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 						answerSaved = true
 					case events.Source:
 						if !input.Subscribable || input.RealtimeContext || input.ModelShouldRespond != respond || input.Title != "定例会議" ||
-							input.TextRecord().Text != "定例会議の開始5分前です。" || input.Metadata["kind"] != "meeting_before_start" ||
+							input.TextRecord().Text != "定例会議の開始5分前です。" ||
 							input.ID == "" || input.CreatedAt.IsZero() {
 							t.Fatalf("発行した入力が不正: %#v", input)
 						}
@@ -135,7 +135,7 @@ func TestPublishEventFromScheduleLocal(t *testing.T) {
 						}
 						toolSeen = true
 					case "set_whiteboard":
-						if !strings.Contains(input.TextRecord().Arguments, "定例会議の開始5分前です。") || input.Subscribable {
+						if !strings.Contains(input.TextRecord().Text, "定例会議の開始5分前です。") || input.Subscribable {
 							t.Fatalf("購読スケジュールの実行結果が不正: %#v", input)
 						}
 						subscriberSeen = true

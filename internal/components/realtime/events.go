@@ -174,7 +174,7 @@ func (s *stage) recordInterruption(ctx context.Context, generation types.Generat
 		if item == nil || item.generation != generation || !s.pendingOutput[id] || sameSpokenText(item.generated, item.sent) {
 			continue
 		}
-		s.saveRecord(ctx, types.ConversationInput{ID: fmt.Sprintf("%d/%s/interrupted", s.epoch, id), Role: types.RoleSystem, Title: "音声応答を中断", Source: types.RealtimeSource, CreatedAt: time.Now(), Record: types.ConversationRecord{Text: interruptedText, GenerationID: generation}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true, RetainTitleOnly: true}})
+		s.saveRecord(ctx, types.ConversationInput{ID: fmt.Sprintf("%d/%s/interrupted", s.epoch, id), Role: types.RoleSystem, Title: "音声応答を中断", Source: types.RealtimeSource, CreatedAt: time.Now(), Record: types.ConversationRecord{Text: interruptedText}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true, RetainTitleOnly: true}})
 		return
 	}
 }
@@ -206,7 +206,7 @@ func (s *stage) sent(ctx context.Context, frame types.AudioFrame) {
 		case types.ResponseAuthorBrain:
 			label = "頭脳AI"
 		}
-		record := types.ConversationInput{ID: fmt.Sprintf("%d/%s", s.epoch, frame.SegmentID), Role: types.RoleAgent, Title: label + ": " + frame.Text, Source: types.RealtimeSource, CreatedAt: time.Now(), Record: types.ConversationRecord{Text: frame.Text, GenerationID: item.generation, ResponseAuthor: item.responseAuthor}}
+		record := types.ConversationInput{ID: fmt.Sprintf("%d/%s", s.epoch, frame.SegmentID), Role: types.RoleAgent, Title: label + ": " + frame.Text, Source: types.RealtimeSource, CreatedAt: time.Now(), Record: types.ConversationRecord{Text: frame.Text}}
 		s.saveRecord(ctx, record.WithFlags(types.ConversationFlags{UserAlreadyKnows: true}))
 	}
 }

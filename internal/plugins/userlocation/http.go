@@ -55,7 +55,8 @@ func registerLocationAPI(mux *http.ServeMux, store *Store, deliver func(context.
 			}
 			current, previous := store.Update(req.Place)
 			if deliver != nil && (previous == nil || previous.Place != current.Place) {
-				if err := deliver(r.Context(), locationChangedInput(current, previous)); err != nil {
+				input, metadata := locationChangedInput(current, previous)
+				if err := deliver(types.WithScheduleMetadata(r.Context(), metadata), input); err != nil {
 					log.Printf("位置情報: 場所の変化を会話へ届けられません: %v", err)
 				}
 			}
@@ -71,7 +72,7 @@ func registerLocationAPI(mux *http.ServeMux, store *Store, deliver func(context.
 // AIは文脈に入れるだけで、その場では話さない（帰宅後の会話で「お仕事お疲れ様」などと言えるようにするため）。
 // ホワイトボードには出す。
 // 初めて受け取ったときは、前の場所がないので previous_place を nil（JSON では null）にする。
-func locationChangedInput(current Record, previous *Record) types.ConversationInput {
+func locationChangedInput(current Record, previous *Record) (types.ConversationInput, map[string]any) {
 	text := "ユーザーの居場所が「" + current.Place + "」になりました。"
 	var previousPlace any
 	if previous != nil {
@@ -84,11 +85,10 @@ func locationChangedInput(current Record, previous *Record) types.ConversationIn
 		Source: Source,
 		Title:  "現在地：" + current.Place,
 
-		Metadata:  map[string]any{"place": current.Place, "previous_place": previousPlace},
 		CreatedAt: current.UpdatedAt.In(time.Local),
 		External:  true, Record: types.ConversationRecord{Text: text},
 	}
-	return record.WithFlags(types.ConversationFlags{Subscribable: true, RetainTitleOnly: true})
+	return record.WithFlags(types.ConversationFlags{Subscribable: true, RetainTitleOnly: true}), map[string]any{"place": current.Place, "previous_place": previousPlace}
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

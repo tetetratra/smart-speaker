@@ -8,11 +8,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/tetetratra/smart-speaker/internal/tools"
-	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 const Name = "send_text"
 const maxChars = 6000
+const followUpKey = "follow_up_on_silence"
 
 type deliveryKey struct{}
 
@@ -34,14 +34,14 @@ func (Tool) Run(ctx context.Context, args map[string]any) (map[string]any, error
 		return nil, fmt.Errorf("textは%d文字までです。音読する範囲を区切ってください", maxChars)
 	}
 	followUp := false
-	if v, exists := args[types.FollowUpOnSilenceKey]; exists {
+	if v, exists := args[followUpKey]; exists {
 		followUp, ok = v.(bool)
 		if !ok {
 			return nil, fmt.Errorf("follow_up_on_silenceは真偽値で指定してください")
 		}
 	}
 	for k := range args {
-		if k != "text" && k != types.FollowUpOnSilenceKey {
+		if k != "text" && k != followUpKey {
 			return nil, fmt.Errorf("未対応の引数: %s", k)
 		}
 	}
@@ -60,10 +60,10 @@ func (Tool) Definition() map[string]any {
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				types.FollowUpOnSilenceKey: map[string]any{"type": "boolean", "description": "返事がなくても、頼まれた範囲の続きを読む必要がある場合だけtrue。"},
-				"text":                     map[string]any{"type": "string", "description": fmt.Sprintf("音読する原文だけを指定します。最大%d文字。前置き、要約、操作指示は含めないでください。", maxChars)},
+				followUpKey: map[string]any{"type": "boolean", "description": "返事がなくても、頼まれた範囲の続きを読む必要がある場合だけtrue。"},
+				"text":      map[string]any{"type": "string", "description": fmt.Sprintf("音読する原文だけを指定します。最大%d文字。前置き、要約、操作指示は含めないでください。", maxChars)},
 			},
-			"required": []string{"text", types.FollowUpOnSilenceKey}, "additionalProperties": false,
+			"required": []string{"text", followUpKey}, "additionalProperties": false,
 		},
 	}
 }

@@ -12,7 +12,7 @@ import (
 )
 
 func TestRegistryRegistersCoreTools(t *testing.T) {
-	reg := New(Config{})
+	reg := New(Config{Navigate: func(context.Context, string) error { return nil }})
 	assertRegistered(t, reg, "navigate_screen")
 
 	for _, name := range []string{"write_diary", "aircon_control", "light_control", "blind_control", "switchbot_control_device"} {

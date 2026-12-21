@@ -129,7 +129,7 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 			log.Printf("古い履歴のメモリ化に失敗しました。履歴は残します: %v", err)
 			if ctx.Err() == nil {
 				record := types.ConversationInput{ID: "memorize/error/" + uuid.NewString(), Role: types.RoleSystem, Source: NoticeSource, Title: "長期メモリ化に失敗",
-					CreatedAt: h.now(), Record: types.ConversationRecord{Text: "長期メモリ作成のAPI呼び出しに失敗しました。会話履歴は残します。", Error: err.Error()}}
+					CreatedAt: h.now(), Record: types.ConversationRecord{Text: "長期メモリ作成のAPI呼び出しに失敗しました。会話履歴は残します。"}, Error: err.Error()}
 				if deliveryErr := h.deliver(ctx, record.WithFlags(types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true})); deliveryErr != nil {
 					log.Printf("古い履歴のメモリ化: エラー記録の送信: %v", deliveryErr)
 				}

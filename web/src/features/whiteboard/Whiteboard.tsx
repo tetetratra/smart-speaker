@@ -1,16 +1,11 @@
 import React, { useEffect, useMemo, useRef } from 'react'
 import type { PlaybackSpeech } from '../conversation/sessionReducer'
 import { createWhiteboardAutoScroll, whiteboardScrollSpeed, WHITEBOARD_FIXED_SPEED, type SpeechTiming, type WhiteboardAutoScroll } from './autoScroll'
-import { conversationEvents, entryTone, whiteboardEvents, type HistoryEntry } from './history'
+import { conversationEvents, entryTone, type HistoryEntry } from './history'
 import { apiURL } from '../../shared/backend'
 import { RoutingMarks } from './RoutingMarks'
 import './Whiteboard.css'
 export type { HistoryEntry } from './history'
-
-function prettyJSON(value: string) {
-  if (!value) return '（なし）'
-  try { return JSON.stringify(JSON.parse(value), null, 2) } catch { return value }
-}
 
 // speech は今再生中の読み上げ区間。書き込みのスクロールの速さを読み上げに合わせるのに使う。
 export function Whiteboard({ tools, pastTools, speech, history = false }: { tools: HistoryEntry[]; pastTools?: HistoryEntry[]; speech?: PlaybackSpeech; history?: boolean }) {
@@ -46,13 +41,13 @@ export function Whiteboard({ tools, pastTools, speech, history = false }: { tool
     if (current?.isActive()) current.run(whiteboardScrollSpeed(current.distance(), timing, timing.startedAt))
   }, [speech])
 
-  const events = useMemo(() => history ? [...conversationEvents(pastTools ?? []), ...conversationEvents(tools)] : whiteboardEvents(tools), [tools, pastTools, history])
+  const events = useMemo(() => history ? [...conversationEvents(pastTools ?? []), ...conversationEvents(tools)] : conversationEvents(tools), [tools, pastTools, history])
 
   useEffect(() => {
     const board = boardRef.current
     const current = scroller.current
     const previous = boardIDs.current
-    const currentIDs = new Set(events.filter(event => event.kind === 'board').map(event => event.id))
+    const currentIDs = new Set(events.map(event => event.id))
     boardIDs.current = currentIDs
     if (!board || !current || !follow.current) return
     if (previous === undefined) {
@@ -61,7 +56,7 @@ export function Whiteboard({ tools, pastTools, speech, history = false }: { tool
       return
     }
     if ([...currentIDs].some(id => !previous.has(id))) {
-      // 書き込みは今の読み上げに合わせた速さで動かす。
+      // 新しい記録が届いたら、読み上げ中の速度に合わせて下へ移る。
       current.run(whiteboardScrollSpeed(current.distance(), speechTiming.current, Date.now()))
     } else if (!current.isActive()) {
       // ツール呼び出しの表示は高さがほぼ決まっているので、決まった速さで動かす。
@@ -76,9 +71,6 @@ export function Whiteboard({ tools, pastTools, speech, history = false }: { tool
     }}>
       <div className="live-board-content" ref={contentRef}>
         {events.map((event, index) => {
-          if (event.kind === 'board') {
-            return <div key={event.id} className="live-board-event live-board-entry">{event.content}</div>
-          }
           const entry = event.entry
           const tone = !history && (entry.role === 'user' || entry.role === 'agent') && !entry.error ? 'system' : entryTone(entry)
           const past = history && index < (pastTools?.length ?? 0)
@@ -96,17 +88,11 @@ export function Whiteboard({ tools, pastTools, speech, history = false }: { tool
                   <span className="live-tool-entry-status">▾</span>
                 </summary>
                 <div className="live-tool-entry-body">
-                  {entry.kind !== 'tool' ? <>
-                    <p>{new Date(event.timestamp).toLocaleString('ja-JP')}<br />Source: {entry.name}{entry.error && <><br />失敗: {entry.error}</>}</p>
-                    {entry.kind === 'inbound' ? (entry.text && <><h3>Text</h3><pre>{entry.text}</pre></>) : !past && entry.media.mediaType.startsWith('image/') ? (
-                      <img className="live-history-image"
-                        src={apiURL(`/api/conversation/images/${encodeURIComponent(entry.media.mediaId)}`)} alt="会話に添付した画像" loading="lazy" />
-                    ) : <div>{entry.media.mediaType.startsWith('image/') ? '画像ID' : 'メディアID'}: <code>{entry.media.mediaId}</code></div>}
-                  </> : <>
-                    <p>{new Date(event.timestamp).toLocaleString('ja-JP')}{entry.error && '（失敗）'}<br />呼び出しID: {entry.call_id || '（なし）'}</p>
-                    {entry.arguments && <><h3>引数</h3><pre>{prettyJSON(entry.arguments)}</pre></>}
-                    {entry.output && <><h3>レスポンス</h3><pre>{prettyJSON(entry.output)}</pre></>}
-                  </>}
+                  <p>{new Date(event.timestamp).toLocaleString('ja-JP')}<br />Source: {entry.name}{entry.error && <><br />失敗: {entry.error}</>}</p>
+                  {entry.kind === 'inbound' ? (entry.text && <><h3>Text</h3><pre>{entry.text}</pre></>) : !past && entry.media.mediaType.startsWith('image/') ? (
+                    <img className="live-history-image"
+                      src={apiURL(`/api/conversation/images/${encodeURIComponent(entry.media.mediaId)}`)} alt="会話に添付した画像" loading="lazy" />
+                  ) : <div>{entry.media.mediaType.startsWith('image/') ? '画像ID' : 'メディアID'}: <code>{entry.media.mediaId}</code></div>}
                 </div>
               </details>
             </React.Fragment>

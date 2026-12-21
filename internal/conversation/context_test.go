@@ -23,9 +23,9 @@ func TestRestoreKeepsAllRecordsAndMemory(t *testing.T) {
 func TestRestoreWritesOneLinePerRecordWithoutInternalFields(t *testing.T) {
 	at := time.Date(2026, 11, 20, 1, 15, 30, 0, time.UTC)
 	records := []types.ConversationInput{
-		{ID: "3/item_a", Role: types.RoleUser, Source: "realtime", CreatedAt: at, Record: types.ConversationRecord{GenerationID: 12, Text: "今日の予定は？"}},
+		{ID: "3/item_a", Role: types.RoleUser, Source: "realtime", CreatedAt: at, Record: types.ConversationRecord{Text: "今日の予定は？"}},
 		{ID: "post", Role: types.RoleUserPost, Source: types.TextInputSource, CreatedAt: at, Record: types.ConversationRecord{Text: "写真を見て"}},
-		{ID: "3/tool/c", Role: types.RoleTool, Source: "list_events", CreatedAt: at, Record: types.ConversationRecord{Text: "list_events: {} → 歯医者", CallID: "c"}},
+		{ID: "3/tool/c", Role: types.RoleTool, Source: "list_events", CreatedAt: at, Record: types.ConversationRecord{Text: "list_events: {} → 歯医者"}},
 		{ID: "x", Role: types.RoleBackground, Source: "web_search", CreatedAt: at, Record: types.ConversationRecord{Text: "調べた結果"}},
 	}
 	got := RestoreContext(records, nil)
@@ -55,14 +55,14 @@ func TestRestoreIsEmptyWithoutRecordsAndMemory(t *testing.T) {
 }
 
 func TestRestoreDoesNotIncludeUnspokenGeneratedText(t *testing.T) {
-	got := RestoreContext([]types.ConversationInput{{Role: types.RoleAgent, Metadata: map[string]any{"generated_text": "まだ話していない"}, Record: types.ConversationRecord{Text: "実際に話した"}}}, nil)
+	got := RestoreContext([]types.ConversationInput{{Role: types.RoleAgent, Record: types.ConversationRecord{Text: "実際に話した"}}}, nil)
 	if !strings.Contains(got, "実際に話した") || strings.Contains(got, "まだ話していない") {
 		t.Fatal(got)
 	}
 }
 
 func TestHistoryBytesCountsRestoredRecords(t *testing.T) {
-	records := []types.ConversationInput{{ID: "a", Metadata: map[string]any{"generated_text": strings.Repeat("長い", 100)}, Record: types.ConversationRecord{Text: "こんにちは"}}, {ID: "b", Record: types.ConversationRecord{Text: "ありがとう"}}}
+	records := []types.ConversationInput{{ID: "a", Record: types.ConversationRecord{Text: "こんにちは"}}, {ID: "b", Record: types.ConversationRecord{Text: "ありがとう"}}}
 	_, lines, _ := strings.Cut(RestoreContext(records, nil), historyLegend+"\n")
 	if got, want := HistoryBytes(records), len(lines); got != want {
 		t.Fatalf("HistoryBytes() = %d, want %d", got, want)
@@ -72,19 +72,14 @@ func TestHistoryBytesCountsRestoredRecords(t *testing.T) {
 	}
 }
 
-func TestReferenceIsContextAndCountsTowardHistorySize(t *testing.T) {
-	record := types.ConversationInput{Role: types.RoleBackground, Record: types.ConversationRecord{Text: "読めるよ。", Reference: "補足の文章"}}
-	context := ContextRecord(record)
-	if !strings.Contains(context, "補足（読み上げない）: 補足の文章") {
+func TestSeparateReferenceIsContextAndCountsTowardHistorySize(t *testing.T) {
+	record := types.ConversationInput{Role: types.RoleBackground, Record: types.ConversationRecord{Text: "読めるよ。"}}
+	reference := types.ConversationInput{Role: types.RoleBackground, Title: "補足（読み上げない）", Record: types.ConversationRecord{Text: "補足の文章"}}
+	context := RestoreContext([]types.ConversationInput{reference, record}, nil)
+	if !strings.Contains(context, "補足の文章") {
 		t.Fatal(context)
 	}
-	without := record
-	{
-		body := without.TextRecord()
-		body.Reference = ""
-		without.Record = body
-	}
-	if HistoryBytes([]types.ConversationInput{record}) <= HistoryBytes([]types.ConversationInput{without}) {
+	if HistoryBytes([]types.ConversationInput{reference, record}) <= HistoryBytes([]types.ConversationInput{record}) {
 		t.Fatal("補足も履歴の容量に含める必要があります")
 	}
 }

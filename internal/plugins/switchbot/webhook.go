@@ -65,11 +65,10 @@ func motionWebhookHandler(deliver func(context.Context, types.ConversationInput)
 				Source: MotionSource,
 				Title:  title,
 
-				Metadata:  metadata,
 				CreatedAt: now(),
 				External:  true, Record: types.ConversationRecord{Text: text}, ConversationFlags: types.ConversationFlags{Subscribable: true, RetainTitleOnly: true}}
 
-		if err := deliver(r.Context(), input); err != nil {
+		if err := deliver(types.WithScheduleMetadata(r.Context(), metadata), input); err != nil {
 			log.Printf("switchbot: 人感センサーの検知を会話へ届けられません: %v", err)
 		}
 	}

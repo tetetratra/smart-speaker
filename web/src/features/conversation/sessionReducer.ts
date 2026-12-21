@@ -148,6 +148,8 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
       return { ...state, mic: 'detecting', recognition: 'recognizing' }
     case 'speech_end':
       return { ...state, mic: 'idle', recognition: 'finalizing' }
+    case 'user_utterance':
+      return reduceUtterance(state, message.text, generation)
     case 'conversation_records': {
       if (!Array.isArray(message.records)) return state
       const start = typeof message.current_conversation_start_id === "string" && message.current_conversation_start_id || undefined
@@ -166,52 +168,30 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
   }
 }
 
-// 全記録を保持しながら、音声のユーザー発話だけを吹き出しにも渡す。
+// 履歴を受信・再取得しても、音声の吹き出しは更新しない。
 function reduceRecords(state: SessionState, records: ConversationRecord[], start?: string): SessionState {
   if (records.length === 0) return state
   const merged = new Map(state.records)
-  let next = state
-  for (const record of records) {
-    const seen = merged.has(record.id)
-    merged.set(record.id, record)
-    const utterance = seen ? undefined : utteranceOf(record)
-    if (!utterance) continue
-    const recordGeneration = utterance.generationId ?? 0
-    // 振り分けで次の世代に進んでから、直前の発話の文字起こしが届くこともある。
-    if (recordGeneration < Math.max(next.utteranceFloor, next.generation - 1) || recordGeneration < (next.utterance?.generationId ?? 0)) continue
-    next = {
-      ...next,
-      generation: Math.max(next.generation, recordGeneration),
-      utterance,
-      ...(recordGeneration >= next.generation && next.mic !== 'detecting'
-        ? { recognition: 'done' as const, waitingForResponse: true } : {}),
-    }
-  }
-  return { ...next, records: merged, currentConversationStartId: start ?? state.currentConversationStartId }
+  for (const record of records) merged.set(record.id, record)
+  return { ...state, records: merged, currentConversationStartId: start ?? state.currentConversationStartId }
 }
 
-function utteranceOf(record: ConversationRecord): Utterance | undefined {
-  if (record.user_already_knows || record.role !== 'user' || !record.text?.trim()) return undefined
-  const generation = record.generation_id
-  return { text: record.text, generationId: Number.isSafeInteger(generation) && generation! > 0 ? generation : undefined }
+function reduceUtterance(state: SessionState, text: unknown, generation?: number): SessionState {
+  if (typeof text !== 'string' || !text.trim()) return state
+  const recordGeneration = generation ?? 0
+  // 返答を開始して世代が進んだ直後でも、その返答のきっかけになった発話は表示する。
+  if (recordGeneration < Math.max(state.utteranceFloor, state.generation - 1) ||
+      recordGeneration < (state.utterance?.generationId ?? 0)) return state
+  return {
+    ...state,
+    utterance: { text, generationId: generation || undefined },
+    ...(recordGeneration >= state.generation && state.mic !== 'detecting'
+      ? { recognition: 'done' as const, waitingForResponse: true } : {}),
+  }
 }
 
-// splitRecords は画面に届いた記録を、どこに出すかで分ける。
-// user は音声の吹き出し、user_post を含むほかの記録はホワイトボードに出す。
-// 世代のない記録は generation_id が 0 で届くので、世代なし（undefined）として扱う。
-export function splitRecords(records: ConversationRecord[]) {
-  const utterances: Utterance[] = []
-  const others: ConversationRecord[] = []
-  for (const record of records) {
-    if (record.user_already_knows) continue
-    if (record.role !== 'user') {
-      others.push(record)
-      continue
-    }
-    const utterance = utteranceOf(record)
-    if (utterance) utterances.push(utterance)
-  }
-  return { utterances, others }
+export function whiteboardRecords(records: ConversationRecord[]) {
+  return records.filter(record => !record.user_already_knows && record.role !== 'user')
 }
 
 export type Bubble = {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bubbleOf, bubbleTimeoutMs, initialSessionState, sessionReducer, splitRecords, type SessionEvent, type SessionState } from './sessionReducer.ts'
+import { bubbleOf, bubbleTimeoutMs, initialSessionState, sessionReducer, whiteboardRecords, type SessionEvent, type SessionState } from './sessionReducer.ts'
 import { historyEntries } from '../whiteboard/history.ts'
 
 test('HTTPの入力と頭脳AIの返答は両方ともホワイトボードに残し、音声の吹き出しを変えない', () => {
@@ -12,10 +12,10 @@ test('HTTPの入力と頭脳AIの返答は両方ともホワイトボードに�
   const next = sessionReducer(state, exchange)
   assert.equal(bubbleOf(next).user, '音声の質問')
   assert.equal(next.waitingForResponse, state.waitingForResponse)
-  assert.deepEqual(historyEntries(splitRecords([...next.records.values()]).others).map(entry => entry.kind === 'inbound' && [entry.name, entry.text]), [
+  assert.deepEqual(historyEntries(whiteboardRecords([...next.records.values()])).map(entry => entry.kind === 'inbound' && [entry.name, entry.text]), [
     ['http', '外部AIからの質問'], ['brain', '頭脳AIの返答'],
   ])
-  assert.equal(sessionReducer(next, exchange).records.size, 3)
+  assert.equal(sessionReducer(next, exchange).records.size, 2)
 })
 import type { ConversationRecord } from './protocol.ts'
 
@@ -24,10 +24,10 @@ const expiry = (state: SessionState): SessionEvent => ({
 })
 const message = (value: any): SessionEvent => ({ type: 'message', message: value })
 const run = (...events: SessionEvent[]) => events.reduce(sessionReducer, initialSessionState())
-const record = (id: string, role: string, text: string, generation = 0): ConversationRecord =>
-  ({ id, role, text, source: role === 'user' ? 'user' : 'set_whiteboard', generation_id: generation, created_at: '2026-11-22T00:00:00Z' })
-const userRecords = (...items: [string, number][]) =>
-  message({ type: 'conversation_records', records: items.map(([text, generation], i) => record(`u${i}-${text}`, 'user', text, generation)) })
+const record = (id: string, role: string, text: string, _formerGeneration = 0): ConversationRecord =>
+  ({ id, role, text, source: role === 'user' ? 'user' : 'set_whiteboard', created_at: '2026-11-22T00:00:00Z' })
+const userRecords = ([text, generation]: [string, number]) =>
+  message({ type: 'user_utterance', text, generation_id: generation })
 const progress = (generation: number, text?: string, end = false) =>
   message({ type: 'playback_progress', generation_id: generation, segment_id: `s-${text ?? ''}`, text, end })
 
@@ -100,19 +100,19 @@ test('ユーザーの発話以外の記録はホワイトボードに足し、�
   const board = message({ type: 'conversation_records', records: [record('t1', 'tool', '', 1), record('u1', 'user', '書いて', 1)] })
   const state = run(board, board)
   assert.deepEqual([...state.records.keys()], ['t1', 'u1'])
-  assert.deepEqual(splitRecords([...state.records.values()]).others.map(record => record.id), ['t1'])
-  assert.equal(state.utterance?.text, '書いて')
+  assert.deepEqual(whiteboardRecords([...state.records.values()]).map(record => record.id), ['t1'])
+  assert.equal(state.utterance, undefined)
 })
 
 test('接続の出来事ごとに、消すものと残すものを分ける', () => {
   const talking = (): SessionState => run(
     { type: 'connecting' }, { type: 'open' }, { type: 'mic_ready' },
     message({ type: 'conversation_records', records: [record('t1', 'tool', '', 3), record('u1', 'user', '質問', 3)] }),
-    progress(3, '応答'),
+    userRecords(['質問', 3]), progress(3, '応答'),
   )
   const kept = (state: SessionState) => ({
     connection: state.connection, mic: state.mic, recognition: state.recognition, generation: state.generation,
-    bubble: bubbleOf(state).visible, speaking: state.speaking, board: splitRecords([...state.records.values()]).others.length,
+    bubble: bubbleOf(state).visible, speaking: state.speaking, board: whiteboardRecords([...state.records.values()]).length,
   })
   assert.deepEqual(kept(talking()), { connection: 'online', mic: 'idle', recognition: 'done', generation: 3, bubble: true, speaking: true, board: 1 })
   // 接続を試み始めた: 世代・発話・再生中の区間を消し、ホワイトボードの記録は残す。
@@ -125,11 +125,12 @@ test('接続の出来事ごとに、消すものと残すものを分ける', ()
   assert.deepEqual(kept(sessionReducer(talking(), { type: 'disconnected' })), { connection: 'offline', mic: 'idle', recognition: 'stopped', generation: 3, bubble: false, speaking: false, board: 1 })
 })
 
-test('届いた記録を、吹き出しに出すユーザーの発話と、ホワイトボードに出すそれ以外に分ける', () => {
-  const item = (id: string, role: string, generation_id?: number): ConversationRecord => ({ id, role, text: `本文${id}`, source: 'realtime', generation_id, created_at: '2026-11-18T00:00:00.000Z' })
-  const { utterances, others } = splitRecords([item('1', 'user', 3), item('2', 'tool', 3), item('3', 'user', 0), item('4', 'background')])
-  assert.deepEqual(utterances, [{ text: '本文1', generationId: 3 }, { text: '本文3', generationId: undefined }])
-  assert.deepEqual(others.map(r => r.id), ['2', '4'])
+test('音声の履歴を受け取り直しても吹き出しは更新しない', () => {
+  const records = [record('1', 'user', '昔の発話'), record('2', 'tool', '結果')]
+  const state = run(message({ type: 'conversation_records', records }))
+  assert.deepEqual(whiteboardRecords(records).map(r => r.id), ['2'])
+  assert.equal(bubbleOf(state).visible, false)
+  assert.equal(state.records.size, 2)
 })
 
 test('割り込みで世代が進んでも、次の文章が届くまで吹き出しを残す', () => {
@@ -192,7 +193,7 @@ test('接続中の端末の一覧は届くたびに置き換え、接続が切�
 })
 
 test('吹き出しの期限が来たら表示データを消し、履歴は残す', () => {
-  let state = run(userRecords(['質問', 1]), progress(1, '返答'), progress(1, undefined, true))
+  let state = run(message({ type: 'conversation_records', records: [record('speech', 'user', '質問')] }), userRecords(['質問', 1]), progress(1, '返答'), progress(1, undefined, true))
   state = sessionReducer(state, expiry(state))
   assert.equal(bubbleOf(state).visible, false)
   assert.equal(state.speech, undefined)
@@ -276,10 +277,10 @@ test('既知の発話や通知も全履歴に保持し、ホワイトボード�
     { ...record('notice', 'system', '音声が遮られた', 2), user_already_knows: true },
   ]
   const next = sessionReducer(before, message({ type: 'conversation_records', records }))
-  assert.equal(next.records.size, 4)
+  assert.equal(next.records.size, 3)
   assert.deepEqual(bubbleOf(next), bubbleOf(before))
   assert.equal(next.waitingForResponse, before.waitingForResponse)
-  assert.deepEqual(splitRecords(records), { utterances: [], others: [] })
+  assert.deepEqual(whiteboardRecords(records), [])
 })
 
 test('APIエラーでは応答待ちを終え、再接続成功で認識状態を戻す', () => {
@@ -306,7 +307,7 @@ test('テキスト投稿は入力元によらずホワイトボードへ渡し�
       assert.deepEqual(next.records.get('image'), photo)
       assert.deepEqual(bubbleOf(next), bubbleOf(before))
       assert.equal(next.waitingForResponse, before.waitingForResponse)
-      const entries = historyEntries(splitRecords([...next.records.values()]).others)
+      const entries = historyEntries(whiteboardRecords([...next.records.values()]))
       assert.equal(entries.length, 1)
       assert.equal(entries[0].kind, 'inbound')
       if (entries[0].kind === 'inbound') {
@@ -314,9 +315,9 @@ test('テキスト投稿は入力元によらずホワイトボードへ渡し�
       }
     }
   }
-  // 吹き出しの判定は source の例外を持たず、role だけを見る。
+  // 音声の記録は Source によらずホワイトボードには出さない。
   const speech = { ...record('speech', 'user', '音声の発言'), source: 'http' }
-  assert.equal(splitRecords([speech]).utterances[0].text, '音声の発言')
+  assert.deepEqual(whiteboardRecords([speech]), [])
 })
 
 test('応答が来ない発話だけの吹き出しにも期限があり、次の発話を空から表示する', () => {
@@ -385,7 +386,7 @@ test('次の会話が始まっても受信済みの通知とツールのライ�
   const state = run(message({ type: 'conversation_records', current_conversation_start_id: 'first', records: [
     record('first','user','前の会話',1),
     { ...record('temporary','background','いまだけ',1) },
-    { ...record('board','tool','ホワイトボードに表示する本文',1), source: 'set_whiteboard', arguments: JSON.stringify({ content: 'ホワイトボードに表示する本文' }), retain_title_only: true },
+    { ...record('board','tool','ホワイトボードに表示する本文',1), source: 'set_whiteboard', retain_title_only: true },
     record('ordinary','tool','残す結果',1),
   ] }))
   const next = sessionReducer(state, message({ type: 'conversation_records', current_conversation_start_id: 'next', records: [
@@ -393,6 +394,6 @@ test('次の会話が始まっても受信済みの通知とツールのライ�
     { ...record('current-tool','tool','まだ表示する',2) },
   ] }))
   assert.deepEqual([...next.records.keys()], ['first', 'temporary', 'board', 'ordinary', 'next', 'current-tool'])
-  assert.equal(next.records.get('board')?.arguments, state.records.get('board')?.arguments)
+  assert.equal(next.records.get('board')?.text, state.records.get('board')?.text)
   assert.equal(next.currentConversationStartId, 'next')
 })

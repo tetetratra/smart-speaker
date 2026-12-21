@@ -37,15 +37,6 @@ const (
 // ConversationRecord はテキストの記録。共通情報は ConversationInput にある。
 type ConversationRecord struct {
 	Text string
-	// Reference は読み上げず、後の会話の回答に使う補足。
-	Reference      string `json:",omitempty"`
-	GenerationID   GenerationID
-	ResponseAuthor ResponseAuthor `json:"response_author,omitempty"`
-	CallID         string         `json:",omitempty"`
-	StartedAt      time.Time      `json:",omitzero"`
-	Arguments      string         `json:",omitempty"`
-	Output         string         `json:",omitempty"`
-	Error          string         `json:",omitempty"`
 }
 
 // ConversationMediaRecord はメディア1件の参照。画像本体を履歴JSONには含めない。

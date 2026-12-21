@@ -17,7 +17,7 @@ func beginSilenceTest(t *testing.T) (*stage, types.EventPlaybackAcknowledged) {
 	s.cfg.Generation.Next()
 	s.record(t.Context(), types.ConversationInput{Role: types.RoleUserPost, Source: types.TextInputSource, Record: types.ConversationRecord{Text: "読んで"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}})
 	req := s.next(t).(types.EventBrainRequest)
-	s.brainSaid(t.Context(), types.ConversationInput{ID: "first-reply", Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.FollowUpOnSilenceKey: true}, Record: types.ConversationRecord{Text: "前の段落"}})
+	s.brainSaid(t.Context(), types.EventBrainDecision{RequestID: req.RequestID, FollowUpOnSilence: true, Record: types.ConversationInput{ID: "first-reply", Record: types.ConversationRecord{Text: "前の段落"}}})
 	response := s.next(t).(types.EventResponseRequest)
 	if response.PlaybackReplyID != "first-reply" || !s.silence.deadline.IsZero() {
 		t.Fatal("生成・送信予約の時点では5秒を数えない", response)
@@ -57,9 +57,9 @@ func TestSilenceWaitsForOneCurrentPlaybackAndCanContinue(t *testing.T) {
 	}
 	s.silenceElapsed(ctx)
 	s.none(t)
-	s.brainSaid(ctx, types.ConversationInput{ID: "second-reply",
-		Metadata: map[string]any{types.FollowUpOnSilenceKey: true, types.BrainRequestMetadataKey: followup.RequestID}, Record: types.ConversationRecord{Text: "次の段落", GenerationID: followup.GenerationID},
-	})
+	s.brainSaid(ctx, types.EventBrainDecision{RequestID: followup.RequestID, FollowUpOnSilence: true, GenerationID: followup.GenerationID, Record: types.ConversationInput{ID: "second-reply",
+		Record: types.ConversationRecord{Text: "次の段落"},
+	}})
 	if got := s.next(t).(types.EventResponseRequest); got.PlaybackReplyID != "second-reply" || got.Text != "次の段落" {
 		t.Fatal(got)
 	}
@@ -67,9 +67,9 @@ func TestSilenceWaitsForOneCurrentPlaybackAndCanContinue(t *testing.T) {
 	s.playbackAcknowledged(ack)
 	s.silenceElapsed(ctx)
 	followup = s.next(t).(types.EventBrainRequest)
-	s.brainSaid(ctx, types.ConversationInput{
-		Metadata: map[string]any{types.FollowUpOnSilenceKey: true, types.BrainRequestMetadataKey: followup.RequestID, types.BrainNoReplyMetadataKey: true}, Record: types.ConversationRecord{GenerationID: followup.GenerationID},
-	})
+	s.brainSaid(ctx, types.EventBrainDecision{RequestID: followup.RequestID, NoReply: true, FollowUpOnSilence: true, GenerationID: followup.GenerationID, Record: types.ConversationInput{
+		Record: types.ConversationRecord{},
+	}})
 	s.playbackAcknowledged(ack)
 	s.silenceElapsed(ctx)
 	s.none(t)
@@ -103,9 +103,9 @@ func TestSilenceRechecksOptInAndResetsNumberOnNewInput(t *testing.T) {
 			t.Fatal(request)
 		}
 		record := types.ConversationInput{ID: fmt.Sprintf("followup-%d", n),
-			Metadata: map[string]any{types.BrainRequestMetadataKey: request.RequestID, types.FollowUpOnSilenceKey: n < 4}, Record: types.ConversationRecord{Text: fmt.Sprintf("続き%d。", n), GenerationID: request.GenerationID},
+			Record: types.ConversationRecord{Text: fmt.Sprintf("続き%d。", n)},
 		}
-		s.brainSaid(ctx, record)
+		s.brainSaid(ctx, types.EventBrainDecision{Record: record, RequestID: request.RequestID, GenerationID: request.GenerationID, FollowUpOnSilence: n < 4})
 		got := s.next(t).(types.EventResponseRequest)
 		wantID := record.ID
 		if n == 4 {
@@ -115,7 +115,7 @@ func TestSilenceRechecksOptInAndResetsNumberOnNewInput(t *testing.T) {
 			t.Fatalf("%d回目: %+v", n, got)
 		}
 		// 同じ応答や前の再生完了が届き直しても、別の発話や無音待ちを始めない。
-		s.brainSaid(ctx, record)
+		s.brainSaid(ctx, types.EventBrainDecision{Record: record, RequestID: request.RequestID, GenerationID: request.GenerationID, FollowUpOnSilence: n < 4})
 		s.playbackAcknowledged(ack)
 		s.silenceElapsed(ctx)
 		s.none(t)
@@ -127,7 +127,7 @@ func TestSilenceRechecksOptInAndResetsNumberOnNewInput(t *testing.T) {
 
 	s.record(ctx, types.ConversationInput{Role: types.RoleUserPost, Source: types.TextInputSource, Record: types.ConversationRecord{Text: "続けて"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}})
 	req := s.next(t).(types.EventBrainRequest)
-	s.brainSaid(ctx, types.ConversationInput{ID: "new-reply", Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.FollowUpOnSilenceKey: true}, Record: types.ConversationRecord{Text: "新しい返答"}})
+	s.brainSaid(ctx, types.EventBrainDecision{RequestID: req.RequestID, FollowUpOnSilence: true, Record: types.ConversationInput{ID: "new-reply", Record: types.ConversationRecord{Text: "新しい返答"}}})
 	got := s.next(t).(types.EventResponseRequest)
 	ack.ReplyID = got.PlaybackReplyID
 	s.playbackAcknowledged(ack)
@@ -136,9 +136,9 @@ func TestSilenceRechecksOptInAndResetsNumberOnNewInput(t *testing.T) {
 	if next.Silence.Number != 1 {
 		t.Fatal(next.Silence)
 	}
-	s.brainSaid(ctx, types.ConversationInput{ID: "next-followup",
-		Metadata: map[string]any{types.FollowUpOnSilenceKey: true, types.BrainRequestMetadataKey: next.RequestID}, Record: types.ConversationRecord{Text: "新しい追い発話", GenerationID: next.GenerationID},
-	})
+	s.brainSaid(ctx, types.EventBrainDecision{RequestID: next.RequestID, FollowUpOnSilence: true, GenerationID: next.GenerationID, Record: types.ConversationInput{ID: "next-followup",
+		Record: types.ConversationRecord{Text: "新しい追い発話"},
+	}})
 	if got = s.next(t).(types.EventResponseRequest); got.PlaybackReplyID != "next-followup" {
 		t.Fatalf("ユーザーの入力後には追い発話を最初から数える: %+v", got)
 	}
@@ -153,9 +153,9 @@ func TestSilenceInterruptedFollowupDoesNotSpeak(t *testing.T) {
 	if req.Silence.Context.Err() == nil {
 		t.Fatal("処理中の依頼が取り消されていない")
 	}
-	s.brainSaid(t.Context(), types.ConversationInput{ID: "question",
-		Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.FollowUpOnSilenceKey: true}, Record: types.ConversationRecord{Text: "補足は必要？", GenerationID: req.GenerationID},
-	})
+	s.brainSaid(t.Context(), types.EventBrainDecision{RequestID: req.RequestID, FollowUpOnSilence: true, GenerationID: req.GenerationID, Record: types.ConversationInput{ID: "question",
+		Record: types.ConversationRecord{Text: "補足は必要？"},
+	}})
 	s.none(t)
 }
 
@@ -186,14 +186,17 @@ func TestNamedConversationDoesNotCancelUserPlaybackFollowup(t *testing.T) {
 					s.playbackAcknowledged(ack)
 				}
 				deadline := s.silence.deadline
+				if tc.input.Sender == "" {
+					s.deliveries[tc.input.ID] = types.EventConversationDelivery{ReplyTo: sender}
+				}
 				s.record(t.Context(), tc.input)
 				req := s.next(t).(types.EventBrainRequest)
 				if req.ReplyTo() != sender {
 					t.Fatal(req)
 				}
-				s.brainSaid(t.Context(), types.ConversationInput{ID: "named-answer", Recipient: sender,
-					Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.FollowUpOnSilenceKey: true}, Record: types.ConversationRecord{Text: "外部への返答"},
-				})
+				s.brainSaid(t.Context(), types.EventBrainDecision{RequestID: req.RequestID, FollowUpOnSilence: true, Record: types.ConversationInput{ID: "named-answer", Recipient: sender,
+					Record: types.ConversationRecord{Text: "外部への返答"},
+				}})
 				s.none(t)
 				if s.silence.deadline != deadline {
 					t.Fatal("名前付き依頼が無音待ちを変更した")
@@ -216,9 +219,9 @@ func TestSilenceFailureDoesNotSpeakOrRearm(t *testing.T) {
 	s.playbackAcknowledged(ack)
 	s.silenceElapsed(t.Context())
 	req := s.next(t).(types.EventBrainRequest)
-	s.brainSaid(t.Context(), types.ConversationInput{ID: "error",
-		Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.FollowUpOnSilenceKey: true}, Record: types.ConversationRecord{Text: "エラーのため答えを用意できませんでした。", Error: "無音への応答に読み上げる本文がありません", GenerationID: req.GenerationID},
-	})
+	s.brainSaid(t.Context(), types.EventBrainDecision{RequestID: req.RequestID, FollowUpOnSilence: true, GenerationID: req.GenerationID, Record: types.ConversationInput{Error: "無音への応答に読み上げる本文がありません", ID: "error",
+		Record: types.ConversationRecord{Text: "エラーのため答えを用意できませんでした。"},
+	}})
 	s.playbackAcknowledged(ack)
 	s.silenceElapsed(t.Context())
 	s.none(t)
@@ -233,11 +236,7 @@ func TestNormalBrainReplyDefaultsToNoSilenceRequest(t *testing.T) {
 			ctx := t.Context()
 			s.handle(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{Role: types.RoleUserPost, Source: types.TextInputSource, Record: types.ConversationRecord{Text: "何時？"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}}})
 			id := s.next(t).(types.EventBrainRequest).RequestID
-			meta := map[string]any{types.BrainRequestMetadataKey: id}
-			if mode == "false" {
-				meta[types.FollowUpOnSilenceKey] = false
-			}
-			s.handle(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{Source: types.BrainSource, ID: "time", Metadata: meta, Record: types.ConversationRecord{Text: "10時です。"}, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true}}})
+			s.brainSaid(ctx, types.EventBrainDecision{RequestID: id, Record: types.ConversationInput{Source: types.BrainSource, ID: "time", Record: types.ConversationRecord{Text: "10時です。"}}})
 			response := s.next(t).(types.EventResponseRequest)
 			if response.Text != "10時です。" || response.PlaybackReplyID != "" {
 				t.Fatal(response)

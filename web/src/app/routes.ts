@@ -16,22 +16,12 @@ const routes: { screen: Exclude<Screen, 'live'>; ui: string; path: string }[] = 
   { screen: 'shell', ui: 'shell', path: '/shell' },
 ]
 
-// ツール結果の差分を受け取ったときだけ切り替える。保存済みの履歴からは復元しない。
+// 履歴の再取得では移動せず、WebSocket の画面切替メッセージだけを受け付ける。
 export function screenFromMessage(message: unknown): Screen | undefined {
-  if (!message || typeof message !== 'object' || !('type' in message) || message.type !== 'conversation_records'
-    || !('records' in message) || !Array.isArray(message.records)) return
-  let screen: Screen | undefined
-  for (const record of message.records) {
-    if (record?.role !== 'tool' || record.source !== 'navigate_screen' || record.error || typeof record.output !== 'string') continue
-    try {
-      const output = JSON.parse(record.output)
-      if (output?.requested === true && !output.error
-        && (output.screen === 'live' || routes.some(route => route.screen === output.screen))) screen = output.screen
-    } catch {
-      // 不正な結果は画面切り替えに使わない。
-    }
-  }
-  return screen
+  if (!message || typeof message !== 'object' || !('type' in message) || message.type !== 'screen_navigation'
+    || !('screen' in message)) return
+  const screen = message.screen
+  return screen === 'live' ? screen : routes.find(route => route.screen === screen)?.screen
 }
 
 // screenFromLocation は URL のクエリとパスから画面を決める。?ui= をパスより優先する。

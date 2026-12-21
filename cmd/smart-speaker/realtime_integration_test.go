@@ -609,7 +609,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	for _, record := range history.Snapshot() {
 		if record.Role == "tool" && record.Source == "send_text" {
 			toolRecords++
-			if record.TextRecord().Arguments != "" || strings.Contains(record.TextRecord().Text, audioText) || record.TextRecord().CallID != "read-aloud-once" || record.TextRecord().Output != `{"accepted":true}` {
+			if strings.Contains(record.TextRecord().Text, audioText) || !strings.HasSuffix(record.ID, "/read-aloud-once") || record.TextRecord().Text != `send_text:  → {"accepted":true}` {
 				t.Fatalf("音読の記録に本文または2回目の実行が含まれています: %+v", record)
 			}
 		}

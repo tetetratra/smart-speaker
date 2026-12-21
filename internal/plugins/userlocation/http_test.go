@@ -161,9 +161,11 @@ func TestLocationToolReadsHTTPUpdates(t *testing.T) {
 // 場所が変わったときだけ、購読可能な記録として会話へ届ける。初めての1件は前の場所がないので変化として扱う。
 func TestLocationAPIDeliversOnlyChanges(t *testing.T) {
 	var got []types.ConversationInput
+	var metadata []map[string]any
 	mux := http.NewServeMux()
-	mustNew(t, plugin.Deps{Deliver: func(_ context.Context, input types.ConversationInput) error {
+	mustNew(t, plugin.Deps{Deliver: func(ctx context.Context, input types.ConversationInput) error {
 		got = append(got, input)
+		metadata = append(metadata, types.ScheduleMetadata(ctx))
 		return nil
 	}}).RegisterHTTP(mux)
 	for _, place := range []string{"自宅", "自宅", "会社", "会社", "自宅"} {
@@ -191,7 +193,7 @@ func TestLocationAPIDeliversOnlyChanges(t *testing.T) {
 			t.Fatalf("%d件目のフラグが不正: %#v", i, input)
 		}
 		if r.Source != Source || r.Role != types.RoleSystem || r.TextRecord().Text != want[i].text || r.CreatedAt.IsZero() ||
-			r.Metadata["place"] != want[i].place || r.Metadata["previous_place"] != want[i].previous {
+			metadata[i]["place"] != want[i].place || metadata[i]["previous_place"] != want[i].previous {
 			t.Fatalf("%d件目の記録が不正: %#v", i, r)
 		}
 	}
@@ -217,8 +219,10 @@ func mustNew(t *testing.T, deps plugin.Deps) *Plugin {
 func TestLocationSurvivesRestart(t *testing.T) {
 	dir := t.TempDir()
 	var got []types.ConversationInput
-	deps := plugin.Deps{DataDir: dir, Deliver: func(_ context.Context, input types.ConversationInput) error {
+	var metadata []map[string]any
+	deps := plugin.Deps{DataDir: dir, Deliver: func(ctx context.Context, input types.ConversationInput) error {
 		got = append(got, input)
+		metadata = append(metadata, types.ScheduleMetadata(ctx))
 		return nil
 	}}
 	post := func(p *Plugin, place string) {
@@ -238,7 +242,7 @@ func TestLocationSurvivesRestart(t *testing.T) {
 	}
 	post(restarted, "自宅")
 	post(restarted, "会社")
-	if len(got) != 2 || got[1].Metadata["previous_place"] != "自宅" {
+	if len(got) != 2 || metadata[1]["previous_place"] != "自宅" {
 		t.Fatalf("届いた記録が不正: %#v", got)
 	}
 }

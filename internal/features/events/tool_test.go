@@ -16,8 +16,10 @@ func TestPublishEvent(t *testing.T) {
 	for _, respond := range []bool{false, true} {
 		t.Run(map[bool]string{false: "情報追加", true: "対応依頼"}[respond], func(t *testing.T) {
 			var got types.ConversationInput
-			tool := &Tool{Deliver: func(_ context.Context, input types.ConversationInput) error {
+			var metadata map[string]any
+			tool := &Tool{Deliver: func(ctx context.Context, input types.ConversationInput) error {
 				got = input
+				metadata = types.ScheduleMetadata(ctx)
 				return nil
 			}}
 			result, err := tool.Run(context.Background(), eventArgs(respond))
@@ -28,7 +30,7 @@ func TestPublishEvent(t *testing.T) {
 				t.Fatalf("入力の制御が不正: %#v", got)
 			}
 			r := got
-			if r.Source != Source || r.Role != types.RoleSystem || !r.External || !got.RetainTitleOnly || r.Title != "会議通知: 開始5分前" || r.TextRecord().Text != "会議開始5分前です" || r.Metadata["kind"] != "meeting_before_start" || r.Metadata["minutes"] != float64(5) {
+			if r.Source != Source || r.Role != types.RoleSystem || !r.External || !got.RetainTitleOnly || r.Title != "会議通知: 開始5分前" || r.TextRecord().Text != "会議開始5分前です" || metadata["kind"] != "meeting_before_start" || metadata["minutes"] != float64(5) {
 				t.Fatalf("記録の内容が不正: %#v", r)
 			}
 		})

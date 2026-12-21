@@ -85,21 +85,26 @@ func TestTitleUsesToolArgumentsAndIgnoresBrokenInput(t *testing.T) {
 	}
 }
 
-func TestExecutorKeepsStartTimeInLateCompletion(t *testing.T) {
+func TestExecutorKeepsReplyDestinationInLateCompletion(t *testing.T) {
 	var complete func(context.Context, types.ConversationInput) error
 	var got types.ConversationInput
+	var replyTo string
 	tool := &testTool{run: func(ctx context.Context, _ map[string]any) (map[string]any, error) {
-		complete = CompletionDelivery(ctx, func(_ context.Context, input types.ConversationInput) error { got = input; return nil })
+		complete = CompletionDelivery(ctx, func(ctx context.Context, input types.ConversationInput) error {
+			got = input
+			replyTo = types.DeliveryReplyTo(ctx)
+			return nil
+		})
 		return map[string]any{}, nil
 	}}
 	executor := New(map[string]tools.Handler{"local": tool})
 	ctx, cancel := context.WithCancel(context.Background())
-	result := executor.Execute(ctx, types.ToolRequest{Name: "local"})
+	result := executor.Execute(WithDeliveryContext(ctx, json.RawMessage(`{"reply_to":"tester"}`)), types.ToolRequest{Name: "local"})
 	cancel()
 	if err := complete(context.Background(), types.ConversationInput{ID: "done", Role: types.RoleBackground, Record: types.ConversationRecord{Text: "全出力"}}); err != nil {
 		t.Fatal(err)
 	}
-	if result.StartedAt.IsZero() || got.TextRecord().StartedAt != result.StartedAt || got.TextRecord().Text != "全出力" || !got.ModelShouldRespond || got.RetainTitleOnly {
+	if result.StartedAt.IsZero() || replyTo != "tester" || got.TextRecord().Text != "全出力" || !got.ModelShouldRespond || got.RetainTitleOnly {
 		t.Fatal(result, got)
 	}
 }

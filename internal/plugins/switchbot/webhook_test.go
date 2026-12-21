@@ -36,7 +36,9 @@ func TestMotionWebhookHandler(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []types.ConversationInput
-			handler := motionWebhookHandler(func(_ context.Context, input types.ConversationInput) error {
+			var metadata map[string]any
+			handler := motionWebhookHandler(func(ctx context.Context, input types.ConversationInput) error {
+				metadata = types.ScheduleMetadata(ctx)
 				got = append(got, input)
 				return nil
 			}, names, func() time.Time { return now })
@@ -61,8 +63,8 @@ func TestMotionWebhookHandler(t *testing.T) {
 			if r.Title != tt.wantTitle || r.TextRecord().Text != tt.wantText {
 				t.Fatalf("Title = %q、Text = %q", r.Title, r.TextRecord().Text)
 			}
-			if got, _ := r.Metadata["device_name"].(string); got != tt.wantName {
-				t.Fatalf("device_name = %q、Metadata = %#v", got, r.Metadata)
+			if got, _ := metadata["device_name"].(string); got != tt.wantName {
+				t.Fatalf("device_name = %q、Metadata = %#v", got, metadata)
 			}
 		})
 	}
@@ -145,7 +147,7 @@ func TestPluginMotionWebhook(t *testing.T) {
 				t.Fatalf("status = %d、記録の数 = %d", rec.Code, len(records))
 			}
 			// 起動時の一覧から作った表で、センサーの名前を引ける。
-			if input := <-records; input.Metadata["device_name"] != "玄関" {
+			if input := <-records; input.Title != "人を検知（玄関）" {
 				t.Fatalf("記録 = %#v", input)
 			}
 		})

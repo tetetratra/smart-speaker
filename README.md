@@ -278,7 +278,8 @@ flowchart LR
     rtIn -->|"EventVoiceDecision<br/>書き起こし・一次返答・委譲判断"| flow
     flow -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの書き起こし"| recorder
     rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録（割り込みと判定されたあとに足す）"| recorder
-    brain -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録・話す内容"| recorder
+    brain -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ツールの記録・読み上げない補足"| recorder
+    brain -->|"EventBrainDecision<br/>話す内容と応答制御"| flow
     recorder -->|"EventConversationInput<br/>保存した記録"| flow
     flow -->|"EventConversationActive<br/>会話AIが返答するか、頭脳AIに任せた"| clock
     rtIn -->|"EventConversationActive<br/>タップでの半覚醒・リマインダーからの話しかけ"| clock
@@ -290,7 +291,7 @@ flowchart LR
     brain -->|"ツール呼び出し"| toolset
     flow -->|"EventGenerationChanged<br/>割り込みによる中断の記録を依頼<br/>EventResponseRequest<br/>読み上げる本文・読み上げない補足<br/>EventVoiceTurnSettled<br/>音声発話への対応終了"| rtOut
     recorder -->|"EventConversationInput<br/>応答を求めない本人の文字入力だけ参考情報にする"| rtOut
-    recorder -->|"EventConversationInput<br/>購読可能な記録を振り分け"| scheduler
+    flow -->|"EventScheduleTrigger<br/>購読条件に使うデータ"| scheduler
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"アクションの呼び出しと結果・スクリプトの失敗"| scheduler
     scheduler -->|"EventConversationInput<br/>開始・結果・失敗・remind"| recorder
@@ -302,7 +303,8 @@ flowchart LR
     motionWebhook -->|"HTTPS<br/>送信先の登録（起動時、未登録なら）"| switchBot
     switchBot -->|"HTTPS（公開した webhook_url）<br/>機器の状態の変化"| motionWebhook
     motionWebhook -->|"Deliver<br/>人を検知した"| gateway
-    gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化・人の検知<br/>publish_event のイベント"| recorder
+    gateway -->|"EventConversationDelivery<br/>外部入力と、保存しない返答先・購読データ"| flow
+    flow -->|"EventConversationInput<br/>保存する会話の記録"| recorder
     memoryCreator -->|"Deliver<br/>メモリ化したことの通知"| gateway
     recorder -.->|"記録の保存"| historyStore
     memoryCreator <-.->|"過去の履歴が上限を超えたら<br/>古い会話の読み出し<br/>メモリ化した記録の退避"| historyStore
@@ -310,7 +312,8 @@ flowchart LR
     memoryStore -.->|"推論に渡す長期メモリ"| brain
     memoryCreator <-.->|"保存済みメモリの参照<br/>抽出結果の追加、更新、削除"| memoryStore
     recorder -->|"EventConversationRecordAdded<br/>画面に出す記録の追加"| chat
-    chat ==>|"WebSocket<br/>全記録を会話履歴へ配信<br/>ユーザーの発話を吹き出しへ、未通知の記録をホワイトボードへ表示"| browser
+    rtIn -->|"EventVoiceDecision<br/>発話と世代を吹き出しに配信"| chat
+    chat ==>|"WebSocket<br/>履歴の記録・発話の吹き出しをそれぞれ配信"| browser
     scheduler <-.->|"期限の来たスケジュールの読み出し・次回時刻の保存"| scheduleStore
 ```
 
@@ -404,7 +407,7 @@ flowchart LR
     volumeTool <-.->|"参照・切替"| volumeStore
     scheduleTool <-.->|"登録・一覧・更新・削除"| scheduleStore
     locationTool -.->|"最後に受信した場所・更新日時の参照"| locationStore
-    navigationTool ==>|"WebSocket<br/>/ws/chat の会話履歴の差分<br/>画面切替の依頼"| browser
+    navigationTool ==>|"WebSocket<br/>/ws/chat に画面切替の依頼を送る"| browser
     whiteboardTool ==>|"WebSocket<br/>会話履歴経由<br/>ホワイトボードの内容"| browser
 ```
 
@@ -533,7 +536,8 @@ sequenceDiagram
         rapi-->>brain: 構造化レスポンス<br/>text: 読み上げる完成した文章、reference: 読み上げない補足
     end
 
-    brain->>recorder: EventConversationInput<br/>用意した答えを履歴に保存させる
+    brain->>flow: EventBrainDecision<br/>答えと処理中だけ使う情報を渡す
+    flow->>recorder: EventConversationInput<br/>用意した答えを履歴に保存させる
     recorder->>flow: EventConversationInput<br/>保存した答えを渡し、今のターンへの答えとして使わせる
     flow->>rtout: EventResponseRequest（Text・Reference）<br/>本文を直接読み上げ、補足を会話に入れる
     Note over flow: ターンを終える

@@ -37,12 +37,13 @@ func (s *stage) expectBrainReply(id string) {
 	}
 }
 
-func (s *stage) trackPlayback(requestID string, record types.ConversationInput) string {
+func (s *stage) trackPlayback(decision types.EventBrainDecision) string {
+	requestID, record := decision.RequestID, decision.Record
 	if requestID == "" || requestID != s.silence.expected {
 		return ""
 	}
 	s.silence.expected = ""
-	if record.Metadata[types.FollowUpOnSilenceKey] != true || strings.TrimSpace(record.TextRecord().Text) == "" || record.TextRecord().Error != "" {
+	if !decision.FollowUpOnSilence || strings.TrimSpace(record.TextRecord().Text) == "" || record.Error != "" {
 		return ""
 	}
 	s.silence.reply = record
@@ -77,14 +78,15 @@ func (s *stage) silenceElapsed(ctx context.Context) {
 		Silence: &types.SilenceFollowup{Number: p.followups + 1, Reply: p.reply, Context: followupCtx}}})
 }
 
-func (s *stage) finishSilence(ctx context.Context, record types.ConversationInput, noReply bool) {
+func (s *stage) finishSilence(ctx context.Context, decision types.EventBrainDecision) {
+	record := decision.Record
 	p := s.silence
 	s.cancelSilence()
-	if noReply || record.Recipient != "" || record.TextRecord().Error != "" || strings.TrimSpace(record.TextRecord().Text) == "" || !s.currentPlaybackSelection(p.peerID, p.selectionRevision) || !s.cfg.Generation.IsCurrent(p.generation) {
+	if decision.NoReply || record.Recipient != "" || record.Error != "" || strings.TrimSpace(record.TextRecord().Text) == "" || !s.currentPlaybackSelection(p.peerID, p.selectionRevision) || !s.cfg.Generation.IsCurrent(p.generation) {
 		return
 	}
-	req := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, UsageFollowup: true, GenerationID: p.generation, Text: record.TextRecord().Text, Reference: record.TextRecord().Reference}
-	if record.Metadata[types.FollowUpOnSilenceKey] == true {
+	req := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, UsageFollowup: true, GenerationID: p.generation, Text: record.TextRecord().Text, Reference: decision.Reference}
+	if decision.FollowUpOnSilence {
 		s.silence.reply = record
 		s.silence.followups = p.followups + 1
 		req.PlaybackReplyID = record.ID

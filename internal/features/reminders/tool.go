@@ -41,7 +41,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	record := types.ConversationInput{ID: uuid.NewString(), Role: types.RoleSystem, Source: t.Name(), Title: title, Record: types.ConversationRecord{Text: "登録済みの次の指示を今すぐ実行してください。指示に時刻や「〜後に」などの表現があっても、新しいスケジュールの登録や内容の復唱はしないでください。\n指示: " + text}}
 	delivery := types.ExternalInput(record, raw)
 	delivery.RetainTitleOnly = true
-	if err := execution.DeliverInput(ctx, t.Deliver, delivery); err != nil {
+	if err := execution.DeliverInput(types.WithDeliveryReplyTo(ctx, raw), t.Deliver, delivery); err != nil {
 		return nil, err
 	}
 	return map[string]any{"accepted": true}, nil

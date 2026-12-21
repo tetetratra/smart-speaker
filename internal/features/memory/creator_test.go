@@ -591,7 +591,7 @@ func TestMemorizeOldKeepsRecordsWhenExtractionFails(t *testing.T) {
 	hook.MemorizeOld(context.Background(), history)
 	<-done
 	input := hook.waitNotice(t)
-	if input.TextRecord().Error != "抽出失敗" || input.UserAlreadyKnows || !input.ModelAlreadyKnows {
+	if input.Error != "抽出失敗" || input.UserAlreadyKnows || !input.ModelAlreadyKnows {
 		t.Fatal(input)
 	}
 	waitHistory(t, history, "old", "recent")

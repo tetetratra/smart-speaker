@@ -16,7 +16,7 @@ type legacyRecord struct {
 	CreatedAt               time.Time
 	Sender, Recipient       string
 	External                bool
-	Metadata                map[string]any
+	Reference, Error        string
 	Images                  []struct {
 		ID        string `json:"id"`
 		MediaType string `json:"media_type"`
@@ -72,7 +72,7 @@ func readHistory(raw []byte) (filePayload, error) {
 func (record legacyRecord) inputs() []storedRecord {
 	input := types.ConversationInput{
 		ID: record.ID, Role: record.Role, Source: record.Source, Title: record.Title, CreatedAt: record.CreatedAt,
-		Sender: record.Sender, Recipient: record.Recipient, Metadata: record.Metadata, External: record.External,
+		Sender: record.Sender, Recipient: record.Recipient, Error: record.Error, External: record.External,
 		ConversationFlags: record.ConversationFlags, Record: record.ConversationRecord,
 	}
 	// 画像だけの投稿では、旧行のIDを最初の画像の行に残す。

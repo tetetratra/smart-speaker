@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -90,15 +89,10 @@ func (s *Store) snapshotLocked() []types.ConversationInput {
 	out := make([]types.ConversationInput, 0, len(s.records)-s.firstActive)
 	for _, rec := range s.records[s.firstActive:] {
 		if !rec.Archived {
-			out = append(out, cloneInput(rec.Input))
+			out = append(out, rec.Input)
 		}
 	}
 	return out
-}
-
-func cloneInput(input types.ConversationInput) types.ConversationInput {
-	input.Metadata = maps.Clone(input.Metadata)
-	return input
 }
 
 // ConversationSnapshot は過去と今回を同じ読み出し時点から返す。
@@ -146,7 +140,7 @@ func (s *Store) AppendToConversation(input types.ConversationInput) (currentStar
 	} else {
 		currentStartID = input.ID
 	}
-	s.records = append(s.records, storedRecord{Input: cloneInput(input)})
+	s.records = append(s.records, storedRecord{Input: input})
 	return currentStartID, s.saveLocked(s.records)
 }
 
@@ -161,7 +155,7 @@ func pastConversation(records []storedRecord) []storedRecord {
 			continue
 		}
 		record.Text = ""
-		record.Reference, record.Arguments, record.Output, record.Error = "", "", "", ""
+		input.Error = ""
 		input.Record = record
 	}
 	return kept

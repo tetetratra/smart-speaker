@@ -49,7 +49,7 @@ func (s *Store) WalkOriginals(visit func(types.ConversationInput) bool) error {
 	records := s.records
 	s.mu.RUnlock()
 	for _, record := range slices.Backward(records) {
-		if !visit(cloneInput(record.Input)) {
+		if !visit(record.Input) {
 			break
 		}
 	}
