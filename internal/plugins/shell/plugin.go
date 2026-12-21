@@ -63,8 +63,6 @@ func (p *Plugin) Tools() []tools.Handler {
 
 type tool struct{ p *Plugin }
 
-func (t *tool) OmitFromPastHistory() bool { return true }
-
 func (t *tool) Name() string { return toolName }
 
 func (t *tool) Definition() map[string]any {

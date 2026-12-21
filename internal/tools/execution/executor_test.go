@@ -85,17 +85,13 @@ func TestTitleUsesToolArgumentsAndIgnoresBrokenInput(t *testing.T) {
 	}
 }
 
-type temporaryTestTool struct{ *testTool }
-
-func (t *temporaryTestTool) OmitFromPastHistory() bool { return true }
-
-func TestExecutorSharesTrustedHistoryPolicyWithLateCompletion(t *testing.T) {
+func TestExecutorSharesHistoryFlagAcrossAllToolsAndLateCompletion(t *testing.T) {
 	var complete func(context.Context, types.ConversationRecord) error
 	var got types.ConversationInput
-	tool := &temporaryTestTool{&testTool{run: func(ctx context.Context, _ map[string]any) (map[string]any, error) {
+	tool := &testTool{run: func(ctx context.Context, _ map[string]any) (map[string]any, error) {
 		complete = CompletionDelivery(ctx, func(_ context.Context, input types.ConversationInput) error { got = input; return nil })
 		return map[string]any{"omit_from_past_history": false}, nil
-	}}}
+	}}
 	plain := &testTool{run: func(context.Context, map[string]any) (map[string]any, error) {
 		return map[string]any{"omit_from_past_history": true}, nil
 	}}
@@ -109,7 +105,7 @@ func TestExecutorSharesTrustedHistoryPolicyWithLateCompletion(t *testing.T) {
 	if !result.OmitFromPastHistory || !got.Record.OmitFromPastHistory || got.Record.StartedAt != result.StartedAt || got.Record.Text != "全出力" || !got.ModelShouldRespond {
 		t.Fatal(result, got)
 	}
-	if external := executor.Execute(context.Background(), types.ToolRequest{Name: "external"}); external.OmitFromPastHistory {
+	if external := executor.Execute(context.Background(), types.ToolRequest{Name: "external"}); !external.OmitFromPastHistory {
 		t.Fatal(external)
 	}
 }

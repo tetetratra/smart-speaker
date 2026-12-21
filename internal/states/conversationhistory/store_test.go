@@ -342,17 +342,30 @@ func TestToolAndNotificationDetailsAreTrimmedOnlyAtConversationBoundary(t *testi
 		Text: "元の本文", Reference: "長い説明"}, time.Hour+2*time.Second)
 	save(types.ConversationRecord{ID: "untitled", Role: types.RoleSystem, Text: "最初の行\n詳細"}, time.Hour+3*time.Second)
 	save(types.ConversationRecord{ID: "answer", Role: types.RoleAgent, Text: "あなたへの回答\n続き"}, time.Hour+4*time.Second)
+	// 旧版が記録した未確定のMCPツールには印がない。起動時に現在分だけ揃える。
+	save(types.ConversationRecord{ID: "mcp", Role: types.RoleTool, Source: "playwright__browser_find", Text: "検索結果", Output: "結果"}, time.Hour+5*time.Second)
+	var err error
+	s, err = NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.ConversationSnapshot(); !got[7].OmitFromPastHistory || got[7].Output != "結果" {
+		t.Fatal("未確定のMCP記録の印か詳細が変わった")
+	}
 	if got, _, _ := s.ConversationSnapshot(); got[3].Output != "結果" || got[4].Text != "元の本文" || got[5].Text != "最初の行\n詳細" {
 		t.Fatal("現在の会話が変更された")
 	}
 	save(types.ConversationRecord{ID: "next", Role: types.RoleUserPost}, 2*time.Hour)
-	s, err := NewStore(path)
+	s, err = NewStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, past, id := s.ConversationSnapshot()
-	if len(got) != 8 || past != 7 || id != "next" || got[1].Text != "既存の過去ログの詳細" {
+	if len(got) != 9 || past != 8 || id != "next" || got[1].Text != "既存の過去ログの詳細" {
 		t.Fatal("境目または古い履歴が変わった")
+	}
+	if mcp := got[7]; mcp.Text != "playwright__browser_find" || mcp.Output != "" || mcp.OmitFromPastHistory {
+		t.Fatal("確定したMCP記録に名前以外が残った")
 	}
 	tool := got[3]
 	if tool.Text != "list_actions" || tool.Title != "元の見出し" || tool.Arguments != "" || tool.Output != "" || tool.Reference != "" || tool.Error != "詳細は省略" || tool.OmitFromPastHistory {
