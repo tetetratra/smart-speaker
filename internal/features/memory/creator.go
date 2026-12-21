@@ -22,9 +22,9 @@ var errPartiallyApplied = errors.New("memory operations partially applied")
 
 const (
 	// DefaultMaxHistoryBytes は、メモリ化を始める履歴の大きさの既定値。
-	DefaultMaxHistoryBytes = 500_000
+	DefaultMaxHistoryBytes = 300_000
 	// DefaultRetainHistoryBytes は、メモリ化したあとに残す履歴の大きさの上限。
-	DefaultRetainHistoryBytes = 200_000
+	DefaultRetainHistoryBytes = 100_000
 	// NoticeSource は、メモリ化したことを履歴に残す記録の Source。
 	NoticeSource = "memorize"
 )

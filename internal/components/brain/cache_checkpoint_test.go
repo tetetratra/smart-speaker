@@ -222,7 +222,7 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 	start := time.Unix(2, 0)
 	for _, r := range []types.ConversationRecord{
 		{ID: "one", Role: types.RoleUser, Text: "残す内容", CreatedAt: start},
-		{ID: "temp", Role: types.RoleTool, Text: "取り除く応答", CreatedAt: start.Add(time.Second), OmitFromPastHistory: true},
+		{ID: "temp", Role: types.RoleTool, Source: "list_actions", Text: "取り除く応答", CreatedAt: start.Add(time.Second), OmitFromPastHistory: true},
 	} {
 		if err := cfg.History.Append(r); err != nil {
 			t.Fatal(err)
@@ -265,7 +265,7 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 	}
 	s.checkpoint.commit(checkpoint)
 	first := toParts(raw)
-	if first[2]["prompt_cache_breakpoint"] == nil {
+	if first[3]["prompt_cache_breakpoint"] == nil {
 		t.Fatal(first)
 	}
 	cfg.History, err = conversationhistory.NewStore(path)
@@ -281,11 +281,11 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	resumed := toParts(restarted)
-	if !reflect.DeepEqual(first[:3], resumed[:3]) || resumed[3]["prompt_cache_breakpoint"] == nil || !strings.Contains(resumed[len(resumed)-1]["text"].(string), "遅れて来た全文") {
+	if !reflect.DeepEqual(first[:4], resumed[:4]) || resumed[4]["prompt_cache_breakpoint"] == nil || !strings.Contains(resumed[len(resumed)-1]["text"].(string), "遅れて来た全文") {
 		t.Fatal(resumed)
 	}
 	fresh.checkpoint.commit(thirdCheckpoint)
-	if err := cfg.History.Append(types.ConversationRecord{ID: "temp2", Role: types.RoleTool, Text: "二度目に取り除く結果", CreatedAt: second.Add(3 * time.Second), OmitFromPastHistory: true}); err != nil {
+	if err := cfg.History.Append(types.ConversationRecord{ID: "temp2", Role: types.RoleTool, Source: "list_memories", Text: "二度目に取り除く結果", CreatedAt: second.Add(3 * time.Second), OmitFromPastHistory: true}); err != nil {
 		t.Fatal(err)
 	}
 	_, beforeThird, err := fresh.prompt(types.BrainRequest{}, settings)
@@ -301,7 +301,7 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	rollover := toParts(third)
-	if !reflect.DeepEqual(first[:3], rollover[:3]) || rollover[4]["prompt_cache_breakpoint"] == nil || strings.Contains(string(third), "二度目に取り除く結果") {
+	if !reflect.DeepEqual(first[:4], rollover[:4]) || rollover[6]["prompt_cache_breakpoint"] == nil || strings.Contains(string(third), "二度目に取り除く結果") {
 		t.Fatal(rollover)
 	}
 

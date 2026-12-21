@@ -107,10 +107,8 @@ export function Whiteboard({ tools, pastTools, speech, history = false }: { tool
                       src={apiURL(`/api/conversation/images/${image.id}`)} alt="会話に添付した画像" loading="lazy" />)}
                   </> : <>
                     <p>{new Date(event.timestamp).toLocaleString('ja-JP')}{entry.error && '（失敗）'}<br />呼び出しID: {entry.call_id || '（なし）'}</p>
-                    <h3>引数</h3>
-                    <pre>{prettyJSON(entry.arguments)}</pre>
-                    <h3>レスポンス</h3>
-                    <pre>{prettyJSON(entry.output)}</pre>
+                    {entry.arguments && <><h3>引数</h3><pre>{prettyJSON(entry.arguments)}</pre></>}
+                    {entry.output && <><h3>レスポンス</h3><pre>{prettyJSON(entry.output)}</pre></>}
                   </>}
                 </div>
               </details>

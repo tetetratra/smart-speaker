@@ -264,9 +264,9 @@ func TestPassiveEventsLeaveConversationOpenUntilAnInput(t *testing.T) {
 	if err := s.Append(types.ConversationRecord{ID: "next", Role: types.RoleUserPost, CreatedAt: start.Add(ChunkGap + 2*time.Second)}); err != nil {
 		t.Fatal(err)
 	}
-	if got, past, boundary := s.ConversationSnapshot(); len(got) != 3 || past != 2 || boundary != "next" || got[1].ID != "notice" {
+	if got, past, boundary := s.ConversationSnapshot(); len(got) != 4 || past != 3 || boundary != "next" || got[1].ID != "detail" || got[1].OmitFromPastHistory || got[2].ID != "notice" {
 		t.Fatal(got, past, boundary)
-	} else if chunks := SplitChunks(got); len(chunks) != 2 || len(chunks[0]) != 2 {
+	} else if chunks := SplitChunks(got); len(chunks) != 2 || len(chunks[0]) != 3 {
 		t.Fatal(chunks)
 	}
 }
@@ -318,5 +318,47 @@ func TestPastHistoryDropsOnlyDuplicatedBrainDetail(t *testing.T) {
 	want := []string{"first", "s1", "s2", "partial", "s3", "voice", "external", "old", "next"}
 	if !slices.Equal(ids, want) || past != len(want)-1 || boundary != "next" || records[1].ResponseAuthor != types.ResponseAuthorBrain {
 		t.Fatal(ids, past, boundary)
+	}
+}
+
+func TestToolAndNotificationDetailsAreTrimmedOnlyAtConversationBoundary(t *testing.T) {
+	s, path := newTestStore(t)
+	first := time.Unix(10, 0)
+	save := func(record types.ConversationRecord, delta time.Duration) {
+		t.Helper()
+		record.CreatedAt = first.Add(delta)
+		if err := s.Append(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(types.ConversationRecord{ID: "first", Role: types.RoleUserPost}, 0)
+	save(types.ConversationRecord{ID: "old", Role: types.RoleTool, Source: "old_tool", Text: "既存の過去ログ"}, time.Second)
+	save(types.ConversationRecord{ID: "new", Role: types.RoleUserPost, Text: "ユーザーの発話"}, time.Hour)
+	// 以前の形式の過去履歴が同居する場合も、次の境目で遡って編集しない。
+	s.records[1].Text = "既存の過去ログの詳細"
+	save(types.ConversationRecord{ID: "tool", Role: types.RoleTool, Source: "list_actions", Title: "元の見出し",
+		Text: "長い結果", Arguments: "引数", Output: "結果", Reference: "補足", Error: "元のエラー詳細", OmitFromPastHistory: true}, time.Hour+time.Second)
+	save(types.ConversationRecord{ID: "notice", Role: types.RoleSystem, Source: "switchbot_light", Title: "明るさ 2/20",
+		Text: "元の本文", Reference: "長い説明"}, time.Hour+2*time.Second)
+	save(types.ConversationRecord{ID: "untitled", Role: types.RoleSystem, Text: "最初の行\n詳細"}, time.Hour+3*time.Second)
+	save(types.ConversationRecord{ID: "answer", Role: types.RoleAgent, Text: "あなたへの回答\n続き"}, time.Hour+4*time.Second)
+	if got, _, _ := s.ConversationSnapshot(); got[3].Output != "結果" || got[4].Text != "元の本文" || got[5].Text != "最初の行\n詳細" {
+		t.Fatal("現在の会話が変更された")
+	}
+	save(types.ConversationRecord{ID: "next", Role: types.RoleUserPost}, 2*time.Hour)
+	s, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, past, id := s.ConversationSnapshot()
+	if len(got) != 8 || past != 7 || id != "next" || got[1].Text != "既存の過去ログの詳細" {
+		t.Fatal("境目または古い履歴が変わった")
+	}
+	tool := got[3]
+	if tool.Text != "list_actions" || tool.Title != "元の見出し" || tool.Arguments != "" || tool.Output != "" || tool.Reference != "" || tool.Error != "詳細は省略" || tool.OmitFromPastHistory {
+		t.Fatal("ツールの詳細が残っているか見出しが変わった")
+	}
+	if got[4].Title != "明るさ 2/20" || got[4].Text != got[4].Title || got[4].Reference != "" || got[5].Text != "最初の行" || got[2].Text != "ユーザーの発話" || got[6].Text != "あなたへの回答\n続き" {
+		t.Fatal("通知が短縮されていないか、会話本文が変わった")
 	}
 }

@@ -630,13 +630,13 @@ func TestSelectOldUsesDefaultByteLimit(t *testing.T) {
 	hook := newMemorizeHook(t, creator, 0)
 	record := at("old", 30*24*time.Hour)
 	overhead := conversation.HistoryBytes([]types.ConversationRecord{record})
-	record.Text += strings.Repeat("a", 500_000-overhead)
+	record.Text += strings.Repeat("a", 300_000-overhead)
 	if got := hook.selectOld([]types.ConversationRecord{record}); len(got) != 0 {
-		t.Fatal("50万バイトちょうどの履歴をメモリ化しました")
+		t.Fatal("30万バイトちょうどの履歴をメモリ化しました")
 	}
 	record.Text += "a"
 	if got := recordIDs(hook.selectOld([]types.ConversationRecord{record})); !slices.Equal(got, []string{"old"}) {
-		t.Fatalf("50万バイトを超えた履歴の対象 = %v", got)
+		t.Fatalf("30万バイトを超えた履歴の対象 = %v", got)
 	}
 }
 
@@ -647,12 +647,12 @@ func TestDefaultMemorizationArchivesWholeChunksDownToTarget(t *testing.T) {
 		record.Text += strings.Repeat("x", total-overhead)
 		return record
 	}
-	// 先頭の塊だけでは20万バイトを超えるので、次の塊も丸ごと退避する。
+	// 先頭の塊だけでは10万バイトを超えるので、次の塊も丸ごと退避する。
 	inputs := []types.ConversationRecord{
-		sized("old", 4*time.Hour, 300_000),
+		sized("old", 4*time.Hour, 200_000),
 		sized("middle-1", 3*time.Hour, 60_000),
 		sized("middle-2", 3*time.Hour-time.Minute, 40_001),
-		sized("past", 2*time.Hour, 150_000),
+		sized("past", 2*time.Hour, 75_000),
 		sized("current", time.Hour, 500_000),
 	}
 	history := newTestHistory(t, inputs...)
@@ -664,8 +664,8 @@ func TestDefaultMemorizationArchivesWholeChunksDownToTarget(t *testing.T) {
 		t.Fatalf("抽出対象 = %v", got)
 	}
 	records, pastCount, _ := history.ConversationSnapshot()
-	if got := conversation.HistoryBytes(records[:pastCount]); got != 150_000 {
-		t.Fatalf("退避後の過去の履歴 = %d B、期待 150000 B", got)
+	if got := conversation.HistoryBytes(records[:pastCount]); got != 75_000 {
+		t.Fatalf("退避後の過去の履歴 = %d B、期待 75000 B", got)
 	}
 	var originals []string
 	if err := history.WalkOriginals(func(record types.ConversationRecord) bool {
@@ -693,7 +693,7 @@ func TestOldPhotoContributesOnlyItsReferenceToHistoryLimit(t *testing.T) {
 	record := at("old-photo", time.Hour)
 	record.Images = []types.ConversationImage{{ID: "c2b15519-607f-4a43-9e76-a90b2bff3567", Size: 600_000}}
 	overhead := conversation.HistoryReferenceBytes([]types.ConversationRecord{record})
-	record.Text += strings.Repeat("a", 500_000-overhead)
+	record.Text += strings.Repeat("a", 300_000-overhead)
 	if got := hook.selectOld([]types.ConversationRecord{record}); len(got) != 0 {
 		t.Fatal("画像本体のサイズで上限を超えたと判定してはいけません")
 	}
