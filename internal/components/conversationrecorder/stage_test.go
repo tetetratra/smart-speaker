@@ -195,7 +195,7 @@ func TestLateTemporaryResultForwardsFullInputButDoesNotEnterHistory(t *testing.T
 		return nextForwarded(s).(types.EventConversationInput)
 	}
 	bring(types.ConversationRecord{ID: "old", Role: types.RoleUserPost, Text: "元の会話", CreatedAt: start})
-	bring(types.ConversationRecord{ID: "started", Role: types.RoleTool, Source: "run_shell", Text: "受付", OmitFromPastHistory: true, StartedAt: start.Add(time.Second), CreatedAt: start.Add(time.Second)})
+	bring(types.ConversationRecord{ID: "started", RetainTitleOnly: true, Title: "run_shell", Role: types.RoleTool, Source: "run_shell", Text: "受付", OmitFromPastHistory: true, StartedAt: start.Add(time.Second), CreatedAt: start.Add(time.Second)})
 	bring(types.ConversationRecord{ID: "new", Role: types.RoleUserPost, Text: "新しい会話", CreatedAt: start.Add(conversationhistory.ChunkGap)})
 	done := bring(types.ConversationRecord{ID: "done", Role: types.RoleBackground, Text: "切り詰めない全出力", OmitFromPastHistory: true, StartedAt: start.Add(time.Second), CreatedAt: start.Add(conversationhistory.ChunkGap + 2*time.Second)})
 	if !done.ModelShouldRespond || done.Record.Text != "切り詰めない全出力" || !strings.Contains(done.Record.Metadata["context"].(string), "sample-peer") {

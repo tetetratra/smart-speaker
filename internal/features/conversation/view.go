@@ -34,6 +34,9 @@ func RecordMessage(record types.ConversationRecord) map[string]any {
 	if record.ResponseAuthor != "" {
 		message["response_author"] = record.ResponseAuthor
 	}
+	if record.RetainTitleOnly {
+		message["retain_title_only"] = true
+	}
 	if record.OmitFromPastHistory {
 		message["omit_from_past_history"] = true
 	}

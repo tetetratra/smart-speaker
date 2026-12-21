@@ -79,12 +79,6 @@ func NewStore(path string) (*Store, error) {
 			store.currentStart = i
 		}
 	}
-	// 旧版のまま未確定だったツール記録にも、次の会話に向けた既存の印を揃える。
-	for i := store.currentStart; i < len(store.records); i++ {
-		if store.records[i].Role == types.RoleTool {
-			store.records[i].OmitFromPastHistory = true
-		}
-	}
 	return store, nil
 }
 
@@ -168,7 +162,7 @@ func (s *Store) AppendToConversation(record types.ConversationRecord) (visible b
 		currentStartID = current.ID
 		// 開始が前の会話だった、遅着の完了通知だけを持ち越さない。
 		// 実行記録そのものは、開始時刻と記録順が前後しても残す。
-		if record.Role != types.RoleTool && record.OmitFromPastHistory && !record.StartedAt.IsZero() && record.StartedAt.Before(current.CreatedAt) {
+		if !record.RetainTitleOnly && record.OmitFromPastHistory && !record.StartedAt.IsZero() && record.StartedAt.Before(current.CreatedAt) {
 			return false, currentStartID, nil
 		}
 		if startsConversation(record) && record.CreatedAt.Sub(s.lastConversationActivity()) >= ChunkGap {
@@ -203,7 +197,7 @@ func pastConversation(records []storedRecord) []storedRecord {
 	}
 	normalize := func(text string) string { return strings.Join(strings.Fields(text), "") }
 	kept := slices.DeleteFunc(slices.Clone(records), func(record storedRecord) bool {
-		if record.OmitFromPastHistory && record.Role != types.RoleTool {
+		if record.OmitFromPastHistory && !record.RetainTitleOnly {
 			return true
 		}
 		delivery := spoken[record.ID]
@@ -215,29 +209,16 @@ func pastConversation(records []storedRecord) []storedRecord {
 	})
 	for i := range kept {
 		record := &kept[i]
-		switch record.Role {
-		case types.RoleTool:
-			if !record.OmitFromPastHistory {
-				continue
-			}
-			record.Text = record.Source
-			record.Reference, record.Arguments, record.Output = "", "", ""
-			record.OmitFromPastHistory = false
-			if record.Error != "" {
-				record.Error = "詳細は省略"
-			}
-		case types.RoleSystem:
-			title := strings.TrimSpace(record.Title)
-			if title == "" {
-				title, _, _ = strings.Cut(record.Text, "\n")
-				title = strings.TrimSpace(title)
-			}
-			if title != "" {
-				record.Text, record.Reference = title, ""
-				if record.Error != "" {
-					record.Error = "詳細は省略"
-				}
-			}
+		// 本文を残す発言などは変更しない。詳細を落とす記録には、発行元が作った見出しだけを残す。
+		if !record.RetainTitleOnly {
+			continue
+		}
+		record.Text = record.Title
+		record.Reference, record.Arguments, record.Output = "", "", ""
+		record.OmitFromPastHistory = false
+		record.RetainTitleOnly = false
+		if record.Error != "" {
+			record.Error = "詳細は省略"
 		}
 	}
 	return kept

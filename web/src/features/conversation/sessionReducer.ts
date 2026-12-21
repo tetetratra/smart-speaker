@@ -191,7 +191,7 @@ function reduceRecords(state: SessionState, records: ConversationRecord[], start
     for (const [id, record] of merged) {
       if (id === start) break
       // ツールの行はサーバーの履歴にも名前が残る。ライブ画面は受信済みの表示を消さない。
-      if (record.omit_from_past_history && record.role !== 'tool') merged.delete(id)
+      if (record.omit_from_past_history && !record.retain_title_only) merged.delete(id)
     }
   }
   return { ...next, records: merged, currentConversationStartId: start ?? state.currentConversationStartId }

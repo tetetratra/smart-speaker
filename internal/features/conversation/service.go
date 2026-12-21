@@ -41,7 +41,7 @@ func (s *Service) Submit(ctx context.Context, sender, text string) (time.Time, e
 	}
 	accepted := time.Now().UTC()
 	err := s.Deliver(ctx, types.ConversationInput{
-		Record:             types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: "http", Sender: sender, Text: text, CreatedAt: accepted, External: true},
+		Record:             types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: "http", Sender: sender, Title: sender + "から", Text: text, CreatedAt: accepted, External: true},
 		ModelShouldRespond: true,
 	})
 	return accepted, err
@@ -71,10 +71,14 @@ func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespon
 			return time.Time{}, err
 		}
 	}
+	subject := text
+	if subject == "" {
+		subject = "画像のみ"
+	}
 	accepted := time.Now().UTC()
 	err := s.Deliver(ctx, types.ConversationInput{
 		Record: types.ConversationRecord{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost,
-			Source: types.TextInputSource, Text: text, Images: images, CreatedAt: accepted},
+			Source: types.TextInputSource, Title: "ユーザー: " + subject, Text: text, Images: images, CreatedAt: accepted},
 		ModelShouldRespond: modelShouldRespond,
 		RealtimeContext:    !modelShouldRespond && text != "",
 	})

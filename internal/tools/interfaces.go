@@ -15,7 +15,7 @@ type DefinitionProvider interface {
 	Definition() map[string]any
 }
 
-// TitleProvider は画面の履歴に添える任意のタイトルを提供します。
+// TitleProvider は完成したツール見出しに添える、任意の件名を提供します。
 type TitleProvider interface {
 	Title(args map[string]any) string
 }

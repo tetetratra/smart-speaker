@@ -221,7 +221,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				// 音声から委譲された場合だけ、待機を解除するための背景記録を流す。
 				s.emit(ctx, types.ConversationRecord{
 					ID: "brain/" + req.RequestID + "/no-reply", Role: types.RoleBackground,
-					Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(), GenerationID: req.GenerationID, OmitFromPastHistory: true,
+					Title: types.BrainSource, Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(), GenerationID: req.GenerationID, OmitFromPastHistory: true,
 					Metadata: map[string]any{types.BrainRequestMetadataKey: req.RequestID, types.BrainNoReplyMetadataKey: true},
 				}, true)
 				return
@@ -272,7 +272,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			}
 			log.Printf("brain: 依頼 %s ツール %s 引数=%s 結果=%s", req.RequestID, c.Name, arguments, head(output))
 			// ツールの実行はユーザーがまだ知らないので、画面に出す。
-			s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool, Text: c.Name + ": " + arguments + " → " + output,
+			s.emit(ctx, types.ConversationRecord{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool, RetainTitleOnly: true, Text: c.Name + ": " + arguments + " → " + output,
 				GenerationID: req.GenerationID, Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)),
 				CallID: c.CallID, StartedAt: result.StartedAt, OmitFromPastHistory: result.OmitFromPastHistory, Arguments: arguments, Output: output, Error: types.OutputError(output)}, false)
 			if readAloud != "" && types.OutputError(output) == "" {
@@ -349,7 +349,11 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 		}
 	}
 	log.Printf("brain: 依頼 %s 応答 %q", req.RequestID, text)
-	s.emit(ctx, types.ConversationRecord{ID: id, Role: types.RoleBackground, Text: text, Reference: reference, Error: responseError,
+	title := types.BrainSource
+	if recipient != "" {
+		title = recipient + "宛て"
+	}
+	s.emit(ctx, types.ConversationRecord{ID: id, Role: types.RoleBackground, Title: title, Text: text, Reference: reference, Error: responseError,
 		Sender: types.BrainSource, Recipient: recipient, GenerationID: req.GenerationID, Source: types.BrainSource, Metadata: metadata, CreatedAt: time.Now()}, false)
 }
 

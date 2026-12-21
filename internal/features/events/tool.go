@@ -54,7 +54,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	// 発行する入力への対応は引数で決める。呼び出し元スケジュールの実行結果を
 	// 発話させないためのhistory_onlyを、この入力には引き継がない。
 	if err := t.Deliver(ctx, types.ConversationInput{
-		Record:             types.ConversationRecord{Role: types.RoleSystem, Source: Source, Title: input.Title, Text: input.Text, Metadata: metadata, External: true},
+		Record:             types.ConversationRecord{Role: types.RoleSystem, RetainTitleOnly: true, Source: Source, Title: input.Title, Text: input.Text, Metadata: metadata, External: true},
 		ModelShouldRespond: *input.ModelShouldRespond,
 		Subscribable:       true,
 	}); err != nil {
@@ -70,7 +70,7 @@ func (t *Tool) Definition() map[string]any {
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"title":                map[string]any{"type": "string", "description": "画面に表示する件名。件名がなければ空文字列。"},
+				"title":                map[string]any{"type": "string", "description": "発行元が「イベント名: 見出し」の形式で組み立てた、画面にそのまま表示するタイトル。例: 会議通知: 開始5分前。"},
 				"text":                 map[string]any{"type": "string", "description": "AIに渡すイベントの本文。AIの判断に必要な情報はすべてここに含める。"},
 				"metadata":             map[string]any{"type": "string", "description": "購読スケジュールの条件判定に使うJSONオブジェクトの文字列。例: {\"kind\":\"meeting_before_start\",\"calendar_event_id\":\"abc\"}。データがなければ{}。AIには本文だけが渡る。"},
 				"model_should_respond": map[string]any{"type": "boolean", "description": "このイベントにAIの判断・対応が必要ならtrue。情報追加と購読スケジュールの実行だけならfalse。"},

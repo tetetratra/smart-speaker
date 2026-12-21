@@ -79,10 +79,10 @@ func locationChangedInput(current Record, previous *Record) types.ConversationIn
 		previousPlace = previous.Place
 	}
 	record := types.ConversationRecord{
-		ID:        "location/" + uuid.NewString(),
-		Role:      types.RoleSystem,
+		ID:   "location/" + uuid.NewString(),
+		Role: types.RoleSystem, RetainTitleOnly: true,
 		Source:    Source,
-		Title:     current.Place,
+		Title:     "現在地：" + current.Place,
 		Text:      text,
 		Metadata:  map[string]any{"place": current.Place, "previous_place": previousPlace},
 		CreatedAt: current.UpdatedAt.In(time.Local),
