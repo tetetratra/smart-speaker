@@ -89,7 +89,7 @@ export function SettingsScreen(props: {
           <MCPServerList />
         </SettingsSection>
         <SettingsSection title="シェル実行環境">
-          <button className="live-control-btn" onClick={onOpenShell}>設定とフォルダを見る</button>
+          <button className="live-control-btn" onClick={onOpenShell}>Nix設定と永続フォルダを見る</button>
         </SettingsSection>
       </div>
     </PageLayout>
