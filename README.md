@@ -95,6 +95,7 @@ docker compose up --build
 │   │   ├── reminders/             # 頭脳AIへの対応依頼
 │   │   ├── schedules/             # スケジュールの設定と発火判定
 │   │   ├── screenoperation/       # 画面操作の会話記録
+│   │   ├── screenupdates/         # 会話 WebSocket で画面に設定と更新通知を配信
 │   │   ├── theme/                 # 画面の配色設定
 │   │   ├── ttsselection/          # 読み上げ音声の選択
 │   │   ├── wakemode/              # まどろみ状態の管理
@@ -355,11 +356,11 @@ flowchart LR
     ttsTool <-.->|"選択肢と現在値の取得・切替"| ttsSelectionStore
     displayTool <-.->|"参照・切替"| displayStore
     themeTool <-.->|"切替"| themeStore
-    themeStore <==>|"WebSocket<br/>/ws/theme<br/>接続時・変更時の配信、画面からの変更"| browser
     volumeTool <-.->|"参照・切替"| volumeStore
-    volumeStore <==>|"WebSocket<br/>/ws/playback-volume<br/>接続時・変更時の配信、画面からの変更"| browser
     scheduleTool <-.->|"登録・一覧・更新・削除"| scheduleStore
     locationTool -.->|"最後に受信した場所・更新日時の参照"| locationStore
+    screenUpdates["画面への設定配信"] <==>|"購読・設定変更"| wakeModeStore & themeStore & volumeStore
+    screenUpdates <==>|"WebSocket /ws/chat<br/>接続時と変更時の設定配信・画面からの設定変更"| browser
     navigationTool ==>|"WebSocket<br/>/ws/chat の会話履歴の差分<br/>画面切替の依頼"| browser
     whiteboardTool ==>|"WebSocket<br/>会話履歴経由<br/>ホワイトボードの内容"| browser
 ```
@@ -369,11 +370,12 @@ flowchart LR
 ```mermaid
 flowchart LR
     subgraph app["App 画面をまたぐ状態"]
-        voice["useVoiceSession<br/>音声接続"]
+        voice["useVoiceSession<br/>会話と画面の接続"]
         wake["useWakeMode<br/>まどろみ設定"]
         theme["useTheme<br/>画面の色（html の data-theme）"]
         volume["usePlaybackVolume<br/>再生音量"]
         state[("sessionReducer<br/>会話の状態")]
+        screenUpdates["画面の設定・更新通知を振り分ける"]
     end
     subgraph io["React の外の音声接続"]
         session["createVoiceSession<br/>接続の管理"]
@@ -395,9 +397,6 @@ flowchart LR
     subgraph server["サーバー"]
         chat{{"wschat<br/>/ws/chat"}}
         rtc{{"rtcpeer・rtcout<br/>音声の送受信"}}
-        wsWake{{"/ws/wake-mode<br/>まどろみ設定"}}
-        wsTheme{{"/ws/theme<br/>画面の色・表示中の画面の更新通知"}}
-        wsVolume{{"/ws/playback-volume<br/>再生音量"}}
         httpAPI{{"HTTP API<br/>/api/*"}}
         oauthMCP{{"/oauth/mcp/*<br/>MCP サーバーの認可"}}
     end
@@ -417,12 +416,11 @@ flowchart LR
 
     socket <==>|"ServerMessage<br/>会話の記録・読み上げの進み・音声接続の取り決め<br/>displays・select_display・set_display_name<br/>端末の一覧・会話する端末の選択・この端末の名前<br/>（名前は cookie に保存し、接続時にも送る）"| chat
     peer <==>|"マイク音声・応答音声"| rtc
-    wake <==>|"wake_mode・set_wake_mode<br/>まどろみ設定の配信・切替"| wsWake
     wake ==>|"requestJSON<br/>/api/wake-mode・/api/wake-mode/wake<br/>半覚醒にする"| httpAPI
-    theme <==>|"theme・set_theme<br/>画面の色の配信・切替"| wsTheme
-    shellView["シェル実行環境画面"] <==>|"表示中だけ状態の変更を購読"| wsTheme
+    voice <==>|"画面のメッセージ"| screenUpdates
+    screenUpdates <==>|"設定の配信・変更"| wake & theme & volume
+    shellView["シェル実行環境画面"] <==>|"表示中だけ更新通知を購読"| screenUpdates
     shellView ==>|"GET /api/shell/status で最新の状態を取得"| httpAPI
-    volume <==>|"playback_volume・set_playback_volume<br/>再生音量の配信・変更"| wsVolume
     settings <==>|"requestJSON<br/>/api/tts・/api/mcp/servers"| httpAPI
     settings ==>|"location.href<br/>/oauth/mcp/start?server=…<br/>認可を始める（画面ごと移動し、終わると設定画面へ戻る）"| oauthMCP
     pages <==>|"requestJSON<br/>/api/memories・/api/schedules・/api/actions・/api/switchbot/scenes"| httpAPI

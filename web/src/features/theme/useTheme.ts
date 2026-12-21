@@ -1,28 +1,36 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { useScreenSocket } from '../../shared/useScreenSocket'
+import type { ScreenConnection } from '../../shared/useMessageListeners'
 
 export type ThemeMode = 'light' | 'dark'
 
 export type ThemeState = {
-  // サーバーとつながっていない間は undefined。
+  // 切断しても最後に受け取ったテーマを表示する。初回の受信までは undefined。
   mode?: ThemeMode
+  canSave: boolean
   error: string
   save: (mode: ThemeMode) => void
 }
 
 // 画面の色をサーバーから購読し、<html data-theme> に反映する。
-// スケジュールなどで切り替わったときも、すべての画面に同じ値が届く。
-export function useTheme(screen: ReturnType<typeof useScreenSocket>): ThemeState {
+export function useTheme({ connected, listen, send }: ScreenConnection): ThemeState {
   const [mode, setMode] = useState<ThemeMode>()
+  const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => screen.listen(next => {
-    // つなぎ直す間は最後に届いた色のままにする。
-    if (!next) { setError('テーマ設定に再接続しています'); return }
-    if (next.type !== 'theme' || (next.mode !== 'light' && next.mode !== 'dark')) return
-    setMode(next.mode)
-    setError(next.error || '')
-  }), [screen])
-
+  useEffect(() => listen('theme', ({ mode: next }) => {
+    if (next !== 'light' && next !== 'dark') return
+    setMode(next)
+    setReady(true)
+  }), [listen])
+  useEffect(() => listen('theme_result', ({ mode: next, error: message }) => {
+    if (next === 'light' || next === 'dark') setMode(next)
+    setError(typeof message === 'string' ? message : '')
+  }), [listen])
+  useEffect(() => {
+    if (!connected) {
+      setReady(false)
+      setError('')
+    }
+  }, [connected])
   useEffect(() => {
     if (!mode) return
     document.documentElement.dataset.theme = mode
@@ -31,9 +39,10 @@ export function useTheme(screen: ReturnType<typeof useScreenSocket>): ThemeState
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background)
   }, [mode])
 
+  const canSave = connected && ready
   const save = useCallback((next: ThemeMode) => {
-    screen.send({ type: 'set_theme', mode: next })
-  }, [screen])
+    if (canSave) send({ type: 'set_theme', mode: next })
+  }, [canSave, send])
 
-  return { mode, error, save }
+  return { mode, canSave, error, save }
 }

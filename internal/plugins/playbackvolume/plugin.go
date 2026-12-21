@@ -1,12 +1,11 @@
 // Package playbackvolume は、接続中の全端末で共通の再生音量を扱うプラグイン。
 //
-// AI ツール set_playback_volume・get_playback_volume と、画面との同期用の WebSocket（/ws/playback-volume）を持つ。
+// AI ツール set_playback_volume・get_playback_volume と、会話 WebSocket を使った画面との同期を持つ。
 // 音量はデータの置き場所（Deps.DataDir）の playback-volume.json に保存し、再起動後も引き継ぐ。
 // 倍率は画面側で音声に掛ける（web/src/plugins/playbackvolume）。
 package playbackvolume
 
 import (
-	"net/http"
 	"path/filepath"
 
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
@@ -36,8 +35,4 @@ func (p *Plugin) Name() string { return "playbackvolume" }
 
 func (p *Plugin) Tools() []tools.Handler {
 	return []tools.Handler{&Tool{Store: p.store}, &GetTool{Store: p.store}}
-}
-
-func (p *Plugin) RegisterHTTP(mux *http.ServeMux) {
-	registerWebSocket(mux, p.store, p.operations)
 }

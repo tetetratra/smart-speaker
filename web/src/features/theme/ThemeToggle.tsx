@@ -4,7 +4,7 @@ import './ThemeToggle.css'
 
 // ダークにするかを切り替えるトグル。結果はサーバーから全画面に届くので、ここでは送るだけ。
 export function ThemeToggle({ state }: { state: ThemeState }) {
-  const { mode, error, save } = state
+  const { mode, canSave, error, save } = state
   const dark = mode === 'dark'
   return (
     <div className="theme-toggle">
@@ -14,7 +14,7 @@ export function ThemeToggle({ state }: { state: ThemeState }) {
         aria-label="ダーク"
         aria-checked={dark}
         className="live-control-btn"
-        disabled={!mode}
+        disabled={!canSave}
         onClick={() => save(dark ? 'light' : 'dark')}
       >
         <span className={`live-toggle-switch ${dark ? 'on' : ''}`} aria-hidden="true" />

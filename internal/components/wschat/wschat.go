@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/tetetratra/smart-speaker/internal/features/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
+	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"nhooyr.io/websocket"
 	"nhooyr.io/websocket/wsjson"
 
@@ -27,7 +28,7 @@ import (
 // pushes graph events to the connected client, and receives WebRTC signaling
 // messages from the client.
 // displays には接続した端末を登録し、端末の一覧と選択の変更を各接続へ送る。nil なら端末を扱わない。
-func NewStage(mux *http.ServeMux, displays *display.Store, operations screenoperation.Recorder, frontendVersion string) *graph.Stage {
+func NewStage(mux *http.ServeMux, displays *display.Store, operations screenoperation.Recorder, frontendVersion string, screens screenupdates.Config) *graph.Stage {
 	holder := &connHolder{}
 	c := &chatWS{
 		upstream:        make(chan types.Event),
@@ -36,6 +37,7 @@ func NewStage(mux *http.ServeMux, displays *display.Store, operations screenoper
 		displays:        displays,
 		operations:      operations,
 		frontendVersion: frontendVersion,
+		screens:         screens,
 	}
 	mux.HandleFunc("/ws/chat", c.handleWS)
 	c.node = &graph.Stage{
@@ -107,6 +109,7 @@ func (h *connHolder) clearAll() {
 
 type chatWS struct {
 	frontendVersion string
+	screens         screenupdates.Config
 	node            *graph.Stage
 	upstream        chan types.Event
 	downstream      chan types.Event
@@ -249,6 +252,14 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			c.holder.remove(connID)
 		}
 	}()
+	screen := c.screens.Open(r, func(message map[string]any) {
+		writeCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := wsjson.Write(writeCtx, conn, message); err != nil {
+			conn.CloseNow()
+		}
+	})
+	defer screen.Close()
 	// joined は、この接続を端末として一覧に載せたか。マイクを取れて offer が届いてから載せる。
 	// 接続しただけで載せると、マイクを取れない端末や許可を待っている端末が「最後に接続した端末」として会話を受け持ち、無音になるため。
 	joined := false
@@ -289,6 +300,9 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 		}
 		if err := json.Unmarshal(data, &msg); err != nil {
 			log.Printf("wschat client message parse error: %v", err)
+			continue
+		}
+		if screen.Handle(msg.Type, data) {
 			continue
 		}
 		if msg.Type == "playback_ack" {

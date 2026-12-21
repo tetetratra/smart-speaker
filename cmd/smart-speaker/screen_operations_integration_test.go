@@ -100,6 +100,17 @@ func TestScreenOperationsAreSavedAndBroadcastWithoutStartingAI(t *testing.T) {
 		t.Cleanup(func() { conn.CloseNow() })
 		return conn
 	}
+	// 旧パスは WebSocket を受け付けない。ブラウザーと同じ公開ハンドラーで確かめる。
+	for _, path := range []string{"/ws/theme", "/ws/wake-mode", "/ws/playback-volume"} {
+		conn, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+path, nil)
+		if err == nil {
+			conn.CloseNow()
+			t.Fatalf("廃止したパス %s で WebSocket に接続できました", path)
+		}
+		if response == nil || response.StatusCode == http.StatusSwitchingProtocols {
+			t.Fatalf("%s の応答: %+v, %v", path, response, err)
+		}
+	}
 	chatConn := dial("/ws/chat")
 	expectRecord := func(title, text string) {
 		t.Helper()
@@ -154,12 +165,12 @@ func TestScreenOperationsAreSavedAndBroadcastWithoutStartingAI(t *testing.T) {
 		}
 		return result
 	}
-	for _, test := range []struct{ path, payload, invalid, title, text string }{
-		{"/ws/playback-volume", `{"type":"set_playback_volume","level":"boost"}`, `{"type":"set_playback_volume","level":"invalid"}`, "音量変更", "boost"},
-		{"/ws/theme", `{"type":"set_theme","mode":"dark"}`, `{"type":"set_theme","mode":"invalid"}`, "テーマ変更", "dark"},
-		{"/ws/wake-mode", `{"type":"set_wake_mode","required":true}`, `{"type":"set_wake_mode","required":null}`, "まどろみ変更", "有効"},
+	for _, test := range []struct{ payload, invalid, title, text string }{
+		{`{"type":"set_playback_volume","level":"boost"}`, `{"type":"set_playback_volume","level":"invalid"}`, "音量変更", "boost"},
+		{`{"type":"set_theme","mode":"dark"}`, `{"type":"set_theme","mode":"invalid"}`, "テーマ変更", "dark"},
+		{`{"type":"set_wake_mode","required":true}`, `{"type":"set_wake_mode","required":null}`, "まどろみ変更", "有効"},
 	} {
-		conn := dial(test.path)
+		conn := dial("/ws/chat")
 		if err := conn.Write(ctx, websocket.MessageText, []byte(test.invalid)); err != nil {
 			t.Fatal(err)
 		}

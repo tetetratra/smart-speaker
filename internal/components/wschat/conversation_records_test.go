@@ -3,6 +3,7 @@ package wschat
 import (
 	"context"
 	"encoding/json"
+	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,7 +29,7 @@ func TestConversationRecordsOnlySendDiff(t *testing.T) {
 	defer cancel()
 	long := strings.Repeat("長い日本語", 3000)
 	mux := http.NewServeMux()
-	stage := NewStage(mux, nil, nil, "test-version")
+	stage := NewStage(mux, nil, nil, "test-version", screenupdates.Config{})
 	stage.Run(ctx)
 	defer stage.CloseFn()
 	server := httptest.NewServer(mux)

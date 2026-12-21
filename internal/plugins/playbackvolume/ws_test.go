@@ -3,6 +3,8 @@ package playbackvolume
 import (
 	"context"
 	"encoding/json"
+	"github.com/tetetratra/smart-speaker/internal/components/wschat"
+	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,12 +20,12 @@ func TestPlaybackVolumeSync(t *testing.T) {
 	defer cancel()
 	store := &Store{}
 	mux := http.NewServeMux()
-	registerWebSocket(mux, store, nil)
+	wschat.NewStage(mux, nil, nil, "test-version", screenupdates.Config{Settings: (&Plugin{store: store}).ScreenSettings()})
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	connect := func() *websocket.Conn {
 		t.Helper()
-		conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/ws/playback-volume", nil)
+		conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/ws/chat", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -32,15 +34,19 @@ func TestPlaybackVolumeSync(t *testing.T) {
 	}
 	read := func(conn *websocket.Conn) string {
 		t.Helper()
-		_, data, err := conn.Read(ctx)
-		if err != nil {
-			t.Fatal(err)
+		for {
+			_, data, err := conn.Read(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct{ Type, Level string }
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Type == "playback_volume" {
+				return got.Level
+			}
 		}
-		var got struct{ Type, Level string }
-		if err := json.Unmarshal(data, &got); err != nil || got.Type != "playback_volume" {
-			t.Fatalf("音量の通知ではない: %s", data)
-		}
-		return got.Level
 	}
 
 	first, second := connect(), connect()

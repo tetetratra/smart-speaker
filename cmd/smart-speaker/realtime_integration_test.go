@@ -15,6 +15,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
+	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/localverify"
@@ -104,14 +105,6 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	chat := wschat.NewStage(mux, nil, nil, "")
-	// 初期化済みのサービスへ接続する。chatはRun中に接続ハンドラが使うcontextを用意する。
-	chatReady := make(chan struct{})
-	chatRun := chat.Run
-	chat.Run = func(ctx context.Context) {
-		chatRun(ctx)
-		close(chatReady)
-	}
 	ttsSelector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "local", URL: fake.URL + "/tts"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +115,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	}
 	services := runtimeServices{TTS: ttsSelector, Gateway: gateway.New(), History: history}
 	conversation.RegisterHTTP(mux, &conversation.Service{History: history, Deliver: services.Gateway.Deliver})
+	screens := screenupdates.Config{}
 	if reminder {
 		services.WakeMode, err = wakemode.NewStore(filepath.Join(t.TempDir(), "wake.json"), wakemode.Settings{ConversationTimeout: 3 * time.Second})
 		if err != nil {
@@ -140,7 +134,15 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		services.Runner = script.New(executor.Execute, services.ScheduleStage.Deliver).WithNames(services.Tools.Names)
 		schedules.RegisterHTTP(mux, services.Schedules, nil)
 		wakemode.RegisterHTTP(mux, services.WakeMode)
-		wschat.RegisterWakeMode(mux, services.WakeMode, nil)
+		screens.Settings = append(screens.Settings, services.WakeMode.ScreenSetting(nil))
+	}
+	chat := wschat.NewStage(mux, nil, nil, "", screens)
+	// 初期化済みのサービスへ接続する。chatはRun中に接続ハンドラが使うcontextを用意する。
+	chatReady := make(chan struct{})
+	chatRun := chat.Run
+	chat.Run = func(ctx context.Context) {
+		chatRun(ctx)
+		close(chatReady)
 	}
 	stages, err := buildStages(cfg, chat, memoryStore, services)
 	if err != nil {
@@ -175,26 +177,8 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		}
 		return resp
 	}
-	var wakeWS *websocket.Conn
-	readWake := func(awake bool) {
-		t.Helper()
-		_, raw, err := wakeWS.Read(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var state struct{ Required, Awake bool }
-		if err := json.Unmarshal(raw, &state); err != nil || !state.Required || state.Awake != awake {
-			t.Fatalf("半覚醒=%t を期待: %s, %v", awake, raw, err)
-		}
-	}
 	if reminder {
 		postJSON(http.MethodPut, "/api/wake-mode", `{"required":true}`, http.StatusOK)
-		wakeWS, _, err = websocket.Dial(ctx, strings.Replace(server.URL, "http", "ws", 1)+"/ws/wake-mode", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer wakeWS.CloseNow()
-		readWake(false)
 	}
 	browser, _, err := websocket.Dial(ctx, strings.Replace(server.URL, "http", "ws", 1)+"/ws/chat", nil)
 	if err != nil {
@@ -259,6 +243,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		t.Fatal(err)
 	}
 	messages := make(chan map[string]any, 1000)
+	wakeMessages := make(chan map[string]any, 10)
 	readErrors := make(chan error, 1)
 	go func() {
 		var pendingICE []webrtc.ICECandidateInit
@@ -301,6 +286,8 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 					readErrors <- err
 					return
 				}
+			case "wake_mode":
+				wakeMessages <- m
 			case "audio_frame":
 				readErrors <- fmt.Errorf("WebSocketで音声データが送られた")
 				return
@@ -320,6 +307,22 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 			t.Fatal(ctx.Err())
 		}
 		return nil
+	}
+	readWake := func(awake bool) {
+		t.Helper()
+		for {
+			select {
+			case m := <-wakeMessages:
+				if m["required"] == true && m["awake"] == awake {
+					return
+				}
+			case <-ctx.Done():
+				t.Fatalf("半覚醒=%t の通知が届きません: %v", awake, ctx.Err())
+			}
+		}
+	}
+	if reminder {
+		readWake(false)
 	}
 	for {
 		m := read()

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/components/wschat"
 	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
-	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/plugins/shell"
 	"github.com/tetetratra/smart-speaker/internal/shellinspect"
@@ -148,11 +148,7 @@ func TestInspectorRefreshesForRealSyncAndAsyncShellCompletions(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	p.RegisterHTTP(mux)
-	colors, err := theme.NewStore(filepath.Join(t.TempDir(), "theme.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	screenupdates.RegisterWS(mux, colors, nil, plugin.ResourceWatches([]plugin.Plugin{p}))
+	wschat.NewStage(mux, nil, nil, "", screenupdates.Config{Watches: plugin.ResourceWatches([]plugin.Plugin{p})})
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
@@ -170,13 +166,13 @@ func TestInspectorRefreshesForRealSyncAndAsyncShellCompletions(t *testing.T) {
 		}
 		return res
 	}
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/ws/theme", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {server.URL}}})
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/ws/chat", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {server.URL}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.CloseNow()
 	var initial map[string]any
-	if err := wsjson.Read(ctx, conn, &initial); err != nil || initial["mode"] != "light" {
+	if err := wsjson.Read(ctx, conn, &initial); err != nil || initial["type"] != "frontend_version" {
 		t.Fatal(initial, err)
 	}
 	if err := wsjson.Write(ctx, conn, map[string]string{"type": "watch_resource", "resource": "shell.status"}); err != nil {

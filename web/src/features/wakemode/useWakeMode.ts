@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { wsURL } from '../../shared/backend'
-import { createSocket, type Socket } from '../../shared/socket'
+import type { ScreenConnection } from '../../shared/useMessageListeners'
 import { requireWake, wake as wakeNow } from './api'
 
 // awakeは半覚醒で、最後の会話から3分は通常どおり会話できる状態。
 export type WakeMode = { required: boolean, awake: boolean }
 
 export type WakeModeState = {
-  // サーバーとつながっていない間は undefined。
+  // 切断しても最後に受け取った設定を表示する。初回の受信までは undefined。
   mode?: WakeMode
+  canSave: boolean
   error: string
   pending: boolean
   save: (required: boolean) => void
@@ -17,75 +17,57 @@ export type WakeModeState = {
 }
 
 // まどろみ設定をサーバーから購読する。メイン画面（設定ボタンの色）と設定画面（トグル）で共有する。
-export function useWakeMode(connected: boolean): WakeModeState {
+export function useWakeMode({ connected, listen, send }: ScreenConnection): WakeModeState {
   const [mode, setMode] = useState<WakeMode>()
+  const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
-  const socketRef = useRef<Socket | null>(null)
-  const openRef = useRef(false)
   const writing = useRef(false)
-  const modeRef = useRef<WakeMode>()
-  modeRef.current = mode
 
   // 接続したら会話を始められるようにする。設定の受信前でも、API側がまどろみオンの場合だけ半覚醒にする。
   useEffect(() => {
-    if (!connected) return
+    if (!connected) {
+      setReady(false)
+      writing.current = false
+      setPending(false)
+      setError('')
+      return
+    }
     void wakeNow().catch((err: unknown) => {
       setError(err instanceof Error ? err.message : '半覚醒にできませんでした')
     })
   }, [connected])
+  useEffect(() => listen('wake_mode', ({ required, awake }) => {
+    if (typeof required !== 'boolean' || typeof awake !== 'boolean') return
+    setMode({ required, awake })
+    setReady(true)
+  }), [listen])
+  useEffect(() => listen('wake_mode_result', ({ required, awake, error: message }) => {
+    if (typeof required === 'boolean' && typeof awake === 'boolean') setMode({ required, awake })
+    writing.current = false
+    setPending(false)
+    setError(typeof message === 'string' ? message : '')
+  }), [listen])
 
-  useEffect(() => {
-    const socket = createSocket(wsURL('/ws/wake-mode'), {
-      onOpen: () => { openRef.current = true },
-      onMessage: (next: { type?: string; required?: boolean; awake?: boolean; error?: string }) => {
-        if (next.type !== 'wake_mode' && next.type !== 'wake_mode_result') return
-        if (typeof next.required !== 'boolean' || typeof next.awake !== 'boolean') return
-        setMode({ required: next.required, awake: next.awake })
-        if (next.type === 'wake_mode_result') {
-          writing.current = false
-          setPending(false)
-          setError(next.error || '')
-        } else if (!writing.current) {
-          setError('')
-        }
-      },
-      onClose: () => {
-        openRef.current = false
-        writing.current = false
-        setPending(false)
-        setMode(undefined)
-        setError('まどろみ設定に再接続しています')
-      },
-      retryDelay: () => 2000,
-    })
-    socketRef.current = socket
-    return () => {
-      socketRef.current = null
-      openRef.current = false
-      socket.close()
-    }
-  }, [])
-
+  const canSave = connected && ready
   const save = useCallback((required: boolean) => {
-    const socket = socketRef.current
-    if (writing.current || !socket || !openRef.current) return
+    if (writing.current || !canSave) return
     writing.current = true
     setPending(true)
     setError('')
-    socket.send({ type: 'set_wake_mode', required })
-  }, [])
+    send({ type: 'set_wake_mode', required })
+  }, [canSave, send])
 
-  // まどろみをonにすると会話中の状態が解除されるため、onにし終えてから会話中にする。
-  // 順番を保証するため、応答を待てるHTTPのAPIを使う。結果の状態はWebSocketで届く。
+  // まどろみをonにし終えてから半覚醒にする。順番を保証するため、応答を待てる HTTP API を使う。
   const wake = useCallback(async () => {
     try {
-      if (!modeRef.current?.required) await requireWake()
+      // 切断中は他端末で変わっているかもしれないので、最後に見た値では判断しない。
+      if (!canSave || !mode?.required) await requireWake()
       await wakeNow()
     } catch (err) {
       setError(err instanceof Error ? err.message : '半覚醒にできませんでした')
     }
-  }, [])
+  }, [canSave, mode?.required])
 
-  return { mode, error, pending, save, wake }
+  return { mode, canSave, error, pending, save, wake }
 }

@@ -1,5 +1,5 @@
 // 切れたら自動でつなぎ直す WebSocket。JSON の解析と送信もここでまとめる。
-// 使い手は、音声接続（/ws/chat）・まどろみ（/ws/wake-mode）・画面更新・テーマ（/ws/theme）・再生音量（/ws/playback-volume）。
+// 会話と画面のメッセージを運ぶ既存の /ws/chat 接続に使う。
 
 export type SocketHandlers = {
   // 接続を試み始めた。最初の接続と、自動でつなぎ直すたびに呼ぶ。
