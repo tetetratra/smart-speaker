@@ -189,9 +189,10 @@ type configFile struct {
 		QuietAfterSeconds  *int `yaml:"quiet_after_seconds"`
 	} `yaml:"conversation"`
 	Memory struct {
-		Model           string `yaml:"model"`
-		StorePath       string `yaml:"store_path"`
-		HistoryMaxBytes *int   `yaml:"history_max_bytes"`
+		Model              string `yaml:"model"`
+		StorePath          string `yaml:"store_path"`
+		HistoryMaxBytes    *int   `yaml:"history_max_bytes"`
+		HistoryRetainBytes *int   `yaml:"history_retain_bytes"`
 	} `yaml:"memory"`
 	Actions struct {
 		StorePath string `yaml:"store_path"`
@@ -255,6 +256,9 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		// 明示した設定では、開始と退避後に同じ上限を使う従来の動作を保つ。
 		memoryCfg.HistoryMaxBytes = limit
 		memoryCfg.HistoryRetainBytes = limit
+	}
+	if retain := intOr(file.Memory.HistoryRetainBytes, 0); retain > 0 {
+		memoryCfg.HistoryRetainBytes = min(retain, memoryCfg.HistoryMaxBytes)
 	}
 	dataDir := filepath.Dir(memoryCfg.StorePath)
 
