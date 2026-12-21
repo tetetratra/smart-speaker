@@ -3,7 +3,6 @@ package historyimage
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -34,17 +33,13 @@ func (t Tool) Run(ctx context.Context, args map[string]any) (map[string]any, err
 	if !input.ModelShouldRespond {
 		return nil, fmt.Errorf("履歴への追加だけを行う呼び出しでは、画像を添付して応答を依頼できません")
 	}
-	data, mediaType, err := t.History.RecordedImage(id)
+	image, err := t.History.RecordedImageRef(id)
 	if err != nil {
 		return nil, fmt.Errorf("その添付画像は履歴から読み出せません")
 	}
-	// 通常の添付と同じく新しい記録には新しいIDを使う。退避済みの元IDを画面に再公開しない。
-	input.Record.Images, err = t.History.SaveImages([]types.PreparedConversationImage{{Data: data, MediaType: mediaType}})
-	if err != nil {
-		return nil, err
-	}
+	input.Record.Images = []types.ConversationImage{image}
 	if err := execution.DeliverInput(ctx, t.Deliver, input); err != nil {
-		return nil, errors.Join(err, t.History.DiscardImages(input.Record.Images))
+		return nil, err
 	}
 	return map[string]any{"accepted": true}, nil
 }

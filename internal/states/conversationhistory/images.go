@@ -82,17 +82,43 @@ func (s *Store) ImageURLs(records []types.ConversationRecord) (map[string]string
 
 // Image は現在の履歴から参照されている画像だけを画面へ返す。
 func (s *Store) Image(id string) ([]byte, string, error) {
-	return s.recordedImage(id, false)
-}
-
-// RecordedImage は退避済みも含め、実際に履歴に残っている記録の添付画像だけを返す。
-func (s *Store) RecordedImage(id string) ([]byte, string, error) {
-	return s.recordedImage(id, true)
-}
-
-func (s *Store) recordedImage(id string, includeArchived bool) ([]byte, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	image, err := s.recordedImageLocked(id, false)
+	if err != nil {
+		return nil, "", err
+	}
+	path, err := s.imagePath(image.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	data, err := os.ReadFile(path)
+	return data, image.MediaType, err
+}
+
+// RecordedImageRef は退避済みを含め、履歴に属して実体が残る画像の参照を返す。
+func (s *Store) RecordedImageRef(id string) (types.ConversationImage, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	image, err := s.recordedImageLocked(id, true)
+	if err != nil {
+		return types.ConversationImage{}, err
+	}
+	path, err := s.imagePath(image.ID)
+	if err != nil {
+		return types.ConversationImage{}, err
+	}
+	file, err := os.Stat(path)
+	if err != nil {
+		return types.ConversationImage{}, err
+	}
+	if !file.Mode().IsRegular() {
+		return types.ConversationImage{}, os.ErrNotExist
+	}
+	return image, nil
+}
+
+func (s *Store) recordedImageLocked(id string, includeArchived bool) (types.ConversationImage, error) {
 	start := s.firstActive
 	if includeArchived {
 		start = 0
@@ -103,14 +129,9 @@ func (s *Store) recordedImage(id string, includeArchived bool) ([]byte, string, 
 		}
 		for _, image := range record.Images {
 			if image.ID == id {
-				path, err := s.imagePath(image.ID)
-				if err != nil {
-					return nil, "", err
-				}
-				data, err := os.ReadFile(path)
-				return data, image.MediaType, err
+				return image, nil
 			}
 		}
 	}
-	return nil, "", os.ErrNotExist
+	return types.ConversationImage{}, os.ErrNotExist
 }

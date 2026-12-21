@@ -23,15 +23,18 @@ func TestOnlyRecordedImageIsReattachedThroughRespondingInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	images, err := h.SaveImages([]types.PreparedConversationImage{
-		{Data: []byte("archived"), MediaType: "image/png"}, {Data: []byte("orphan"), MediaType: "image/png"},
+		{Data: []byte("archived"), MediaType: "image/png"}, {Data: []byte("orphan"), MediaType: "image/png"}, {Data: []byte("missing"), MediaType: "image/png"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Append(types.ConversationRecord{ID: "record", Images: images[:1]}); err != nil {
+	if err := h.Append(types.ConversationRecord{ID: "record", Images: []types.ConversationImage{images[0], images[2]}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.ArchivePrefix(h.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.DiscardImages(images[2:]); err != nil {
 		t.Fatal(err)
 	}
 	var inputs []types.ConversationInput
@@ -42,7 +45,7 @@ func TestOnlyRecordedImageIsReattachedThroughRespondingInput(t *testing.T) {
 	ctx := execution.WithDeliveryContext(t.Context(), json.RawMessage(`{"reply_to":"質問した相手"}`))
 	args := map[string]any{"image_id": images[0].ID}
 	for _, bad := range []map[string]any{
-		{"image_id": "not-a-uuid"}, {"image_id": uuid.NewString()}, {"image_id": images[1].ID},
+		{"image_id": "not-a-uuid"}, {"image_id": uuid.NewString()}, {"image_id": images[1].ID}, {"image_id": images[2].ID},
 		{"image_id": images[0].ID, "extra": true},
 	} {
 		if _, err := tool.Run(ctx, bad); err == nil || len(inputs) != 0 {
@@ -54,26 +57,25 @@ func TestOnlyRecordedImageIsReattachedThroughRespondingInput(t *testing.T) {
 			t.Fatal("応答しない呼出元から応答が発火しました")
 		}
 	}
+	failing := historyimage.Tool{History: h, Deliver: func(context.Context, types.ConversationInput) error { return errors.New("送信失敗") }}
+	if _, err := failing.Run(ctx, args); err == nil {
+		t.Fatal("配送に失敗したのに成功しました")
+	}
+	if _, _, err := h.Image(images[0].ID); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("再添付前に退避済みIDを画面から取得できました", err)
+	}
 	if output, err := tool.Run(ctx, args); err != nil || len(output) != 1 || output["accepted"] != true || len(inputs) != 1 {
 		t.Fatal(output, err)
 	}
 	in := inputs[0]
-	if len(in.Record.Images) != 1 || !in.ModelShouldRespond || in.Record.Role != types.RoleBackground || (types.BrainRequest{Input: &in.Record}).ReplyTo() != "質問した相手" {
+	if len(in.Record.Images) != 1 || in.Record.Images[0] != images[0] || !in.ModelShouldRespond || in.Record.Role != types.RoleBackground || (types.BrainRequest{Input: &in.Record}).ReplyTo() != "質問した相手" {
 		t.Fatal(in)
 	}
-	if _, _, err := h.Image(images[0].ID); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("元の退避済みIDを画面に再公開しています")
-	}
-	newID := in.Record.Images[0].ID
-	if data, media, err := h.Image(newID); err != nil || media != "image/png" || !bytes.Equal(data, []byte("archived")) {
-		t.Fatal("新しい添付が見つかりません", err)
-	}
-	tool.Deliver = func(context.Context, types.ConversationInput) error { return errors.New("送信失敗") }
-	if _, err := tool.Run(ctx, args); err == nil {
-		t.Fatal("配送に失敗したのに成功しました")
+	if data, media, err := h.Image(images[0].ID); err != nil || media != "image/png" || !bytes.Equal(data, []byte("archived")) {
+		t.Fatal("再添付後に元IDで画像を取得できません", err)
 	}
 	files, err := os.ReadDir(filepath.Join(dir, "conversation-images"))
-	if err != nil || len(files) != 3 {
-		t.Fatal("失敗した添付のコピーが残っています", err)
+	if err != nil || len(files) != 2 {
+		t.Fatal("再添付のために画像ファイルを複製しています", err)
 	}
 }
