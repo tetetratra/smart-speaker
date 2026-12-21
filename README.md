@@ -531,7 +531,7 @@ sequenceDiagram
         rapi-->>brain: function_call calendar__list_events<br/>予定を見る必要があると判断した
         brain->>cal: ツールの実行<br/>明日の予定を取得する
         cal-->>brain: 実行の結果<br/>予定の一覧
-        brain->>recorder: EventConversationInput<br/>ツールを使ったことを保存させ、画面のホワイトボードにも出す
+        brain->>recorder: EventConversationInput<br/>ツールを使ったことを保存する
         brain->>rapi: function_call_output（previous_response_id で続ける）<br/>予定の一覧をもとに答えを考えさせる
         rapi-->>brain: 構造化レスポンス<br/>text: 読み上げる完成した文章、reference: 読み上げない補足
     end
