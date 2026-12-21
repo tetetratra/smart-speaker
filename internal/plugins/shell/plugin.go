@@ -107,7 +107,11 @@ func (t *tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 		return nil, errors.New("シェル実行環境に接続できません")
 	}
 	id := uuid.NewString()
-	go t.p.complete(conn, id, command, execution.CompletionDelivery(ctx, t.p.deliver))
+	deliverResult := func(ctx context.Context, input types.ConversationInput) error {
+		input.RetainTitleOnly = true
+		return t.p.deliver(ctx, input)
+	}
+	go t.p.complete(conn, id, command, execution.CompletionDelivery(ctx, deliverResult))
 	return map[string]any{"status": "accepted", "task_id": id}, nil
 }
 
