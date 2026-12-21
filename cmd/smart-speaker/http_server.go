@@ -54,7 +54,8 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 func registerConversationHTTP(mux *http.ServeMux, services runtimeServices) {
 	conversationapi.RegisterHTTP(mux, &conversationapi.Service{
 		Participants: services.Participants, History: services.History, Deliver: services.Deliver,
-		PrepareImages: func(urls []string) ([]types.PreparedConversationImage, error) { return attachments.Prepare(urls, 960) },
+		HistoryCapacity: services.HistoryCapacity,
+		PrepareImages:   func(urls []string) ([]types.PreparedConversationImage, error) { return attachments.Prepare(urls, 960) },
 	})
 }
 

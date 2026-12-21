@@ -117,7 +117,11 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 				message["sender"] = sender
 				records = append(records, message)
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"records": records, "current_conversation_start_id": startID})
+			response := map[string]any{"records": records, "current_conversation_start_id": startID}
+			if service.HistoryCapacity != nil {
+				response["history_capacity"] = service.HistoryCapacity.Snapshot()
+			}
+			writeJSON(w, http.StatusOK, response)
 		default:
 			methodNotAllowed(w, "GET, POST")
 		}
