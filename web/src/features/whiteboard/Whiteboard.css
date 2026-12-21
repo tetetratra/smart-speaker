@@ -40,7 +40,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* 書き込みとツール呼び出しの項目の並び。ツール呼び出しの項目は、開くと引数と結果が見える。 */
+/* 項目を開くと、記録の本文や添付メディアが見える。 */
 .live-board-content { display: flow-root; }
 .live-board-event + .live-board-event { margin-top: 6px; }
 .live-board-event.live-board-entry + .live-board-entry { border-top: 1px solid var(--live-line); padding-top: 10px; }
