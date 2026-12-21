@@ -13,6 +13,8 @@ import (
 
 const toolName = "set_whiteboard"
 
+const blockKitExample = `{"blocks":[{"type":"markdown","text":"## 今日の予定"},{"type":"table","rows":[[{"type":"raw_text","text":"時刻"}],[{"type":"raw_text","text":"10:00"}]]},{"type":"image","image_url":"https://example.com/photo.png","alt_text":"会場の写真"}]}`
+
 type Tool struct{ Store *Store }
 
 func (t *Tool) Name() string { return toolName }
@@ -103,7 +105,7 @@ func (t *Tool) Definition() map[string]any {
 	kind := func(name string) map[string]any { return map[string]any{"type": "string", "enum": []string{name}} }
 	return map[string]any{
 		"type": "function", "name": toolName,
-		"description": "アプリ画面のホワイトボード全体を置き換えます。表示する内容を Slack Block Kit の blocks で指定してください。文章だけでも markdown ブロックを使います。表の1行目には見出しを置き、画像はHTTPS URLと代替テキストを指定します。追記ではなく置き換えなので、残したい内容もまとめて渡します。空の配列は表示を消します。",
+		"description": "ホワイトボード全体を Slack Block Kit の blocks で置き換えます。対応するのは markdown（text）、table（rows は行の配列、各セルは type=raw_text と text）、image（HTTPS の image_url と alt_text）の3種類だけです。文章だけでも markdown を使い、表の1行目には見出しを置きます。画像は表示したい画像の実在するURLがある場合だけ使います。残したい内容もまとめて渡し、空の配列で消去します。JSON例: " + blockKitExample,
 		"parameters": object(map[string]any{"blocks": array(map[string]any{"anyOf": []any{
 			object(map[string]any{"type": kind("markdown"), "text": str}, "type", "text"),
 			object(map[string]any{"type": kind("table"), "rows": array(array(object(map[string]any{"type": kind("raw_text"), "text": str}, "type", "text")))}, "type", "rows"),

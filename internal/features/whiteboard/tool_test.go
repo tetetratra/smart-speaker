@@ -50,3 +50,22 @@ func TestWhiteboardReplacesThenReopensWithoutConversationHistory(t *testing.T) {
 		t.Fatal(err, snapshot(open()))
 	}
 }
+
+func TestDefinitionExampleUsesSupportedBlocks(t *testing.T) {
+	description := (&Tool{}).Definition()["description"].(string)
+	_, example, ok := strings.Cut(description, "JSON例: ")
+	if !ok {
+		t.Fatal("ツールの説明に JSON 例がありません")
+	}
+	var args map[string]any
+	if err := json.Unmarshal([]byte(example), &args); err != nil {
+		t.Fatal(err)
+	}
+	blocks, err := boardBlocks(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(blocks) != 3 || blocks[0].Type != "markdown" || blocks[1].Type != "table" || blocks[2].Type != "image" {
+		t.Fatal("JSON 例には対応する3種類のブロックが必要です")
+	}
+}
