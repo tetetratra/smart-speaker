@@ -97,7 +97,7 @@ export function Whiteboard({ tools, pastTools, speech, history = false }: { tool
                 </summary>
                 <div className="live-tool-entry-body">
                   {entry.kind !== 'tool' ? <>
-                    <p>{new Date(event.timestamp).toLocaleString('ja-JP')}<br />出どころ: {entry.name}{entry.error && <><br />失敗: {entry.error}</>}</p>
+                    <p>{new Date(event.timestamp).toLocaleString('ja-JP')}<br />Source: {entry.name}{entry.error && <><br />失敗: {entry.error}</>}</p>
                     {entry.kind === 'inbound' ? (entry.text && <><h3>モデルに渡した本文</h3><pre>{entry.text}</pre></>) : !past && entry.media.mediaType.startsWith('image/') ? (
                       <img className="live-history-image"
                         src={apiURL(`/api/conversation/images/${encodeURIComponent(entry.media.mediaId)}`)} alt="会話に添付した画像" loading="lazy" />
