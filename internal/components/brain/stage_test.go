@@ -65,7 +65,7 @@ func TestReplySeparatesSpeechAndReference(t *testing.T) {
 	s := testStage(t, api, &lightTool{})
 	s.think(context.Background(), types.BrainRequest{RequestID: "reference"})
 	got := records(s)
-	if len(got) != 2 || got[0].Title != "補足（読み上げない）" || got[0].TextRecord().Text != "追加の説明：https://example.com" || got[1].TextRecord().Text != "画像は読めるよ。" || got[1].decision.Reference != got[0].TextRecord().Text {
+	if len(got) != 2 || got[0].Title != "補足（読み上げない）" || got[0].Role != types.RoleBackground || got[1].Role != types.RoleAgentReply || got[0].TextRecord().Text != "追加の説明：https://example.com" || got[1].TextRecord().Text != "画像は読めるよ。" || got[1].decision.Reference != got[0].TextRecord().Text {
 		t.Fatal(got)
 	}
 	format := api.payloads[0]["text"].(map[string]any)["format"].(map[string]any)
@@ -222,7 +222,7 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 		t.Fatal(call)
 	}
 	answer := got[1]
-	if answer.Source != types.BrainSource || answer.TextRecord().Text != "寝室の電気を消したよ。" || answer.decision.RequestID != "req1" || answer.UserAlreadyKnows || !answer.ModelAlreadyKnows {
+	if answer.Source != types.BrainSource || answer.Role != types.RoleAgentReply || answer.TextRecord().Text != "寝室の電気を消したよ。" || answer.decision.RequestID != "req1" || answer.UserAlreadyKnows || !answer.ModelAlreadyKnows {
 		t.Fatal(answer)
 	}
 	first := api.payloads[0]

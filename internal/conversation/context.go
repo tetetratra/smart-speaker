@@ -34,7 +34,8 @@ func HistoryBytes(records []types.ConversationInput) int {
 const historyLegend = `各行は「[日時] ロール(出どころ) 見出し="…": 本文」の形です。見出しや本文が空の場合は省略します。日時は日本時間です。
 - user: ユーザーの音声発話
 - user_post: テキスト・画像やHTTP経由で送られた入力（senderがあればその相手からの入力）
-- agent: あなた自身の発話
+- agent: あなた自身が実際に読み上げた発話
+- agent_reply: 頭脳AIが用意した返答。読み上げ済みかどうかはこの行では分からない
 - tool: あなたが実行したツール1回分（ツール名: 引数 → 結果）
 - background: 頼んだ処理（Claude Code など）から、あとで届いた結果や知らせ
 - system: アプリからの知らせ（スケジュール、発話が遮られた記録、居場所の変化など）

@@ -341,7 +341,7 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 	s.emit(ctx, types.EventBrainDecision{RequestID: req.RequestID, GenerationID: req.GenerationID,
 		Reference: reference, FollowUpOnSilence: followUp && recipient == "" && text != "" && responseError == "",
 		Wake: req.Wake, UsageInputID: origin, UsageSource: source,
-		Record: types.ConversationInput{ID: id, Role: types.RoleBackground, Title: title,
+		Record: types.ConversationInput{ID: id, Role: types.RoleAgentReply, Title: title,
 			Sender: types.BrainSource, Recipient: recipient, Source: types.BrainSource, CreatedAt: now, Error: responseError,
 			Record: types.ConversationRecord{Text: text}, ConversationFlags: flags}})
 }

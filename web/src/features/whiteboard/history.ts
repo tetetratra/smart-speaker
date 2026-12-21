@@ -25,13 +25,13 @@ export function historyEntries(records: Iterable<ConversationRecord>): HistoryEn
   })
 }
 
-export type EntryTone = 'tool' | 'background' | 'system' | 'failed' | 'user' | 'user_post' | 'agent'
+export type EntryTone = 'tool' | 'background' | 'system' | 'failed' | 'user' | 'user_post' | 'agent' | 'agent_reply'
 
 // entryTone は項目の色を決める。error があれば Role によらず失敗（赤）、
 // なければ Role ごとに色を分ける。
 export function entryTone(entry: HistoryEntry): EntryTone {
   if (entry.error) return 'failed'
-  if (entry.role === 'tool' || entry.role === 'background' || entry.role === 'user' || entry.role === 'user_post' || entry.role === 'agent') return entry.role
+  if (entry.role === 'tool' || entry.role === 'background' || entry.role === 'user' || entry.role === 'user_post' || entry.role === 'agent' || entry.role === 'agent_reply') return entry.role
   return 'system'
 }
 export function conversationEvents(entries: HistoryEntry[]) {
