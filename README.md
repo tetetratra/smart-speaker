@@ -27,7 +27,7 @@ README は原則変更しない。次のいずれかに当たる場合だけ更�
 会話AI（Realtime API）が、確定した発話の書き起こし、返答文、頭脳AIに任せるかの判断を1回の応答で返します。挨拶や短いやりとりはそのまま返し、調べもの・説明・操作などが必要なときは頭脳AI（Responses API）に任せます。
 どちらの返答も同じ処理で短く区切り、別のコンテナで動く音声合成のアダプタ（VOICEVOX・ElevenLabs）で音声にして、WebRTC でブラウザへ返して再生します。
 
-設定・会話履歴・AI利用量・リモコン・メモリ・アクション・スケジュールは、各管理画面の上部にあるボタンから開けます。会話相手の一覧は設定画面に表示します。会話履歴の各行には、発行元が付けた見出しをそのまま表示します。音声の返答には「会話AI」または「頭脳AI」が付きます。ゴミ箱の印がある記録は、次の会話に移ると見出しだけが残ります。メモリ・自作アクション・スケジュールの追加と編集は、一覧から開く専用画面で行います。
+設定・会話履歴・AI利用量・リモコン・メモリ・アクション・スケジュール・シェル実行環境は、各管理画面の上部にあるボタンから開けます。会話相手の一覧は設定画面に表示します。会話履歴の各行には、発行元が付けた見出しをそのまま表示します。音声の返答には「会話AI」または「頭脳AI」が付きます。次の会話に移ると、通知・ツール呼び出しは見出しだけが残り、一時的なシェル完了通知は残りません。メモリ・自作アクション・スケジュールの追加と編集は、一覧から開く専用画面で行います。
 
 接続・再接続時に画面が自動で更新されることがあります。未保存の編集内容は更新すると失われます。
 
@@ -56,8 +56,9 @@ docker compose up --build
 
 ```text
 .
+├── .github/                       # GitHubのPRテンプレート
 ├── cmd/                           # 実行コマンド
-│   ├── local-verify-realtime/     # 外部APIを使わない検証サーバー
+│   ├── local-verify-realtime/      # 外部APIを使わない検証サーバー
 │   └── smart-speaker/             # 本体サーバーの起動とHTTP API
 ├── docs/                          # 導入・運用の文書
 ├── internal/                      # 本体の内部実装
@@ -88,6 +89,7 @@ docker compose up --build
 │   │   ├── display/               # 接続中の端末と会話端末の管理
 │   │   ├── events/                # 会話へのイベント発行
 │   │   ├── generation/            # 応答世代の管理
+│   │   ├── historyimage/          # 履歴の添付画像の再利用
 │   │   ├── memory/                # 長期メモリの作成と管理
 │   │   ├── navigation/            # 会話からの画面切り替え
 │   │   ├── participants/          # 外部の会話相手の管理
@@ -96,6 +98,7 @@ docker compose up --build
 │   │   ├── schedules/             # スケジュールの設定と発火判定
 │   │   ├── screenoperation/       # 画面操作の会話記録
 │   │   ├── screenupdates/         # 会話 WebSocket で画面に設定と更新通知を配信
+│   │   ├── sendtext/              # 指定された本文の音読
 │   │   ├── theme/                 # 画面の配色設定
 │   │   ├── ttsselection/          # 読み上げ音声の選択
 │   │   ├── wakemode/              # まどろみ状態の管理
@@ -112,6 +115,7 @@ docker compose up --build
 │   │   ├── switchbot/             # SwitchBot機器との連携
 │   │   └── userlocation/          # 利用者の居場所の管理
 │   ├── resultfile/                # 大きなツール結果のファイル参照
+│   ├── shellinspect/              # シェル実行環境の状態を取得する共通型
 │   ├── states/                    # 本体の状態ストア
 │   │   └── conversationhistory/   # 会話記録と添付画像の保存
 │   ├── tools/                     # ツールの共通基盤
@@ -149,6 +153,7 @@ flowchart LR
 
     subgraph g0["音声入力"]
         peer["rtcpeer<br/>WebRTC接続"]
+        vadGate("vadgate<br/>realtime-input 内の発話検知")
     end
 
     subgraph g1["音声出力"]
@@ -181,6 +186,9 @@ flowchart LR
     peer -->|"EventRTCPeerAudioFrame<br/>マイク音声フレーム"| rtIn
     peer -->|"EventRTCPeerOutputSink<br/>端末の接続・切断（接続がなければセッションを閉じる）"| rtSession
     peer -->|"EventRTCPeerOutputSink<br/>音声送信先"| output
+    peer -->|"EventRTCPeerOutputSink<br/>会話端末の切断時に無音待ちを取り消す"| flow
+    rtIn -->|"EventSpeechStart<br/>話し始めたら無音待ちを取り消す"| flow
+    rtIn <-.->|"待機中の音声を判定し、発話を検知したら送信を始める"| vadGate
     rtOut -->|"EventResponseText<br/>応答テキスト"| segment
     segment -->|"EventTimelineItem<br/>発話項目<br/>EventAgentTimelineEnd<br/>応答終了"| ttsNode
     ttsNode -->|"EventPlayableSpeech<br/>合成音声<br/>EventAgentTimelineEnd<br/>応答終了"| frame
@@ -188,9 +196,10 @@ flowchart LR
     pace -->|"EventAudioFrame<br/>音声フレーム"| output
     output -->|"EventAudioSent<br/>音声送信済み"| rtOut
     output -->|"EventAudioSent<br/>音声送信済み"| chat
+    rtOut -->|"EventPlaybackMarker<br/>返答の最後の音声位置"| chat
     rtIn -->|"EventGenerationChanged<br/>応答世代の変更<br/>EventSpeechStart<br/>発話開始<br/>EventSpeechEnd<br/>発話終了"| chat
     flow -->|"EventGenerationChanged<br/>割り込みと判定して世代を進めた"| chat
-    rtSession -->|"EventRealtimeStatus<br/>Realtime接続状態"| chat
+    rtSession -->|"EventRealtimeStatus<br/>Realtime接続状態<br/>EventVADWaiting<br/>発話検知の待機状態"| chat
     ttsNode <==>|"HTTP<br/>音声合成（テキスト → WAV）"| ttsAdapter
     generationStore -.->|"現在の世代"| generationFilter
     rtIn <-.->|"世代の更新・判定"| generationStore
@@ -199,7 +208,7 @@ flowchart LR
     rtIn -.->|"話し始めで止める<br/>話し終わりに自動再開を予約"| pauseStore
     flow -.->|"応答の要否に応じて再開"| pauseStore
     pauseStore -.->|"止めているか"| holdFilter
-    holdFilter -.->|"止めている間は待たせる<br/>（音声は前のキューにたまる）"| pace
+    holdFilter -.->|"一時停止中は待機"| pace
     generationFilter -.->|"古い世代の破棄"| segment
     generationFilter -.->|"古い世代の破棄"| ttsNode
     generationFilter -.->|"古い世代の破棄"| frame
@@ -207,7 +216,7 @@ flowchart LR
     generationFilter -.->|"古い世代の破棄"| output
     generationFilter -.->|"古い世代の破棄"| chat
     rtIn -.->|"まどろみ・半覚醒の参照"| wakeModeStore
-    rtOut -.->|"リマインダーの発話時に半覚醒にする"| wakeModeStore
+    rtOut -.->|"remind・本人の文字投稿への返答時に半覚醒にする"| wakeModeStore
     rtSession -.->|"まどろみモードの切り替えで張り直す"| wakeModeStore
     clock -->|"DozeAction<br/>会話が途切れたら、まどろみに戻す"| wakeModeStore
     ttsSelectionStore -.->|"使う音声合成"| ttsNode
@@ -234,6 +243,10 @@ flowchart LR
     runner("script.Runner<br/>スクリプト実行")
     memoryCreator("memory.CreatorHook<br/>古い会話のメモリ化")
     gateway["gateway<br/>グラフの外との境目"]
+    userAPI("本人の文字・画像投稿<br/>POST /api/conversation/user")
+    conversationAPI("外部の会話相手との入出力<br/>POST・GET /api/conversation")
+    participant{{"外部の会話相手"}}
+    screenOperation("screenoperation<br/>画面操作の記録")
     locationAPI("【現在地】<br/>位置情報API<br/>POST /api/location")
     hub2Watcher("【SwitchBot】<br/>Hub 2 の監視<br/>起動時と1分おき")
     motionWebhook("【SwitchBot】<br/>人感センサーの Webhook<br/>POST webhook_url のパス")
@@ -245,10 +258,27 @@ flowchart LR
         historyStore[("conversationhistory<br/>会話履歴")]
         memoryStore[("memory<br/>長期メモリ")]
         scheduleStore[("schedules<br/>スケジュール")]
+        participantStore[("participants<br/>会話相手と返答先")]
+        generationStore[("generation<br/>応答世代")]
+        usageStore[("aiusage<br/>AI利用量と推定費用")]
+        locationStore[("【現在地】<br/>userlocation<br/>ユーザーの居場所")]
     end
 
     memoryCreator <==>|"HTTPS<br/>メモリ抽出"| openaiResponses
     brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの Web 検索"| openaiResponses
+    browser -->|"文字・画像の投稿"| userAPI
+    userAPI -->|"Deliver<br/>文字への応答依頼・応答を求めない情報の追加"| gateway
+    userAPI -.->|"添付画像の保存"| historyStore
+    participant <==>|"HTTP<br/>名前付きの投稿・履歴と返答の取得"| conversationAPI
+    conversationAPI -->|"Deliver<br/>名前付きの投稿への応答依頼"| gateway
+    conversationAPI -.->|"相手の名前の登録"| participantStore
+    historyStore -.->|"指定相手宛の返答を含む共有履歴"| conversationAPI
+    participantStore -.->|"選べる返答先"| brain
+    generationStore -.->|"古い世代の推論を打ち切る判定"| brain
+    rtIn & brain & memoryCreator -.->|"API利用量の記録"| usageStore
+    clock -.->|"利用量をまとめる会話の開始・終了"| usageStore
+    browser -->|"設定変更・メモリやスケジュールの操作"| screenOperation
+    screenOperation -->|"Deliver<br/>応答を求めず操作を記録"| gateway
     rtIn -->|"EventVoiceDecision<br/>書き起こし・一次返答・委譲判断"| flow
     flow -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>ユーザーの書き起こし"| recorder
     rtOut -->|"EventConversationInput{ModelAlreadyKnows: true}<br/>モデルの発話・遮られた記録（割り込みと判定されたあとに足す）"| recorder
@@ -262,29 +292,29 @@ flowchart LR
     chat -->|"EventPlaybackAcknowledged<br/>会話する端末からの再生完了確認"| flow
     flow -->|"EventBrainRequest<br/>会話AIが追加の回答や処理を任せた依頼<br/>応答を求める記録（ModelShouldRespond）への対応<br/>頭脳AIが続きを希望した返答の再生完了後の無音"| brain
     brain -->|"ツール呼び出し"| toolset
-    flow -->|"EventGenerationChanged<br/>割り込みと判定して世代を進めた（遮られた記録を足させる）"| rtOut
-    flow -->|"EventResponseRequest<br/>読み上げる文（会話AIまたは頭脳AIの返答）<br/>EventVoiceTurnSettled<br/>その発話への対応を終えた"| rtOut
+    flow -->|"EventGenerationChanged<br/>割り込みによる中断の記録を依頼<br/>EventResponseRequest<br/>読み上げる本文・読み上げない補足<br/>EventVoiceTurnSettled<br/>音声発話への対応終了"| rtOut
     recorder -->|"EventConversationInput<br/>応答を求めない本人の文字入力だけ参考情報にする"| rtOut
-    recorder -->|"EventConversationInput{Subscribable: true}<br/>購読可能な記録（trigger.source が一致するスケジュールを動かす）<br/>※会話に入れた記録はすべて流れ、購読可能なものだけを使う"| scheduler
+    recorder -->|"EventConversationInput<br/>購読可能な記録を振り分け"| scheduler
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"アクションの呼び出しと結果・スクリプトの失敗"| scheduler
-    scheduler -->|"EventConversationInput{}<br/>スクリプトから呼んだアクションの記録・スクリプトの失敗<br/>EventConversationInput{ModelShouldRespond: true}<br/>remind の対応依頼（先行記録と同じ待機列）"| recorder
-    toolset -->|"Deliver<br/>Claude Codeの通知<br/>publish_event のイベント<br/>会話からの remind の対応依頼<br/>過去の画像の再添付"| gateway
+    scheduler -->|"EventConversationInput<br/>開始・結果・失敗・remind"| recorder
+    toolset -->|"Deliver<br/>Claude Code・Codex・シェルの通知<br/>publish_event のイベント<br/>会話からの remind の対応依頼<br/>過去の画像の再添付"| gateway
     locationAPI -->|"Deliver<br/>居場所の変化"| gateway
+    locationAPI -.->|"現在地の保存"| locationStore
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
     hub2Watcher -->|"Deliver<br/>温度・湿度・明るさの段階の変化"| gateway
     motionWebhook -->|"HTTPS<br/>送信先の登録（起動時、未登録なら）"| switchBot
-    switchBot -->|"HTTPS（Tailscale Funnel 経由）<br/>機器の状態の変化"| motionWebhook
+    switchBot -->|"HTTPS（公開した webhook_url）<br/>機器の状態の変化"| motionWebhook
     motionWebhook -->|"Deliver<br/>人を検知した"| gateway
     gateway -->|"EventConversationInput{}<br/>会話への情報追加<br/>EventConversationInput{ModelShouldRespond: true}<br/>会話への応答依頼<br/>EventConversationInput{Subscribable: true}<br/>居場所・温度・湿度・明るさの変化・人の検知<br/>publish_event のイベント"| recorder
     memoryCreator -->|"Deliver<br/>メモリ化したことの通知"| gateway
     recorder -.->|"記録の保存"| historyStore
-    memoryCreator <-.->|"大きくなりすぎた履歴から<br/>古い会話の読み出し<br/>メモリ化した記録の退避"| historyStore
+    memoryCreator <-.->|"過去の履歴が上限を超えたら<br/>古い会話の読み出し<br/>メモリ化した記録の退避"| historyStore
     historyStore -.->|"推論に渡す未退避の履歴"| brain
     memoryStore -.->|"推論に渡す長期メモリ"| brain
     memoryCreator <-.->|"保存済みメモリの参照<br/>抽出結果の追加、更新、削除"| memoryStore
     recorder -->|"EventConversationRecordAdded<br/>画面に出す記録の追加"| chat
-    chat ==>|"WebSocket<br/>記録の追加<br/>（ユーザーの発話は吹き出し、それ以外はホワイトボード）"| browser
+    chat ==>|"WebSocket<br/>全記録を会話履歴へ配信<br/>ユーザーの発話を吹き出しへ、未通知の記録をホワイトボードへ表示"| browser
     scheduler <-.->|"期限の来たスケジュールの読み出し・次回時刻の保存"| scheduleStore
 ```
 
@@ -297,29 +327,33 @@ flowchart LR
     runner("script.Runner<br/>スクリプト実行")
     gateway["gateway<br/>グラフの外との境目"]
 
-    subgraph toolset["アクション"]
-        claudeCodeTool["【Claude Code】<br/>ask_claude_code<br/>answer_claude_code_permission<br/>cancel_claude_code<br/>list_claude_code_sessions<br/>read_claude_code_session<br/>（agentbridge.Service）"]
-        mcpTool["【MCP】<br/>&lt;サーバー名&gt;__&lt;ツール名&gt;<br/>config.yaml に登録したサーバーのツール"]
-        switchBotTool["【SwitchBot】<br/>switchbot_execute_scene"]
-        memoryTool["list_memories<br/>add_memory<br/>update_memory<br/>delete_memory<br/>長期メモリ"]
-        wakeModeTool["get_wake_mode<br/>set_wake_mode<br/>まどろみモード"]
-        ttsTool["get_tts<br/>set_tts<br/>読み上げ音声の選択"]
-        themeTool["set_theme<br/>画面の色"]
-        displayTool["list_display<br/>select_display<br/>会話する端末"]
-        volumeTool["【再生音量】<br/>get_playback_volume<br/>set_playback_volume"]
-        scheduleTool["register_schedule<br/>list_schedules<br/>update_schedule<br/>delete_schedule<br/>test_schedule<br/>スケジュール"]
-        historyImageTool["read_conversation_image<br/>履歴にある画像を会話へ再添付"]
-        eventTool["publish_event<br/>会話へのイベント発行"]
-        remindTool["remind<br/>頭脳AIへ対応を依頼<br/>スケジュールでは先行記録と同じ待機列"]
-        actionTool["list_actions<br/>register_action<br/>update_action<br/>delete_action<br/>自作アクションの管理"]
-        customAction["自作アクション<br/>同期JavaScriptの関数本体<br/>名前で別のアクションも呼べる"]
-        navigationTool["navigate_screen<br/>画面切替"]
-        whiteboardTool["set_whiteboard<br/>ホワイトボード表示"]
-        locationTool["【現在地】<br/>get_current_location"]
-    end
+    claudeCodeTool["【Claude Code】<br/>ask_claude_code<br/>answer_claude_code_permission<br/>cancel_claude_code<br/>list_claude_code_sessions<br/>read_claude_code_session<br/>（agentbridge.Service）"]
+    codexTool["【Codex】<br/>ask_codex<br/>answer_codex_permission<br/>cancel_codex<br/>list_codex_sessions<br/>read_codex_session<br/>（agentbridge.Service）"]
+    shellTool["【シェル】<br/>run_shell<br/>ファイル処理"]
+    mcpTool["【MCP】<br/>&lt;サーバー名&gt;__&lt;ツール名&gt;<br/>config.yaml に登録したサーバーのツール"]
+    switchBotTool["【SwitchBot】<br/>switchbot_execute_scene"]
+    memoryTool["list_memories<br/>add_memory<br/>update_memory<br/>delete_memory<br/>長期メモリ"]
+    wakeModeTool["get_wake_mode<br/>set_wake_mode<br/>まどろみモード"]
+    ttsTool["get_tts<br/>set_tts<br/>読み上げ音声の選択"]
+    themeTool["set_theme<br/>画面の色"]
+    displayTool["list_display<br/>select_display<br/>会話する端末"]
+    volumeTool["【再生音量】<br/>get_playback_volume<br/>set_playback_volume"]
+    scheduleTool["register_schedule<br/>list_schedules<br/>update_schedule<br/>delete_schedule<br/>test_schedule<br/>スケジュール"]
+    historyImageTool["read_conversation_image<br/>履歴にある画像を会話へ再添付"]
+    sendTextTool["send_text<br/>指定された本文をそのまま音読"]
+    eventTool["publish_event<br/>会話へのイベント発行"]
+    remindTool["remind<br/>頭脳AIへ対応を依頼<br/>スケジュールでは先行記録と同じ待機列"]
+    actionTool["list_actions<br/>register_action<br/>update_action<br/>delete_action<br/>自作アクションの管理"]
+    customAction["自作アクション<br/>同期JavaScriptの関数本体<br/>名前で別のアクションも呼べる"]
+    navigationTool["navigate_screen<br/>画面切替"]
+    whiteboardTool["set_whiteboard<br/>ホワイトボード表示"]
+    locationTool["【現在地】<br/>get_current_location"]
 
 
     agentBridge{{"agent-bridge<br/>Claude Code・Codex連携（Mac）"}}
+    shellRunner{{"shell-runner<br/>隔離したシェル実行環境"}}
+    inputFiles[("共有ファイル<br/>MCPの大きな結果・取得したファイル")]
+    historyStore[("conversationhistory<br/>保存済みの添付画像")]
     mcpRemote{{"リモートの MCP サーバー<br/>Streamable HTTP（url）"}}
     mcpLocal{{"ローカルの MCP サーバー<br/>stdio の子プロセス（command）"}}
     mcpAuthServer{{"MCP サーバーの認可サーバー<br/>OAuth"}}
@@ -340,17 +374,28 @@ flowchart LR
     customAction -->|"Deliver（会話からの実行時）<br/>子アクションの実行記録"| gateway
     actionTool <-.->|"一覧・追加・編集・削除"| actionStore
     historyImageTool -->|"Deliver<br/>画像を添付して、元の質問への回答を依頼"| gateway
+    historyStore -.->|"添付画像IDの参照"| historyImageTool
+    sendTextTool -->|"本文を返答として渡す"| brain
     remindTool -->|"Deliver（会話からの実行時）<br/>頭脳AIへの対応依頼"| gateway
 
-    brain -->|"公開されたアクションの呼び出し（Web 検索は Responses API 組み込みのものを使う）"| toolset
+    executor("execution.Executor<br/>ツールの共通実行器")
+    brain -->|"公開されたツールの実行"| executor
+    executor --> claudeCodeTool & codexTool & shellTool & mcpTool & switchBotTool
+    executor --> memoryTool & wakeModeTool & ttsTool & themeTool & displayTool & volumeTool
+    executor --> scheduleTool & historyImageTool & sendTextTool & eventTool & remindTool
+    executor --> actionTool & customAction & navigationTool & whiteboardTool & locationTool
     scheduler -->|"スケジュールのスクリプトを実行"| runner
-    runner -->|"スクリプトからのツール呼び出し"| toolset
+    runner -->|"スクリプトからのツール呼び出し"| executor
 
-    claudeCodeTool <==>|"HTTP<br/>依頼・承認・取消・参照"| agentBridge
-    agentBridge -->|"HTTP<br/>Claude Codeの通知"| claudeCodeTool
-    claudeCodeTool -->|"Deliver<br/>Claude Codeの通知"| gateway
+    claudeCodeTool & codexTool <==>|"HTTP<br/>依頼・承認・取消・参照"| agentBridge
+    agentBridge -->|"HTTP /api/agent-events<br/>承認依頼・完了・失敗の通知"| claudeCodeTool & codexTool
+    claudeCodeTool & codexTool -->|"Deliver<br/>Claude Code・Codexの通知"| gateway
+    shellTool <==>|"HTTP over Unix socket<br/>コマンドの実行・結果"| shellRunner
+    shellTool -->|"Deliver<br/>非同期で実行した結果"| gateway
+    mcpTool -.->|"共有先を設定した環境で大きな結果・取得ファイルを保存"| inputFiles
+    inputFiles -.->|"読み取り専用で渡す"| shellRunner
     eventTool -->|"Deliver<br/>イベントの記録と購読スケジュールの起動<br/>model_should_respond=true なら頭脳AIへ対応を依頼"| gateway
-    mcpTool <==>|"HTTPS<br/>tools/list（起動時）・tools/call<br/>OAuth のサーバーにはアクセストークンを付ける"| mcpRemote
+    mcpTool <==>|"HTTP(S)<br/>tools/list（起動時・認可直後）・tools/call<br/>OAuth のサーバーにはアクセストークンを付ける"| mcpRemote
     mcpTool <==>|"stdio<br/>tools/list（起動時）・tools/call"| mcpLocal
     mcpTool <==>|"HTTPS<br/>トークンの更新"| mcpAuthServer
     mcpTool <-.->|"読み出し・更新後の保存"| mcpTokenStore
@@ -363,8 +408,6 @@ flowchart LR
     volumeTool <-.->|"参照・切替"| volumeStore
     scheduleTool <-.->|"登録・一覧・更新・削除"| scheduleStore
     locationTool -.->|"最後に受信した場所・更新日時の参照"| locationStore
-    screenUpdates["画面への設定配信"] <==>|"購読・設定変更"| wakeModeStore & themeStore & volumeStore
-    screenUpdates <==>|"WebSocket /ws/chat<br/>接続時と変更時の設定配信・画面からの設定変更"| browser
     navigationTool ==>|"WebSocket<br/>/ws/chat の会話履歴の差分<br/>画面切替の依頼"| browser
     whiteboardTool ==>|"WebSocket<br/>会話履歴経由<br/>ホワイトボードの内容"| browser
 ```
@@ -381,7 +424,7 @@ flowchart LR
         state[("sessionReducer<br/>会話の状態")]
         screenUpdates["画面の設定・更新通知を振り分ける"]
     end
-    subgraph io["React の外の音声接続"]
+    subgraph io["React の外の会話・音声接続"]
         session["createVoiceSession<br/>接続の管理"]
         socket["createSocket<br/>再接続する WebSocket"]
         peer["createPeer<br/>マイク・WebRTC"]
@@ -391,11 +434,15 @@ flowchart LR
         subgraph live["LiveScreen メイン画面"]
             whiteboard["Whiteboard<br/>ホワイトボード"]
             bubble["SpeechBubble<br/>吹き出し"]
+            textForm["TextMessageForm<br/>文字・画像の投稿"]
         end
         subgraph settings["SettingsScreen 設定画面"]
-            parts["状態表示・会話する端末・まどろみ・テーマ<br/>読み上げ音声・再生音量・MCP サーバー<br/>リモコン・メモリ・スケジュール・アクションへのボタン"]
+            parts["状態表示・会話する端末・まどろみ・テーマ<br/>読み上げ音声・再生音量・会話相手・MCP サーバー"]
         end
         pages["ほかの画面<br/>メモリ・スケジュール・アクション・リモコン"]
+        history["ConversationHistoryScreen<br/>会話履歴"]
+        usage["UsageScreen<br/>AI利用量"]
+        shellView["ShellInspectorScreen<br/>シェル実行環境"]
     end
 
     subgraph server["サーバー"]
@@ -407,32 +454,39 @@ flowchart LR
 
     voice -->|"VoiceSession<br/>接続・切断・音量・端末の選択と名前"| session
     session -->|"SessionEvent<br/>出来事"| voice
-    session -->|"createPeer・stop<br/>開いたら作り、閉じたら止める"| peer
-    session -->|"createAudioPlayer・close<br/>開いたら作り、閉じたら止める"| player
+    session -->|"createPeer・stop<br/>画面のビルドID確認後に作り、切断時に止める"| peer
+    session -->|"createAudioPlayer・close<br/>画面のビルドID確認後に作り、切断時に止める"| player
     session <-->|"SocketHandlers<br/>開いた・閉じた・メッセージ"| socket
     peer -->|"attach<br/>受信した音声"| player
     voice <-.->|"出来事を反映"| state
-    state -.->|"SessionState<br/>表示する状態の参照"| live & settings
-    wake -->|"WakeModeState<br/>まどろみの状態"| live & settings
+    state -.->|"SessionState"| live
+    state -.-> settings & history
+    wake -->|"WakeModeState"| live
+    wake --> settings
     theme -->|"ThemeState<br/>ライト・ダークの切替"| settings
     volume -->|"PlaybackVolumeLevel<br/>再生音量の段階"| settings
     volume -->|"playbackVolumeGains<br/>再生音量の倍率"| voice
 
     socket <==>|"ServerMessage<br/>会話の記録・読み上げの進み・音声接続の取り決め<br/>displays・select_display・set_display_name<br/>端末の一覧・会話する端末の選択・この端末の名前<br/>（名前は cookie に保存し、接続時にも送る）"| chat
     peer <==>|"マイク音声・応答音声"| rtc
+    peer & player -->|"最後の音声の受信・再生完了を確認"| session
+    session -->|"playback_ack<br/>再生完了を知らせる"| socket
+    textForm -->|"POST /api/conversation/user<br/>文字・画像を投稿（画像だけなら応答を求めない）"| httpAPI
     wake ==>|"requestJSON<br/>/api/wake-mode・/api/wake-mode/wake<br/>半覚醒にする"| httpAPI
     voice <==>|"画面のメッセージ"| screenUpdates
     screenUpdates <==>|"設定の配信・変更"| wake & theme & volume
-    shellView["シェル実行環境画面"] <==>|"表示中だけ更新通知を購読"| screenUpdates
+    shellView <==>|"表示中だけ更新通知を購読"| screenUpdates
     shellView ==>|"GET /api/shell/status で最新の状態を取得"| httpAPI
-    settings <==>|"requestJSON<br/>/api/tts・/api/mcp/servers"| httpAPI
+    settings <==>|"requestJSON<br/>/api/tts・/api/mcp/servers・/api/participants"| httpAPI
+    history <==>|"requestJSON<br/>GET /api/conversation?since=…<br/>保存済みの履歴と容量の取得"| httpAPI
+    usage <==>|"requestJSON<br/>/api/ai-usage"| httpAPI
     settings ==>|"location.href<br/>/oauth/mcp/start?server=…<br/>認可を始める（画面ごと移動し、終わると設定画面へ戻る）"| oauthMCP
     pages <==>|"requestJSON<br/>/api/memories・/api/schedules・/api/actions・/api/switchbot/scenes"| httpAPI
 ```
 
 ## 会話フロー
 
-カレンダーで明日の予定を調べ、音声で返すまでの流れです。
+カレンダーを調べる MCP ツールを設定した環境で、明日の予定を調べ、音声で返すまでの流れです。
 
 1. ユーザーが「明日の予定を教えて」と話しかけます。
 2. 会話AIは、書き起こした「明日の予定を教えて」、一次応答の「ちょっと見てみるね」、予定を調べるために頭脳AIへ任せる判断を返します。
@@ -464,8 +518,8 @@ sequenceDiagram
     rtin->>flow: EventVoiceDecision<br/>書き起こし・一次応答・委譲判断を渡す
     flow->>recorder: EventConversationInput<br/>書き起こした文だけを保存する
     recorder->>flow: EventConversationInput<br/>保存した発話を返す
-    flow->>clock: EventConversationActive<br/>相手にする発話として時計を進める
     Note over flow: 新しい依頼に対応するため世代を進める<br/>相槌など応答しない発話なら、止めていた読み上げを続ける
+    flow->>clock: EventConversationActive<br/>相手にする発話として時計を進める
 
     par 同時に進む①：一次応答（頭脳AIの答えを待つ間に話す）
         flow->>rtout: EventResponseRequest（Text: 一次応答）<br/>頭脳AIに任せる前に読み上げを頼む
@@ -490,5 +544,5 @@ sequenceDiagram
     rtout->>rtapi: conversation.item.create<br/>本文と補足を会話に加える
     rtout->>speak: EventResponseText<br/>本文を言い換えず、一次応答と同じ処理で読み上げさせる
     speak->>user: 音声（WebRTC）<br/>答えを聞かせる
-    rtout->>recorder: EventConversationInput<br/>読み上げ終えた区切りごとに、話した内容を保存させる
+    rtout->>recorder: EventConversationInput<br/>音声を送信し終えた区切りごとに、その本文を保存させる
 ```
