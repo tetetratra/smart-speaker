@@ -382,7 +382,7 @@ test('次の会話が始まってもツールのライブ表示は維持し、�
   const state = run(message({ type: 'conversation_records', current_conversation_start_id: 'first', records: [
     record('first','user','前の会話',1),
     { ...record('temporary','background','いまだけ',1), omit_from_past_history: true },
-    { ...record('board','tool','ホワイトボードに表示する本文',1), source: 'set_whiteboard', arguments: JSON.stringify({ content: 'ホワイトボードに表示する本文' }), omit_from_past_history: true },
+    { ...record('board','tool','ホワイトボードに表示する本文',1), source: 'set_whiteboard', arguments: JSON.stringify({ content: 'ホワイトボードに表示する本文' }), omit_from_past_history: true, retain_title_only: true },
     record('ordinary','tool','残す結果',1),
   ] }))
   const next = sessionReducer(state, message({ type: 'conversation_records', current_conversation_start_id: 'next', records: [

@@ -75,11 +75,11 @@ func (t *titledTestTool) Title(args map[string]any) string { return args["subjec
 
 func TestTitleUsesToolArgumentsAndIgnoresBrokenInput(t *testing.T) {
 	executor := New(map[string]tools.Handler{"titled": &titledTestTool{&testTool{}}, "plain": &testTool{}})
-	if title := executor.Title("titled", json.RawMessage(`{"subject":"調査対象"}`)); title != "調査対象" {
+	if title := executor.Title("titled", json.RawMessage(`{"subject":"調査対象"}`)); title != "titled: 調査対象" {
 		t.Fatal(title)
 	}
 	for _, c := range []struct{ name, args string }{{"titled", `{"subject"`}, {"titled", `null`}, {"plain", `{}`}, {"unknown", `{}`}} {
-		if title := executor.Title(c.name, json.RawMessage(c.args)); title != "" {
+		if title := executor.Title(c.name, json.RawMessage(c.args)); title != c.name {
 			t.Fatal(c, title)
 		}
 	}

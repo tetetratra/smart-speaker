@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { conversationEvents, entryTone, historyEntries, speechLabel, whiteboardEvents, type HistoryEntry } from './history.ts'
+import { conversationEvents, entryTone, historyEntries, whiteboardEvents, type HistoryEntry } from './history.ts'
 import type { ConversationRecord } from '../conversation/protocol.ts'
 
 const tool = (id: string, overrides: Record<string, unknown> = {}): HistoryEntry => ({
@@ -70,7 +70,7 @@ test('ツールの記録は呼び出しと結果を1件で持ち、記録の err
   assert.deepEqual(whiteboardEvents(entries).map(event => event.id), ['tool-tool-a', 'board-tool-a', 'tool-tool-b'])
 })
 
-test('後から届いた結果や通知は差し込みとして出し、見出しの名前は source をそのまま出す', () => {
+test('後から届いた結果や通知は差し込みとして出し、内部の識別名と発行元の見出しを別々に保持する', () => {
   const entries = historyEntries([
     record('search', { role: 'background', source: 'web_search', title: '天気', text: '検索結果' }),
     record('notice', { role: 'background', source: 'claude_code', title: 'READMEを直して', text: '通知' }),
@@ -80,14 +80,14 @@ test('後から届いた結果や通知は差し込みとして出し、見出�
   ])
 })
 
-test('HTTP入力は送信者、名前付きの返答は宛先を見出しに出し、未指定なら追加しない', () => {
+test('発行元のタイトルを変更せず、旧記録の見出しも補完しない', () => {
   const entries = historyEntries([
-    record('input', { role: 'user_post', source: 'http', sender: 'Dot', text: '質問' }),
-    record('reply', { role: 'background', source: 'brain', recipient: 'Dot', text: '返答' }),
+    record('input', { role: 'user_post', source: 'http', sender: 'Dot', title: '通知元から', text: '質問' }),
+    record('reply', { role: 'background', source: 'brain', recipient: 'Dot', title: '確認先宛て', text: '返答' }),
     record('voice', { role: 'background', source: 'brain', text: '音声側への返答' }),
   ])
   assert.deepEqual(entries.map(entry => [entry.name, entry.title]), [
-    ['http', 'Dotから'], ['brain', 'Dot宛て'], ['brain', undefined],
+    ['http', '通知元から'], ['brain', '確認先宛て'], ['brain', undefined],
   ])
 })
 
@@ -127,12 +127,12 @@ test('戻り値の本文によらず引数を表示し、前後の空白と改�
   })
 })
 
-test('発話の出どころが同じでも回答を作ったAIで見出しを分ける', () => {
+test('発話も発行元が決めた見出しだけを使う', () => {
   const entries = historyEntries([
-    record('first', { role: 'agent', response_author: 'realtime' }),
-    record('second', { role: 'agent', response_author: 'brain' }),
+    record('first', { role: 'agent', response_author: 'realtime', title: '会話AI: こんにちは' }),
+    record('second', { role: 'agent', response_author: 'brain', title: '頭脳AI: 明日の予定' }),
     record('old', { role: 'agent' }),
     record('user', { role: 'user' }),
   ])
-  assert.deepEqual(entries.map(speechLabel), ['会話AI', '頭脳AI', 'AI', 'ユーザー'])
+  assert.deepEqual(entries.map(entry => entry.title), ['会話AI: こんにちは', '頭脳AI: 明日の予定', undefined, undefined])
 })

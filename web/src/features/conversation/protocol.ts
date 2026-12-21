@@ -26,6 +26,7 @@ export type ConversationRecord = {
   output?: string
   error?: string
   omit_from_past_history?: boolean
+  retain_title_only?: boolean
   created_at: string
 }
 

@@ -151,8 +151,8 @@ func (w *sensorWatcher) check(ctx context.Context) {
 		title, text, metadata := m.record(level, v, !seen)
 		input := types.ConversationInput{
 			Record: types.ConversationRecord{
-				ID:        "switchbot/" + uuid.NewString(),
-				Role:      types.RoleSystem,
+				ID:   "switchbot/" + uuid.NewString(),
+				Role: types.RoleSystem, RetainTitleOnly: true,
 				Source:    m.source,
 				Title:     title,
 				Text:      text,

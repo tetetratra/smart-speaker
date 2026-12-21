@@ -55,12 +55,12 @@ func (r *Runner) run(parent context.Context, id, name, source string, event json
 		record.Source = Source
 		return r.deliver(ctx, types.ExternalInput(record, metadata))
 	}
-	if err := publish(parent, types.ConversationRecord{ID: "start", Role: types.RoleSystem, Title: name, Text: "[スケジュール開始: " + name + "]"}); err != nil {
+	if err := publish(parent, types.ConversationRecord{ID: "start", Role: types.RoleSystem, RetainTitleOnly: true, Title: "スケジュール開始：" + name, Text: "[スケジュール開始: " + name + "]"}); err != nil {
 		return err
 	}
 	defer func() {
 		if runErr != nil {
-			_ = publish(parent, types.ConversationRecord{ID: "end", Role: types.RoleSystem, Title: name, Text: "[スケジュール失敗: " + name + "] " + runErr.Error(), Error: runErr.Error()})
+			_ = publish(parent, types.ConversationRecord{ID: "end", Role: types.RoleSystem, RetainTitleOnly: true, Title: "スケジュール失敗：" + name, Text: "[スケジュール失敗: " + name + "] " + runErr.Error(), Error: runErr.Error()})
 		}
 	}()
 	ctx, cancel := context.WithTimeout(parent, r.timeout)
@@ -75,7 +75,7 @@ func (r *Runner) run(parent context.Context, id, name, source string, event json
 				failures = append(failures, fmt.Errorf("%s: %s", req.Name, message))
 			}
 		}
-		title := ""
+		title := req.Name
 		if r.title != nil {
 			title = r.title(req.Name, req.Arguments)
 		}

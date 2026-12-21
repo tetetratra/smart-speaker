@@ -128,7 +128,7 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 		} else if err != nil {
 			log.Printf("古い履歴のメモリ化に失敗しました。履歴は残します: %v", err)
 			if ctx.Err() == nil {
-				record := types.ConversationRecord{ID: "memorize/error/" + uuid.NewString(), Role: types.RoleSystem, Source: NoticeSource,
+				record := types.ConversationRecord{ID: "memorize/error/" + uuid.NewString(), Role: types.RoleSystem, RetainTitleOnly: true, Source: NoticeSource, Title: "長期メモリ化に失敗",
 					Text: "長期メモリ作成のAPI呼び出しに失敗しました。会話履歴は残します。", Error: err.Error(), CreatedAt: h.now()}
 				if deliveryErr := h.deliver(ctx, types.ConversationInput{Record: record, ModelAlreadyKnows: true}); deliveryErr != nil {
 					log.Printf("古い履歴のメモリ化: エラー記録の送信: %v", deliveryErr)
@@ -175,9 +175,10 @@ func (h *CreatorHook) selectOld(records []types.ConversationRecord, remaining in
 // notice は、until までの会話をメモリ化したことと、反映できた操作の件数を知らせる記録を作る。
 func (h *CreatorHook) notice(until time.Time, applied appliedCounts) types.ConversationRecord {
 	return types.ConversationRecord{
-		ID:     "memorize/" + uuid.NewString(),
-		Role:   types.RoleSystem,
+		ID:   "memorize/" + uuid.NewString(),
+		Role: types.RoleSystem, RetainTitleOnly: true,
 		Source: NoticeSource,
+		Title:  "長期メモリに保存",
 		Text: fmt.Sprintf("%s までの会話を長期メモリにしました（追加%d件・更新%d件・削除%d件）。",
 			until.In(japanLocation).Format("1月2日 15:04"), applied.added, applied.updated, applied.deleted),
 		CreatedAt: h.now(),

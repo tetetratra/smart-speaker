@@ -60,8 +60,8 @@ func motionWebhookHandler(deliver func(context.Context, types.ConversationInput)
 		}
 		input := types.ConversationInput{
 			Record: types.ConversationRecord{
-				ID:        "switchbot/" + uuid.NewString(),
-				Role:      types.RoleSystem,
+				ID:   "switchbot/" + uuid.NewString(),
+				Role: types.RoleSystem, RetainTitleOnly: true,
 				Source:    MotionSource,
 				Title:     title,
 				Text:      text,

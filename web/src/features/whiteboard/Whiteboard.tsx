@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react'
 import type { PlaybackSpeech } from '../conversation/sessionReducer'
 import { createWhiteboardAutoScroll, whiteboardScrollSpeed, WHITEBOARD_FIXED_SPEED, type SpeechTiming, type WhiteboardAutoScroll } from './autoScroll'
-import { conversationEvents, entryTone, speechLabel, whiteboardEvents, type HistoryEntry } from './history'
+import { conversationEvents, entryTone, whiteboardEvents, type HistoryEntry } from './history'
 import { apiURL } from '../../shared/backend'
 import { RoutingMarks } from './RoutingMarks'
 import './Whiteboard.css'
@@ -80,10 +80,6 @@ export function Whiteboard({ tools, pastTools, speech, history = false }: { tool
             return <div key={event.id} className="live-board-event live-board-entry">{event.content}</div>
           }
           const entry = event.entry
-          const isSpeech = history && entry.name !== 'http' && entry.kind === 'inbound' && (entry.role === 'user' || entry.role === 'agent')
-          const name = isSpeech ? speechLabel(entry) : entry.name
-          const title = (isSpeech && entry.kind === 'inbound' ? entry.text : entry.title)?.trim() ||
-            (entry.kind === 'inbound' && !entry.text?.trim() && entry.images?.length ? '画像のみ' : undefined)
           const tone = !history && (entry.role === 'user' || entry.role === 'agent') && !entry.error ? 'system' : entryTone(entry)
           return (
             <React.Fragment key={event.id}>
@@ -93,8 +89,7 @@ export function Whiteboard({ tools, pastTools, speech, history = false }: { tool
               }}>
                 <summary className={`live-tool-toast ${tone}`}>
                   <span className="live-tool-toast-tool">
-                    <span className="live-tool-entry-name">{name}{title && ': '}</span>
-                    {title && <span className="live-tool-entry-title" title={title}>{title}</span>}
+                    <span className="live-tool-entry-title" title={entry.title ?? undefined}>{entry.title}</span>
                   </span>
                   {history && <RoutingMarks entry={entry} />}
                   <span className="live-tool-entry-status">▾</span>

@@ -93,6 +93,11 @@ func (s *Service) HandleEvent(ctx context.Context, event Event) error {
 			}
 		}
 	}
+	if prompt.Title == "" {
+		prompt.Title = s.Agent().Label()
+	} else {
+		prompt.Title = s.Agent().Label() + ": " + prompt.Title
+	}
 	if types.HistoryOnly(event.Context) {
 		prompt.Text = s.Agent().Text("[過去のClaude Codeの通知]\n"+dataNotice) + "\n" + encode(event)
 	}

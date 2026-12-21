@@ -251,7 +251,7 @@ func TestPassiveEventsLeaveConversationOpenUntilAnInput(t *testing.T) {
 	start := time.Unix(10, 0)
 	for _, r := range []types.ConversationRecord{
 		{ID: "first", Role: types.RoleUserPost, CreatedAt: start},
-		{ID: "detail", Role: types.RoleTool, CreatedAt: start.Add(time.Second), OmitFromPastHistory: true},
+		{ID: "detail", Role: types.RoleTool, RetainTitleOnly: true, CreatedAt: start.Add(time.Second), OmitFromPastHistory: true},
 		{ID: "notice", Role: types.RoleSystem, CreatedAt: start.Add(ChunkGap + time.Second)},
 	} {
 		if err := s.Append(r); err != nil {
@@ -336,14 +336,14 @@ func TestToolAndNotificationDetailsAreTrimmedOnlyAtConversationBoundary(t *testi
 	save(types.ConversationRecord{ID: "new", Role: types.RoleUserPost, Text: "ユーザーの発話"}, time.Hour)
 	// 以前の形式の過去履歴が同居する場合も、次の境目で遡って編集しない。
 	s.records[1].Text = "既存の過去ログの詳細"
-	save(types.ConversationRecord{ID: "tool", Role: types.RoleTool, Source: "list_actions", Title: "元の見出し",
+	save(types.ConversationRecord{ID: "tool", Role: types.RoleTool, Source: "list_actions", Title: "元の見出し", RetainTitleOnly: true,
 		Text: "長い結果", Arguments: "引数", Output: "結果", Reference: "補足", Error: "元のエラー詳細", OmitFromPastHistory: true}, time.Hour+time.Second)
-	save(types.ConversationRecord{ID: "notice", Role: types.RoleSystem, Source: "switchbot_light", Title: "明るさ 2/20",
+	save(types.ConversationRecord{ID: "notice", Role: types.RoleSystem, Source: "switchbot_light", Title: "明るさ 2/20", RetainTitleOnly: true,
 		Text: "元の本文", Reference: "長い説明"}, time.Hour+2*time.Second)
-	save(types.ConversationRecord{ID: "untitled", Role: types.RoleSystem, Text: "最初の行\n詳細"}, time.Hour+3*time.Second)
+	save(types.ConversationRecord{ID: "untitled", Role: types.RoleSystem, RetainTitleOnly: true, Text: "最初の行\n詳細"}, time.Hour+3*time.Second)
 	save(types.ConversationRecord{ID: "answer", Role: types.RoleAgent, Text: "あなたへの回答\n続き"}, time.Hour+4*time.Second)
-	// 旧版が記録した未確定のMCPツールには印がない。起動時に現在分だけ揃える。
-	save(types.ConversationRecord{ID: "mcp", Role: types.RoleTool, Source: "playwright__browser_find", Text: "検索結果", Output: "結果"}, time.Hour+5*time.Second)
+	// 記録時に付けた保持方針は再起動をまたいで残る。
+	save(types.ConversationRecord{ID: "mcp", Role: types.RoleTool, Source: "playwright__browser_find", Title: "playwright__browser_find", OmitFromPastHistory: true, RetainTitleOnly: true, Text: "検索結果", Output: "結果"}, time.Hour+5*time.Second)
 	var err error
 	s, err = NewStore(path)
 	if err != nil {
@@ -368,10 +368,26 @@ func TestToolAndNotificationDetailsAreTrimmedOnlyAtConversationBoundary(t *testi
 		t.Fatal("確定したMCP記録に名前以外が残った")
 	}
 	tool := got[3]
-	if tool.Text != "list_actions" || tool.Title != "元の見出し" || tool.Arguments != "" || tool.Output != "" || tool.Reference != "" || tool.Error != "詳細は省略" || tool.OmitFromPastHistory {
+	if tool.Text != tool.Title || tool.Title != "元の見出し" || tool.Arguments != "" || tool.Output != "" || tool.Reference != "" || tool.Error != "詳細は省略" || tool.OmitFromPastHistory {
 		t.Fatal("ツールの詳細が残っているか見出しが変わった")
 	}
-	if got[4].Title != "明るさ 2/20" || got[4].Text != got[4].Title || got[4].Reference != "" || got[5].Text != "最初の行" || got[2].Text != "ユーザーの発話" || got[6].Text != "あなたへの回答\n続き" {
+	if got[4].Title != "明るさ 2/20" || got[4].Text != got[4].Title || got[4].Reference != "" || got[5].Text != "" || got[2].Text != "ユーザーの発話" || got[6].Text != "あなたへの回答\n続き" {
 		t.Fatal("通知が短縮されていないか、会話本文が変わった")
+	}
+}
+
+func TestRetentionDecisionIsIndependentOfRoleSourceAndBody(t *testing.T) {
+	// 同じ種類・出どころの記録を3通りに扱えることと、タイトルを他の値から補完しないことを確認する。
+	policy := func(id, title string, omit, titleOnly bool) storedRecord {
+		return storedRecord{ConversationRecord: types.ConversationRecord{ID: id, Role: "independent-role", Source: "not-a-title", Title: title, Text: "本文の先頭\n続き", Arguments: "引数", Output: "結果", Reference: "補足", OmitFromPastHistory: omit, RetainTitleOnly: titleOnly}}
+	}
+	got := pastConversation([]storedRecord{policy("full", "見出し", false, false), policy("compact", "完成済みの見出し", false, true), policy("drop", "一時情報", true, false), policy("empty", "", true, true)})
+	if len(got) != 3 || got[0].Text != "本文の先頭\n続き" || got[1].ID != "compact" || got[1].Text != "完成済みの見出し" || got[2].ID != "empty" || got[2].Text != "" {
+		t.Fatalf("保持方針どおりでない: %+v", got)
+	}
+	for _, r := range got[1:] {
+		if r.Arguments != "" || r.Output != "" || r.Reference != "" || r.OmitFromPastHistory || r.RetainTitleOnly {
+			t.Fatalf("確定後も詳細か印が残った: %+v", r)
+		}
 	}
 }

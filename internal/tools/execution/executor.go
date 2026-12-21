@@ -30,18 +30,21 @@ func (e *Executor) handler(name string) (tools.Handler, bool) {
 	return h, ok
 }
 
-// Title は、画面に出すツールのタイトルを引数から作る。タイトルを持たないツールや引数が壊れているときは空。
+// Title は、画面に出すツールのタイトルを引数から作る。件名がない場合や引数が壊れている場合も、ツール名は残す。
 func (e *Executor) Title(name string, arguments json.RawMessage) string {
 	h, _ := e.handler(name)
 	provider, ok := h.(tools.TitleProvider)
 	if !ok {
-		return ""
+		return name
 	}
 	args := map[string]any{}
 	if err := json.Unmarshal(arguments, &args); err != nil || args == nil {
-		return ""
+		return name
 	}
-	return provider.Title(args)
+	if subject := provider.Title(args); subject != "" {
+		return name + ": " + subject
+	}
+	return name
 }
 
 // Execute は成功と失敗を同じJSON形式で返す。

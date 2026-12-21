@@ -53,7 +53,7 @@ func (h *handler) Run(ctx context.Context, args map[string]any) (map[string]any,
 	var deliveryErr error
 	if !execution.HasObserver(ctx) {
 		ctx = execution.WithObserver(ctx, func(child context.Context, req types.ToolRequest, result types.ToolResultRecord) error {
-			title := ""
+			title := req.Name
 			if r.Title != nil {
 				title = r.Title(req.Name, req.Arguments)
 			}

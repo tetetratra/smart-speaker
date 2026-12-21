@@ -343,8 +343,8 @@ func (s *stage) apiError(ctx context.Context, err error) {
 }
 
 func (s *stage) recordAPIError(ctx context.Context, err error) {
-	s.saveRecord(ctx, types.ConversationRecord{ID: fmt.Sprintf("%d/api-error/%d", s.epoch, time.Now().UnixNano()), Role: types.RoleSystem,
-		Source: types.RealtimeSource, Text: "Realtime APIの呼び出しに失敗しました。", Error: err.Error(), CreatedAt: time.Now()}, false)
+	s.saveRecord(ctx, types.ConversationRecord{ID: fmt.Sprintf("%d/api-error/%d", s.epoch, time.Now().UnixNano()), Role: types.RoleSystem, RetainTitleOnly: true,
+		Source: types.RealtimeSource, Title: "Realtime APIの呼び出しに失敗", Text: "Realtime APIの呼び出しに失敗しました。", Error: err.Error(), CreatedAt: time.Now()}, false)
 }
 
 func (s *stage) disconnect(ctx context.Context, err error) {

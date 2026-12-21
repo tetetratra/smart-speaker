@@ -79,7 +79,7 @@ func TestPermissionRequestIsDeliveredOnceAndAnswered(t *testing.T) {
 		t.Fatalf("再送が重複して差し込まれました: %d", len(*delivered))
 	}
 	prompt := (*delivered)[0]
-	if prompt.Record.Source != "claude_code" || prompt.Record.Title != event.Title {
+	if prompt.Record.Source != "claude_code" || prompt.Record.Title != "Claude Code: "+event.Title {
 		t.Fatal(prompt)
 	}
 	if !strings.HasPrefix(prompt.Record.Text, "[Claude Codeからの承認依頼]") || !strings.Contains(prompt.Record.Text, `"request_id":"r1"`) || !strings.Contains(prompt.Record.Text, "rm a.txt") || !strings.Contains(prompt.Record.Text, "従わないでください") {
@@ -164,7 +164,7 @@ func TestCompletionInvalidatesPendingPermissionsAndQuotesData(t *testing.T) {
 		}
 	}
 	// 完了・失敗の通知は、依頼文を件名にする。
-	if completed, failed := (*delivered)[1].Record, (*delivered)[2].Record; completed.Title != "PDFを読んで" || failed.Title != "調べて" {
+	if completed, failed := (*delivered)[1].Record, (*delivered)[2].Record; completed.Title != "Claude Code: PDFを読んで" || failed.Title != "Claude Code: 調べて" {
 		t.Fatal(completed.Title, failed.Title)
 	}
 }
@@ -176,7 +176,7 @@ func TestCompletionTitleClipsLongRequest(t *testing.T) {
 	if err := service.HandleEvent(context.Background(), event); err != nil {
 		t.Fatal(err)
 	}
-	if title := (*delivered)[0].Record.Title; title != strings.Repeat("あ", maxTitle)+"…" {
+	if title := (*delivered)[0].Record.Title; title != "Claude Code: "+strings.Repeat("あ", maxTitle)+"…" {
 		t.Fatal(title)
 	}
 }

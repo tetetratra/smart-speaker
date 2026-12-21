@@ -61,11 +61,15 @@ type ConversationRecord struct {
 	UserAlreadyKnows   *bool `json:"user_already_knows,omitempty"`
 	Subscribable       *bool `json:"subscribable,omitempty"`
 	RealtimeContext    *bool `json:"realtime_context,omitempty"`
-	// OmitFromPastHistory は、今の会話が終わるときにこの記録を外す指定。
+	// OmitFromPastHistory は発行元が付ける「現在の会話だけ」の印。
+	// RetainTitleOnly も付いていれば、行は捨てず、詳細を見出しだけに置き換える。
 	OmitFromPastHistory bool `json:"omit_from_past_history,omitempty"`
+	// RetainTitleOnly は過去への移動時に発行元の Title だけを本文として残す指定。
+	// どちらの指定もない通常の発話は全文を保持する。
+	RetainTitleOnly bool `json:"retain_title_only,omitempty"`
 	// 以下は画面の表示用。Text はモデル向けに今の形のまま残し、同じ内容を重ねて持つ。
 	// 古い履歴ファイルには無い項目なので、空なら保存しない。
-	// Title は何についての記録か（予定の件名、検索のクエリ、スケジュールの名前など）。件名がなければ空。
+	// Title は発行元が完成させた履歴の見出し。表示時や過去への移動時に Source や本文から組み立て直さない。
 	Title    string `json:",omitempty"`
 	External bool   `json:",omitempty"`
 	CallID   string `json:",omitempty"`

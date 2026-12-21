@@ -29,8 +29,7 @@ export type HistoryEntry = (ToolEntry | InboundEntry) &
 // historyEntries は記録から表示用の履歴を組み立てる。
 // ツールの記録（tool）は呼び出しと結果を1件で持つので、引数と出力を出す。
 // それ以外の記録（後から届いた結果や通知）は、本文を出す。
-// 見出しの名前は、ツールかどうかによらず記録の source（中身を作った機能）をそのまま出す。
-// 名前付きのHTTP入力と返答は、折りたたんだまま相手を識別できるよう見出しに添える。
+// 見出しは発行元が保存した title そのもの。source はホワイトボードへの書き込みなど、機能を識別する用途に残す。
 export function historyEntries(records: Iterable<ConversationRecord>): HistoryEntry[] {
   return [...records].map((record): HistoryEntry => {
     const { id, role, response_author, realtime_context, model_should_respond, user_already_knows, model_already_knows, subscribable, omit_from_past_history } = record
@@ -41,22 +40,9 @@ export function historyEntries(records: Iterable<ConversationRecord>): HistoryEn
       error: record.error || undefined, started_at: record.started_at ?? record.created_at,
     } : {
       ...base, kind: 'inbound', name: record.source,
-      title: conversationTitle(record), text: record.text, images: record.images, error: record.error || undefined, started_at: record.created_at,
+      title: record.title, text: record.text, images: record.images, error: record.error || undefined, started_at: record.created_at,
     }
   })
-}
-
-function conversationTitle(record: ConversationRecord): string | undefined {
-  if (record.source === 'http' && record.sender) return `${record.sender}から`
-  if (record.source === 'brain' && record.recipient) return `${record.recipient}宛て`
-  return record.title
-}
-
-export function speechLabel(entry: HistoryEntry): string {
-  if (entry.role === 'user') return 'ユーザー'
-  if (entry.response_author === 'realtime') return '会話AI'
-  if (entry.response_author === 'brain') return '頭脳AI'
-  return 'AI'
 }
 
 export type EntryTone = 'tool' | 'background' | 'system' | 'failed' | 'user' | 'user_post' | 'agent'
