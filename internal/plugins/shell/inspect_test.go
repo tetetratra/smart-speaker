@@ -18,12 +18,12 @@ func TestInspectionWithoutConfiguredRunner(t *testing.T) {
 	mux := http.NewServeMux()
 	p.RegisterHTTP(mux)
 	for route, want := range map[string]int{
-		"/api/shell/status": 200, "/api/shell/updates": 204,
-		"/api/shell/status?path=/tmp": 400, "/api/shell/updates?path=/tmp": 400,
+		"/api/shell/status": 200, "/api/shell/updates": 404,
+		"/api/shell/status?path=/tmp": 400, "/api/shell/updates?path=/tmp": 404,
 	} {
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, route, nil))
-		if w.Code != want || w.Header().Get("Cache-Control") != "no-store" {
+		if w.Code != want || (want != 404 && w.Header().Get("Cache-Control") != "no-store") {
 			t.Fatalf("%s: %d, %v", route, w.Code, w.Header())
 		}
 		if route == "/api/shell/status" && strings.TrimSpace(w.Body.String()) != `{"enabled":false}` {

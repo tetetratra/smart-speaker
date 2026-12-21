@@ -396,7 +396,7 @@ flowchart LR
         chat{{"wschat<br/>/ws/chat"}}
         rtc{{"rtcpeer・rtcout<br/>音声の送受信"}}
         wsWake{{"/ws/wake-mode<br/>まどろみ設定"}}
-        wsTheme{{"/ws/theme<br/>画面の色"}}
+        wsTheme{{"/ws/theme<br/>画面の色・表示中の画面の更新通知"}}
         wsVolume{{"/ws/playback-volume<br/>再生音量"}}
         httpAPI{{"HTTP API<br/>/api/*"}}
         oauthMCP{{"/oauth/mcp/*<br/>MCP サーバーの認可"}}
@@ -420,6 +420,8 @@ flowchart LR
     wake <==>|"wake_mode・set_wake_mode<br/>まどろみ設定の配信・切替"| wsWake
     wake ==>|"requestJSON<br/>/api/wake-mode・/api/wake-mode/wake<br/>半覚醒にする"| httpAPI
     theme <==>|"theme・set_theme<br/>画面の色の配信・切替"| wsTheme
+    shellView["シェル実行環境画面"] <==>|"表示中だけ状態の変更を購読"| wsTheme
+    shellView ==>|"GET /api/shell/status で最新の状態を取得"| httpAPI
     volume <==>|"playback_volume・set_playback_volume<br/>再生音量の配信・変更"| wsVolume
     settings <==>|"requestJSON<br/>/api/tts・/api/mcp/servers"| httpAPI
     settings ==>|"location.href<br/>/oauth/mcp/start?server=…<br/>認可を始める（画面ごと移動し、終わると設定画面へ戻る）"| oauthMCP

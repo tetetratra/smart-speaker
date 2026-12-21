@@ -16,7 +16,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
-	"github.com/tetetratra/smart-speaker/internal/features/theme"
+	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
@@ -35,7 +35,7 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 	registerTTSAPI(mux, services.TTS)
 	wakemode.RegisterHTTP(mux, services.WakeMode)
 	wschat.RegisterWakeMode(mux, services.WakeMode, operations)
-	theme.RegisterWS(mux, services.Theme, operations)
+	screenupdates.RegisterWS(mux, services.Theme, operations, plugin.ResourceWatches(services.Plugins))
 	schedules.RegisterHTTP(mux, services.Schedules, operations)
 	actions.RegisterHTTP(mux, services.Actions)
 	frontendVersion, err := registerWebUI(mux, cfg.WebDistDir)

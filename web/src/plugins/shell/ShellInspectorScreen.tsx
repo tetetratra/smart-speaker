@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { apiURL, requestJSON } from '../../shared/backend'
+import type { WatchResource } from '../../shared/useScreenSocket'
+import { requestJSON } from '../../shared/backend'
 import { PageLayout } from '../../shared/ui/PageLayout'
 import './ShellInspectorScreen.css'
 
@@ -10,7 +11,7 @@ type Status = { enabled: boolean; configs?: Config[]; profile?: Profile; volumes
 
 const failure = 'シェル実行環境の状態を取得できませんでした'
 
-export function ShellInspectorScreen({ onBack }: { onBack: () => void }) {
+export function ShellInspectorScreen({ onBack, watch }: { onBack: () => void; watch: WatchResource }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [error, setError] = useState('')
   const [watching, setWatching] = useState(false)
@@ -19,7 +20,6 @@ export function ShellInspectorScreen({ onBack }: { onBack: () => void }) {
     let closed = false
     let pending: AbortController | undefined
     let queued = false
-    const events = new EventSource(apiURL('/api/shell/updates'))
     const refresh = async () => {
       if (closed) return
       if (pending) { queued = true; return }
@@ -30,7 +30,6 @@ export function ShellInspectorScreen({ onBack }: { onBack: () => void }) {
         if (closed) return
         setStatus(data)
         setError('')
-        if (!data.enabled) events.close()
       } catch {
         if (!closed) setError(failure)
       } finally {
@@ -38,15 +37,18 @@ export function ShellInspectorScreen({ onBack }: { onBack: () => void }) {
         if (queued) { queued = false; void refresh() }
       }
     }
-    // 接続直後の通知で初回取得する。接続できないときも状態を取り、無効と通信失敗を区別する。
-    events.onmessage = () => { setWatching(true); void refresh() }
-    events.onerror = () => { setWatching(false); void refresh() }
+    // 未接続でも初回表示する。購読開始・再接続時の通知で、その間の変更を取り直す。
+    const unwatch = watch('shell.status', available => {
+      setWatching(available)
+      if (available) void refresh()
+    })
+    void refresh()
     return () => {
       closed = true
-      events.close()
+      unwatch()
       pending?.abort()
     }
-  }, [])
+  }, [watch])
 
   return (
     <PageLayout onBack={onBack}>

@@ -49,6 +49,26 @@ type HTTPRegistrar interface {
 	RegisterHTTP(mux *http.ServeMux)
 }
 
+// WatchResource は画面を開いている間だけ変更を通知する。初回・再接続時にも true、通知元の切断時は false を知らせる。
+// 値やファイル内容を通知に含めず、画面が既存の HTTP API から最新値を読み直す。
+type WatchResource func(ctx context.Context, notify func(available bool))
+
+type ResourceWatcher interface {
+	ResourceWatches() map[string]WatchResource
+}
+
+func ResourceWatches(plugins []Plugin) map[string]WatchResource {
+	watches := map[string]WatchResource{}
+	for _, p := range plugins {
+		if provider, ok := p.(ResourceWatcher); ok {
+			for key, watch := range provider.ResourceWatches() {
+				watches[key] = watch
+			}
+		}
+	}
+	return watches
+}
+
 // InstructionProvider は、会話モデルへの指示文を持つプラグイン。システムプロンプトの後ろにつなげる。
 type InstructionProvider interface {
 	Instructions() string

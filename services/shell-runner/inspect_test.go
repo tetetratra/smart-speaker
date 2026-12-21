@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,11 +13,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
+	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/plugins/shell"
 	"github.com/tetetratra/smart-speaker/internal/shellinspect"
 	"github.com/tetetratra/smart-speaker/internal/types"
 	"golang.org/x/sys/unix"
+	"nhooyr.io/websocket"
+	"nhooyr.io/websocket/wsjson"
 )
 
 func writeFixture(t *testing.T, path, content string) {
@@ -145,6 +148,11 @@ func TestInspectorRefreshesForRealSyncAndAsyncShellCompletions(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	p.RegisterHTTP(mux)
+	colors, err := theme.NewStore(filepath.Join(t.TempDir(), "theme.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	screenupdates.RegisterWS(mux, colors, nil, plugin.ResourceWatches([]plugin.Plugin{p}))
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
@@ -162,17 +170,24 @@ func TestInspectorRefreshesForRealSyncAndAsyncShellCompletions(t *testing.T) {
 		}
 		return res
 	}
-	stream := get("/api/shell/updates")
-	defer stream.Body.Close()
-	scan := bufio.NewScanner(stream.Body)
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/ws/theme", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {server.URL}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	var initial map[string]any
+	if err := wsjson.Read(ctx, conn, &initial); err != nil || initial["mode"] != "light" {
+		t.Fatal(initial, err)
+	}
+	if err := wsjson.Write(ctx, conn, map[string]string{"type": "watch_resource", "resource": "shell.status"}); err != nil {
+		t.Fatal(err)
+	}
 	update := func() {
 		t.Helper()
-		for scan.Scan() {
-			if scan.Text() == shellinspect.UpdateLine {
-				return
-			}
+		var got map[string]any
+		if err := wsjson.Read(ctx, conn, &got); err != nil || got["type"] != "resource_update" || got["resource"] != "shell.status" || got["available"] != true || len(got) != 3 {
+			t.Fatalf("更新の合図: %v %v", got, err)
 		}
-		t.Fatalf("実行完了の更新が届きません: %v", scan.Err())
 	}
 	status := func() shellinspect.Status {
 		t.Helper()
