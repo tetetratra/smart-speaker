@@ -12,7 +12,7 @@ export function PageLayout({ onBack, children }: { onBack: () => void; children:
     <div className="page-layout">
       <nav className="page-layout-navigation" aria-label="各画面への移動">
         <button className="page-layout-back" onClick={onBack}>app画面</button>
-        {([['settings', '設定画面'], ['history', '会話履歴'], ['usage', 'AI利用量'], ['scenes', 'リモコン'], ['memory', 'メモリ'], ['actions', 'アクション'], ['schedules', 'スケジュール']] as const).map(([screen, label]) => (
+        {([['settings', '設定画面'], ['history', '会話履歴'], ['usage', 'AI利用量'], ['scenes', 'リモコン'], ['memory', 'メモリ'], ['actions', 'アクション'], ['schedules', 'スケジュール'], ['shell', 'シェル実行環境']] as const).map(([screen, label]) => (
           <button key={screen} className="page-layout-back" onClick={() => navigate(screen)}>{label}</button>
         ))}
       </nav>

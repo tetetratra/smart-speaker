@@ -57,7 +57,6 @@ export function App() {
           onRenameDisplay={voice.setDisplayName}
           playbackVolumeLevel={playbackVolumeLevel}
           onPlaybackVolumeChange={setPlaybackVolumeLevel}
-          onOpenShell={() => navigate('shell')}
           onBack={goLive}
         />
       )}
