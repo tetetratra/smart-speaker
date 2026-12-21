@@ -85,7 +85,7 @@ export function Whiteboard({ tools, pastTools, speech, history = false }: { tool
           return (
             <React.Fragment key={event.id}>
               {history && !!pastTools?.length && index === pastTools.length && <div className="live-history-divider" role="separator" aria-label="今回の会話との区切り"><span>今回の会話</span></div>}
-              <details className={`live-board-event live-tool-entry${history && entry.kind === 'media' ? ' live-history-media-entry' : ''}`} onToggle={event => {
+              <details className="live-board-event live-tool-entry" onToggle={event => {
                 if (event.currentTarget.open) follow.current = false
               }}>
                 <summary className={`live-tool-toast ${tone}`}>
