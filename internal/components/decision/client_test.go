@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -37,26 +38,44 @@ func TestDecideUsesOnlyRelevantPattern(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": tc.turn}, {"name": "reply", "type": "choice", "choice": tc.reply}, {"name": "ack", "type": "choice", "choice": tc.ack}}})
 			}))
 			defer srv.Close()
-			c := Client{Endpoint: srv.URL, APIKey: "fixture", Instructions: "合成の振り分け指示", Phrases: map[string]string{"operation_request": "やってみます。"}}
-			res, err := c.Decide(t.Context(), "A: 合成の文脈", "", "テスト")
-			if err != nil || res.Reply != tc.want || res.Delegate != tc.delegate {
-				t.Fatal(res, err)
+			c := Client{Endpoint: srv.URL, APIKey: "fixture", Instructions: "合成の振り分け指示", Phrases: map[string][]string{"operation_request": {"やってみます。", "試してみるよ。", "任せてね。"}}}
+			seen := map[string]bool{}
+			n := 1
+			if tc.delegate {
+				n = 64
+			}
+			for i := 0; i < n; i++ {
+				res, err := c.Decide(t.Context(), "A: 合成の文脈", "", "テスト")
+				if err != nil || res.Delegate != tc.delegate {
+					t.Fatal(res, err)
+				}
+				if tc.delegate {
+					if res.Reply != "やってみます。" && res.Reply != "試してみるよ。" && res.Reply != "任せてね。" {
+						t.Fatal("選択されたIDの候補ではない", res.Reply)
+					}
+					seen[res.Reply] = true
+				} else if res.Reply != tc.want {
+					t.Fatal(res.Reply)
+				}
+			}
+			if tc.delegate && len(seen) < 2 {
+				t.Fatal("候補がランダムに選択されていない")
 			}
 		})
 	}
 }
 func TestLoadPhrasesGeneratesOnceAndUsesSavedValues(t *testing.T) {
 	calls := 0
-	out := map[string]string{}
+	out := map[string][]string{}
 	for _, p := range patterns {
-		out[p.Value] = p.Text + "ね"
+		out[p.Value] = []string{p.Text + "1", p.Text + "2", p.Text + "3"}
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		var payload map[string]any
 		json.NewDecoder(r.Body).Decode(&payload)
 		instructions := payload["instructions"].(string)
-		for _, required := range []string{"合成の口調", "元の文をそのまま返さず", "元の意味", "完了したとは言わない"} {
+		for _, required := range []string{"合成の口調", "元の文と同程度かそれより短い", "元の意味", "完了したとは言わない"} {
 			if !strings.Contains(instructions, required) {
 				t.Errorf("口調変換の指示に %q がありません", required)
 			}
@@ -68,11 +87,25 @@ func TestLoadPhrasesGeneratesOnceAndUsesSavedValues(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "phrases.json")
 	for i := 0; i < 2; i++ {
 		got, err := LoadPhrases(context.Background(), path, "合成の口調", "fixture", "fixture", srv.URL, nil)
-		if err != nil || got["hello"] != out["hello"] {
+		if err != nil || !reflect.DeepEqual(got["hello"], out["hello"]) {
 			t.Fatal(got, err)
 		}
 	}
 	if calls != 1 {
 		t.Fatal("再起動時に生成が走った", calls)
+	}
+}
+
+func TestDecodePhrasesRejectsInvalidVariants(t *testing.T) {
+	for _, texts := range [][]string{{"ひとつ"}, {"一", "二", "三", "四"}, {"一", " 一 ", "三"}, {"一", " ", "三"}} {
+		data := map[string][]string{}
+		for _, p := range patterns {
+			data[p.Value] = []string{"一", "二", "三"}
+		}
+		data["hello"] = texts
+		raw, _ := json.Marshal(data)
+		if _, err := decodePhrases(raw); err == nil {
+			t.Fatalf("不正な候補を受理した: %v", texts)
+		}
 	}
 }
