@@ -55,8 +55,11 @@ func TestLoadPhrasesGeneratesOnceAndUsesSavedValues(t *testing.T) {
 		calls++
 		var payload map[string]any
 		json.NewDecoder(r.Body).Decode(&payload)
-		if !strings.Contains(payload["instructions"].(string), "合成の口調") {
-			t.Error("指定の口調がありません")
+		instructions := payload["instructions"].(string)
+		for _, required := range []string{"合成の口調", "元の文をそのまま返さず", "元の意味", "完了したとは言わない"} {
+			if !strings.Contains(instructions, required) {
+				t.Errorf("口調変換の指示に %q がありません", required)
+			}
 		}
 		raw, _ := json.Marshal(out)
 		json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []map[string]any{{"content": []map[string]string{{"type": "output_text", "text": string(raw)}}}}})
