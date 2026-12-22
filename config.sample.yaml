@@ -32,7 +32,7 @@ rtc:
 
 openai:
   realtime:
-    # 会話モデル。既定: "gpt-realtime-2.1"
+    # 音声入力のセッションモデル。生成による会話応答には使いません。既定: "gpt-realtime-2.1"
     # model: "gpt-realtime-2.1"
 
     # 発話の区切り。"semantic_vad" または "server_vad"。未対応の値は起動時にエラーになります。既定: "semantic_vad"
@@ -42,6 +42,15 @@ openai:
     # noise_reduction: "far_field"
 
     # テスト用の WebSocket 接続先。通常は指定しません。既定: なし（OpenAI の公式エンドポイント）
+    # endpoint: ""
+
+    # 文字起こし専用モデル。既定: "gpt-transcribe"
+    # transcription_model: "gpt-transcribe"
+
+  decisions:
+    # 書き起こしの振り分けと定型文IDを選ぶモデル。既定: "gpt-6-luna"
+    # model: "gpt-6-luna"
+    # テスト用接続先。通常は指定しません。既定: OpenAI公式Decisions API
     # endpoint: ""
 
   brain:

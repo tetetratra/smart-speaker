@@ -27,7 +27,7 @@ cp .env.sample .env
 - リポジトリ直下の `config.yaml` を読みます。環境変数 `SMART_SPEAKER_CONFIG` で別の場所も指定できます。
 - 項目が無い場合は、既定値を使います。ただし `tts.providers`（読み上げに使うアダプタ）は既定値が無いため必須で、`config.yaml` が無いと起動できません。
 - `config.yaml` は Git の管理外です。
-- 以前の設定に `openai.decisions` がある場合は削除します。判断AIを廃止したため、この項目が残っていると起動時の設定検査でエラーになります。
+- 音声の文字起こしモデルは `openai.realtime.transcription_model`、判断AIのモデルは `openai.decisions.model` で設定します。省略すると専用文字起こしと判断の標準モデルを使います。最初の起動で定型文の口調を生成し、メモリの保存先と同じディレクトリに `decision-phrases.json` を保存します。
 
 シークレットは、リポジトリ直下の `.env`（Git 管理外のファイル）に `名前=値` の形で書きます。項目は [.env.sample](../.env.sample) を参照してください。
 必須は `OPENAI_API_KEY` だけで、ほかは使う機能に応じて設定します。
@@ -60,7 +60,7 @@ go test -race ./...
 
 ## 外部 API を使わないローカル確認
 
-偽の Realtime API・Responses API と音声合成のアダプタにつないで、アプリを起動します。本物の API キーや家電の操作は使いません。
+偽の Realtime API・Decisions API・Responses API と音声合成のアダプタにつないで、アプリを起動します。本物の API キーや家電の操作は使いません。
 
 ```sh
 npm ci

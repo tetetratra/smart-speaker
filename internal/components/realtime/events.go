@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/google/uuid"
+
 	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/openaiapi"
@@ -18,24 +19,16 @@ import (
 )
 
 type serverEvent struct {
-	Type           string `json:"type"`
+	Type               string `json:"type"`
+	TranscriptionUsage struct {
+		Type    string
+		Seconds *float64
+	} `json:"usage"`
+	Transcript     string `json:"transcript"`
 	ItemID         string `json:"item_id"`
 	PreviousItemID string `json:"previous_item_id"`
 	Item           struct{ ID string }
-	Response       struct {
-		ID, Status    string
-		StatusDetails struct {
-			Error *openaiapi.Error `json:"error"`
-		} `json:"status_details"`
-		Metadata map[string]string
-		Output   []struct {
-			Type, Name, Arguments, Status string
-			Content                       []struct{ Type string }
-		}
-		Usage *usage
-		Model string
-	} `json:"response"`
-	Error openaiapi.Error `json:"error"`
+	Error          openaiapi.Error `json:"error"`
 }
 
 func (s *stage) serverEvent(ctx context.Context, data []byte) {
@@ -43,8 +36,17 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 	if json.Unmarshal(data, &e) != nil {
 		return
 	}
-	if e.Type == "response.done" && s.cfg.Usage != nil {
-		s.observeResponse(e)
+
+	if e.Type == "conversation.item.input_audio_transcription.completed" && e.ItemID != "" && e.TranscriptionUsage.Type == "duration" {
+		origin := s.recordID(e.ItemID)
+		model := s.cfg.TranscriptionModel
+		if model == "" {
+			model = "gpt-transcribe"
+		}
+		call := aiusage.Call{ID: origin + "/transcription", Origin: origin, AI: aiusage.Realtime, Model: model, Purpose: "voice_transcription", Class: aiusage.Ordinary, Status: "pending", Standard: s.cfg.Endpoint == "" || aiusage.StandardEndpoint(s.cfg.Endpoint), Usage: &aiusage.Usage{DurationSeconds: e.TranscriptionUsage.Seconds}}
+		s.cfg.Usage.Start(call)
+		call.Status = "completed"
+		s.cfg.Usage.Finish(call)
 	}
 	if s.refreshWakeMode(ctx) {
 		return
@@ -92,7 +94,7 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		s.pendingAudio = nil
 		s.status(ctx, "connected", "")
 		s.publishVADWaiting(ctx)
-		s.flushExternal()
+
 		s.maybeRespond(ctx)
 	case "input_audio_buffer.speech_started":
 		if e.ItemID == "" || e.ItemID == s.awaitingInputCommit || (s.voice != nil && e.ItemID == s.voice.itemID) {
@@ -131,16 +133,8 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 	case "conversation.item.deleted":
 		delete(s.repairs, e.ItemID)
 		s.maybeRespond(ctx)
-	case "response.created":
-		s.voiceResponseCreated(e)
-	case "response.done":
-		// 接続や設定だけ成功しても、残高不足などで生成できない場合は試行回数を戻さない。
-		if s.ready && e.Response.Status == "completed" {
-			s.reconnect = reconnectState{}
-			s.stopRetryTimer()
-		}
-		logUsage(e.Response.Usage)
-		s.voiceResponseDone(ctx, e)
+	case "conversation.item.input_audio_transcription.completed", "conversation.item.input_audio_transcription.failed":
+		s.transcriptionCompleted(ctx, e)
 		s.maybeRespond(ctx)
 	case "error":
 		s.apiError(ctx, &e.Error)
@@ -237,7 +231,7 @@ func (s *stage) maybeRespond(ctx context.Context) {
 	if s.repairInterrupted() {
 		return
 	}
-	s.flushExternal()
+
 	req := s.pendingRequests[index]
 	if req.Wake && s.cfg.WakeMode != nil && s.cfg.WakeMode.Wake().Awake {
 		// リマインダーへの返事を受け付ける。待機中に期限が切れないよう、発話を始めるここで起こす。
@@ -343,47 +337,4 @@ func unreadText(generated, sent string) string {
 		rest = rest[size:]
 	}
 	return strings.TrimLeftFunc(rest, unicode.IsSpace)
-}
-
-func (s *stage) observeResponse(e serverEvent) {
-	id := e.Response.Metadata["voice_request"]
-	if id == "" || e.Response.ID == "" {
-		return
-	}
-	// 話すかどうかで捨てた生成も、APIが使用量を返したなら集計する。
-	status, class := "failed", aiusage.Mixed
-	switch e.Response.Status {
-	case "cancelled", "incomplete":
-		status = e.Response.Status
-	case "completed":
-		v, err := voiceResult(e)
-		if err != nil {
-			status = "invalid"
-		} else {
-			class = aiusage.Ordinary
-			switch {
-			case v.transcript == "":
-				status = "empty"
-			case v.delegate:
-				status = "delegated"
-			case v.reply == "":
-				status = "no_reply"
-			default:
-				status = "completed"
-			}
-		}
-	}
-	var u *aiusage.Usage
-	if e.Response.Usage != nil {
-		u = &e.Response.Usage.Usage
-	}
-	endpoint := s.cfg.Endpoint
-	if endpoint == "" {
-		endpoint = "wss://api.openai.com/v1/realtime"
-	}
-	model := e.Response.Model
-	if model == "" {
-		model = s.cfg.Model
-	}
-	s.cfg.Usage.Finish(aiusage.Call{ID: id, ProviderID: e.Response.ID, AI: aiusage.Realtime, Model: model, Class: class, Status: status, Usage: u, Standard: aiusage.StandardEndpoint(endpoint)})
 }

@@ -1,158 +1,99 @@
 package realtime
 
 import (
+	"encoding/json"
+	"github.com/tetetratra/smart-speaker/internal/components/decision"
+	"github.com/tetetratra/smart-speaker/internal/eventqueue"
+	"github.com/tetetratra/smart-speaker/internal/types"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/tetetratra/smart-speaker/internal/features/display"
-	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-func TestCommittedVoiceUsesOneResponseAndDeliversTheThreeValues(t *testing.T) {
+func TestASRDecisionOnceAndItemIdentity(t *testing.T) {
 	s := newTestStage(t)
-	current := s.cfg.Generation.Current()
-	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.committed", "item_id": "unknown"})
-	noCommand(t, s)
-	request, note := startVoice(t, s, "admitted")
-	if request["conversation"] != "none" || request["metadata"].(map[string]string)["voice_item"] != "admitted" ||
-		request["tool_choice"].(map[string]string)["name"] != voiceResultFunction || !strings.Contains(note, "時間が空いています") {
-		t.Fatal(request, note)
-	}
-	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.committed", "item_id": "admitted"})
-	noCommand(t, s)
+	s.queue = eventqueue.New[incoming](nil)
+	calls := make(chan string, 4)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		json.NewDecoder(r.Body).Decode(&payload)
+		b, _ := json.Marshal(payload)
+		calls <- string(b)
+		w.Write([]byte(`{"answers":[{"name":"turn","type":"choice","choice":"delegate"},{"name":"reply","type":"choice","choice":"hello"},{"name":"ack","type":"choice","choice":"check_request"}]}`))
+	}))
+	defer api.Close()
+	s.cfg.Decision = decision.Client{APIKey: "test", Endpoint: api.URL}
+	startVoice(t, s, "accepted")
 	<-s.input.Downstream
 	<-s.input.Downstream
-
-	meta := request["metadata"]
-	output := voiceFunctionBody(" 昨日の予定は？ ", " 見てみるね。 ", true)
-	done := voiceWireEvent("response.done", "r", "completed", meta, output)
-	serverEventForTest(s, done)
-	if len(s.input.Downstream) != 0 {
-		t.Fatal("response.createdを受け取っていない結果を受理した")
+	serverEventForTest(s, map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": "other", "transcript": "違う発話"})
+	noCommand(t, s)
+	for i := 0; i < 2; i++ {
+		serverEventForTest(s, map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": "accepted", "transcript": "明日の予定は？"})
 	}
-	serverEventForTest(s, voiceWireEvent("response.created", "r", "in_progress", meta))
-	serverEventForTest(s, voiceWireEvent("response.done", "mismatch", "completed", meta, output))
-	serverEventForTest(s, voiceWireEvent("response.done", "r", "completed", map[string]string{
-		"voice_request": meta.(map[string]string)["voice_request"], "voice_item": "違う発話"}, output))
-	if len(s.input.Downstream) != 0 {
-		t.Fatal("別の応答・発話を受理した")
+	select {
+	case input := <-calls:
+		if !strings.Contains(input, "明日の予定は？") {
+			t.Fatal(input)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("判断を呼んでいない")
 	}
-	serverEventForTest(s, done)
-	serverEventForTest(s, done)
-	if len(s.input.Downstream) != 1 {
-		t.Fatal("同じ発話の結果が一度だけ届く必要がある")
+	in, ok := s.queue.Pop(t.Context())
+	if !ok {
+		t.Fatal("判断結果なし")
 	}
+	done := in.event.(decisionDone)
+	s.decisionFinished(t.Context(), done)
+	s.decisionFinished(t.Context(), done)
 	got := (<-s.input.Downstream).(types.EventVoiceDecision)
-	if got.Record.ID != "1/admitted" || got.Record.TextRecord().Text != "昨日の予定は？" || got.GenerationID != current ||
-		got.Reply != "見てみるね。" || !got.DelegateToBrain || got.Context != s.voice.ctx {
+	if got.Record.TextRecord().Text != "明日の予定は？" || got.Reply != "確認してみるね。" || !got.DelegateToBrain || len(s.input.Downstream) != 0 {
 		t.Fatal(got)
 	}
-	noCommand(t, s) // 関数の結果を返したり、二度目のモデル呼び出しをしたりしない。
+	select {
+	case <-calls:
+		t.Fatal("二重に判断を呼んだ")
+	case <-time.After(20 * time.Millisecond):
+	}
+	noCommand(t, s)
 }
-
-func TestVoiceIgnoresLateResponseAfterNewSpeechOrDeviceChange(t *testing.T) {
-	for _, tc := range []string{"新しい発話", "選択端末が変更"} {
-		t.Run(tc, func(t *testing.T) {
-			s := newTestStage(t)
-			s.cfg.Display = display.NewStore()
-			s.cfg.Display.Join("first", "端末1")
-			first, _ := startVoice(t, s, "old")
-			meta := first["metadata"]
-			serverEventForTest(s, voiceWireEvent("response.created", "first", "in_progress", meta))
-			<-s.input.Downstream
-			<-s.input.Downstream
-			if tc == "新しい発話" {
-				previous := s.voice.ctx
-				startVoice(t, s, "now")
-				if previous.Err() == nil {
-					t.Fatal("前の返答の配送を取り消していない")
-				}
-				<-s.input.Downstream
-				<-s.input.Downstream
-			} else {
-				s.cfg.Display.Join("second", "端末2")
-				if err := s.cfg.Display.Select("端末1"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			serverEventForTest(s, voiceWireEvent("response.done", "first", "completed", meta, voiceFunctionBody("古い依頼", "古い返答", true)))
-			if len(s.input.Downstream) != 0 {
-				t.Fatal("古い応答が会話の進行に届いた")
-			}
-		})
+func TestLateDecisionDoesNotReachCurrentVoice(t *testing.T) {
+	s := newTestStage(t)
+	startVoice(t, s, "old")
+	previous := s.voice
+	<-s.input.Downstream
+	<-s.input.Downstream
+	startVoice(t, s, "new")
+	<-s.input.Downstream
+	<-s.input.Downstream
+	if previous.ctx.Err() == nil {
+		t.Fatal("前の判断がキャンセルされていない")
+	}
+	s.decisionFinished(t.Context(), decisionDone{turn: previous, transcript: "旧操作", result: decision.Result{Delegate: true, Reply: "確認してみるね。"}})
+	if len(s.input.Downstream) != 0 {
+		t.Fatal("古い結果を配送した")
 	}
 }
-
-func TestVoiceNeverSpeaksForEmptyInvalidOrIncompleteInput(t *testing.T) {
-	for _, tc := range []struct {
-		name, status string
-		payload      []map[string]any
-		recordError  bool
-	}{
-		{"雑音だけ", "completed", []map[string]any{voiceFunctionBody("", "", false)}, false},
-		{"発話は空で委譲だけ", "completed", []map[string]any{voiceFunctionBody("", "", true)}, true},
-		{"応答が取り消された", "cancelled", []map[string]any{voiceFunctionBody("操作して", "", true)}, false},
-		{"部分的な応答", "incomplete", []map[string]any{voiceFunctionBody("操作して", "", true)}, true},
-		{"二重の関数出力", "completed", []map[string]any{voiceFunctionBody("操作して", "", true), voiceFunctionBody("操作して", "", true)}, true},
-		{"関数出力がない", "completed", []map[string]any{{"type": "message"}}, true},
-		{"拒否を返した", "completed", []map[string]any{{"type": "message", "content": []map[string]string{{"type": "refusal"}}}, voiceFunctionBody("操作して", "", true)}, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := newTestStage(t)
-			request, _ := startVoice(t, s, "u")
-			<-s.input.Downstream
-			<-s.input.Downstream
-			meta := request["metadata"]
-			serverEventForTest(s, voiceWireEvent("response.created", "r", "in_progress", meta))
-			serverEventForTest(s, voiceWireEvent("response.done", "r", tc.status, meta, tc.payload...))
-			if len(s.input.Downstream) != 0 || paused(s.cfg.Pause) {
-				t.Fatal("会話の進行に渡すか、一時停止が解除されなかった")
-			}
-			if tc.recordError {
-				record := (<-s.response.Downstream).(types.EventConversationInput).ConversationInput
-				if record.Error == "" || record.Role != types.RoleSystem {
-					t.Fatal(record)
-				}
-			}
-			if len(s.response.Downstream) != 0 {
-				t.Fatal("エラーの記録以外が出た")
-			}
-			noCommand(t, s)
-		})
+func TestEmptyTranscriptionDoesNotDispatch(t *testing.T) {
+	s := newTestStage(t)
+	startVoice(t, s, "u")
+	<-s.input.Downstream
+	<-s.input.Downstream
+	serverEventForTest(s, map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": "u", "transcript": " "})
+	if !s.voice.done || len(s.input.Downstream) != 0 {
+		t.Fatal("空の音声が配送された")
 	}
 }
-
-func TestThreeVoiceFieldsRequireExactKeysAndTypes(t *testing.T) {
-	for _, bad := range []string{
-		`{"transcript":"確定","reply":"","delegate_to_brain":false,"delegate_to_brain":true}`,
-		`{"transcript":"確定","reply":"","delegate_to_brain":null}`,
-		`{"transcript":"確定","reply":"","delegate_to_brain":"true"}`,
-		`{"transcript":"確定","reply":123,"delegate_to_brain":true}`,
-		`{"transcript":"確定","reply":{},"delegate_to_brain":true}`,
-		`{"transcript":"確定","reply":""}`,
-		`{"transcript":"確定","reply":"","delegate_to_brain":false,"extra":"値"}`,
-		`{"transcript":"確定","reply":"","delegate_to_brain":false} {}`,
-	} {
-		if _, err := parseVoiceFields(bad); err == nil {
-			t.Errorf("不正な引数を受け付けた: %s", bad)
-		}
-	}
-	if got, err := parseVoiceFields(`{"transcript":"うん","reply":"","delegate_to_brain":false}`); err != nil || got.transcript != "うん" || got.reply != "" || got.delegate {
-		t.Fatal(got, err)
-	}
-}
-
 func TestRecentConversationDoesNotAddQuietNotice(t *testing.T) {
 	s := newTestStage(t)
 	s.lastTalk = time.Now().Add(-time.Minute)
-	s.cfg.QuietAfter = 5 * time.Minute
-	_, notice := startVoice(t, s, "u")
-	if strings.Contains(notice, "空いています") {
-		t.Fatal(notice)
+	startVoice(t, s, "u")
+	if strings.Contains(s.voiceNotes(s.voice), "空いています") {
+		t.Fatal("時間の空きが誤って追加")
 	}
 }
-
 func TestOutOfTurnSpeechWaitsUntilVoiceDeliverySettles(t *testing.T) {
 	for _, tc := range []struct {
 		name, reply string
@@ -167,14 +108,13 @@ func TestOutOfTurnSpeechWaitsUntilVoiceDeliverySettles(t *testing.T) {
 			s := newTestStage(t)
 			ctx := t.Context()
 			gen := s.cfg.Generation.Current()
-			request, _ := startVoice(t, s, "u")
+			startVoice(t, s, "u")
 			<-s.input.Downstream
 			<-s.input.Downstream
-			meta := request["metadata"]
+
 			s.handle(ctx, types.EventResponseRequest{ResponseRequest: types.ResponseRequest{NewGeneration: true, Text: "後から来た通知。"}})
 			noCommand(t, s)
-			serverEventForTest(s, voiceWireEvent("response.created", "r", "in_progress", meta))
-			serverEventForTest(s, voiceWireEvent("response.done", "r", "completed", meta, voiceFunctionBody("明日のこと", tc.reply, tc.delegate)))
+			s.decisionFinished(ctx, decisionDone{turn: s.voice, transcript: "明日のこと", result: decision.Result{Reply: tc.reply, Delegate: tc.delegate}})
 			input := (<-s.input.Downstream).(types.EventVoiceDecision)
 			if s.cfg.Generation.Current() != gen || input.GenerationID != gen {
 				t.Fatal("返答を配送している間に外部通知が世代を進めた")

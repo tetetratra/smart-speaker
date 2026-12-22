@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
+	"github.com/tetetratra/smart-speaker/internal/components/decision"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
@@ -26,17 +27,19 @@ import (
 // rig は、偽の Realtime API サーバーと記録係（conversationrecorder）をつないで、文字起こしと応答生成の2つのコンポーネントを動かす。
 // 会話の流れ（conversationflow）の代わりに、応答を求めない記録だけを応答生成側へ渡し、utterance では応答依頼を送る。
 type rig struct {
-	managerQueue *eventqueue.Queue[types.Event]
-	gen          *generation.Store
-	marks        int
-	connections  chan *websocket.Conn
-	t            *testing.T
-	ctx          context.Context
-	node         *graph.Stage
-	conn         *websocket.Conn
-	commands     chan map[string]any
-	events       chan types.Event
-	history      *conversationhistory.Store
+	managerQueue   *eventqueue.Queue[types.Event]
+	gen            *generation.Store
+	marks          int
+	connections    chan *websocket.Conn
+	t              *testing.T
+	ctx            context.Context
+	node           *graph.Stage
+	conn           *websocket.Conn
+	commands       chan map[string]any
+	events         chan types.Event
+	history        *conversationhistory.Store
+	lastItem       string
+	decisionInputs chan string
 }
 
 func newRig(t *testing.T, options ...func(*Config)) *rig {
@@ -89,7 +92,7 @@ func createRigWithStages(t *testing.T, initialText string, inbound <-chan types.
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{t: t, ctx: ctx, commands: make(chan map[string]any, 100), events: make(chan types.Event, 100), history: history}
+	r := &rig{t: t, ctx: ctx, decisionInputs: make(chan string, 20), commands: make(chan map[string]any, 100), events: make(chan types.Event, 100), history: history}
 	connected := make(chan *websocket.Conn, 1)
 	r.connections = connected
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -116,7 +119,19 @@ func createRigWithStages(t *testing.T, initialText string, inbound <-chan types.
 		}
 	}))
 	t.Cleanup(server.Close)
-	cfg := Config{APIKey: "local-test", Endpoint: strings.Replace(server.URL, "http", "ws", 1), Generation: generation.NewStore(), Pause: playbackpause.NewStore()}
+	judge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var p map[string]any
+		json.NewDecoder(req.Body).Decode(&p)
+		b, _ := json.Marshal(p["input"])
+		r.decisionInputs <- string(b)
+		choice := "respond"
+		if strings.Contains(string(b), "前の会話を覚えて") {
+			choice = "delegate"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]any{{"name": "turn", "type": "choice", "choice": choice}, {"name": "reply", "type": "choice", "choice": "hello"}, {"name": "ack", "type": "choice", "choice": "check_request"}}})
+	}))
+	t.Cleanup(judge.Close)
+	cfg := Config{History: history, Decision: decision.Client{APIKey: "fixture", Endpoint: judge.URL}, APIKey: "local-test", Endpoint: strings.Replace(server.URL, "http", "ws", 1), Generation: generation.NewStore(), Pause: playbackpause.NewStore()}
 	for _, option := range options {
 		option(&cfg)
 	}
@@ -284,24 +299,9 @@ func (r *rig) send(v any) {
 
 // waitResponse は次の応答要求まで待ち、その直前に足した知らせの本文も返す。
 func (r *rig) waitResponse() (map[string]any, string) {
-	r.t.Helper()
-	notice := ""
-	for {
-		select {
-		case m := <-r.commands:
-			if isNotice(m) {
-				notice = noticeText(m)
-			}
-			if m["type"] == "response.create" {
-				return m["response"].(map[string]any), notice
-			}
-		case <-r.ctx.Done():
-			r.t.Fatal("response.create が届かない")
-			return nil, ""
-		}
-	}
+	r.event(types.EventSpeechEnd{})
+	return nil, ""
 }
-
 func (r *rig) wait(kind string) map[string]any {
 	r.t.Helper()
 	for {
@@ -335,16 +335,15 @@ func (r *rig) event(want types.Event) types.Event {
 
 // utterance は、Realtimeがユーザーの発話を確定したときのイベントを送る。
 func (r *rig) utterance(id string) {
+	r.lastItem = id
 	r.send(map[string]any{"type": "input_audio_buffer.speech_started", "item_id": id})
 	r.send(map[string]any{"type": "input_audio_buffer.speech_stopped", "item_id": id})
 	r.send(map[string]any{"type": "input_audio_buffer.committed", "item_id": id})
 }
 
 func (r *rig) voiceReply(id, text, reply string, metadata any) {
-	r.send(voiceWireEvent("response.created", id, "in_progress", metadata))
-	r.send(voiceWireEvent("response.done", id, "completed", metadata, voiceFunctionBody(text, reply, false)))
+	r.send(map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": r.lastItem, "transcript": text})
 }
-
 func (r *rig) waitVoiceInput() types.EventVoiceDecision {
 	return r.event(types.EventVoiceDecision{}).(types.EventVoiceDecision)
 }
@@ -363,8 +362,8 @@ func TestAudioInputAndResponseProduceHistoryRecords(t *testing.T) {
 		t.Fatal(len(pcm), err)
 	}
 	r.utterance("user1")
-	request, _ := r.waitResponse()
-	r.voiceReply("response1", "おはよう", "こんにちは。", request["metadata"])
+	r.waitResponse()
+	r.voiceReply("response1", "おはよう", "こんにちは。", nil)
 	voice := r.waitVoiceInput()
 	if voice.Record.TextRecord().Text != "おはよう" || voice.Reply != "こんにちは。" {
 		t.Fatal(voice)
@@ -388,7 +387,7 @@ func TestAudioInputAndResponseProduceHistoryRecords(t *testing.T) {
 func TestAPIErrorLeavesPendingStateAndStopsOldPlayback(t *testing.T) {
 	r := newRig(t)
 	r.utterance("user1")
-	r.wait("response.create")
+	r.waitResponse()
 	r.send(map[string]any{"type": "error", "error": map[string]any{"code": "invalid_request_error", "message": "生成要求が拒否された"}})
 	// 接続状態は realtime-session、世代は realtime-input の出口から出るので、届く順は決まらない。
 	var reported, advanced bool
@@ -475,28 +474,22 @@ func TestFullySentParagraphsDoNotTriggerInterruptionRepair(t *testing.T) {
 	r.wait("conversation.item.create")
 	r.node.Upstream <- types.EventAudioSent{AudioFrame: types.AudioFrame{GenerationID: spoken.GenerationID, ItemID: spoken.ItemID, Final: true, Text: "こんにちは。次の文章です。"}}
 	r.utterance("user2")
-	// delete/createを待ち飛ばさず、日時の知らせの次のコマンドが直接response.createであることを確認する。
-	for {
-		select {
-		case cmd := <-r.commands:
-			if isNotice(cmd) {
-				continue
-			}
-			if cmd["type"] != "response.create" {
-				t.Fatal("全文送信後に不要な中断補正", cmd)
-			}
-			return
-		case <-r.ctx.Done():
-			t.Fatal("次の応答が始まらない")
-		}
+	r.waitResponse()
+	r.voiceReply("r2", "合成の発話", "こんにちは。", nil)
+	r.waitVoiceInput()
+	select {
+	case cmd := <-r.commands:
+		t.Fatal("全文送信後に不要な中断補正", cmd)
+	case <-time.After(20 * time.Millisecond):
 	}
+
 }
 
 func TestReconnectDoesNotRestoreHistoryAndAcceptsNextTurn(t *testing.T) {
 	r := newRig(t, func(cfg *Config) { cfg.Instructions = "元のシステム指示" })
 	r.utterance("user1")
-	request1, _ := r.waitResponse()
-	r.voiceReply("r1", "前の会話を覚えて", "", request1["metadata"])
+	r.waitResponse()
+	r.voiceReply("r1", "前の会話を覚えて", "", nil)
 	if input := r.waitVoiceInput(); input.Record.TextRecord().Text != "前の会話を覚えて" {
 		t.Fatal(input)
 	}
@@ -513,26 +506,19 @@ func TestReconnectDoesNotRestoreHistoryAndAcceptsNextTurn(t *testing.T) {
 	r.send(map[string]any{"type": "session.updated"})
 	// 前のセッションの会話は復元しない（以前の会話は頭脳AIが全履歴を読んで答える）。
 	r.utterance("user2")
-	var request map[string]any
-	for request == nil {
-		select {
-		case cmd := <-r.commands:
-			if item, _ := cmd["item"].(map[string]any); item != nil && strings.Contains(fmt.Sprint(item), "前の会話を覚えて") {
-				t.Fatal("前のセッションの会話を復元しました", cmd)
-			}
-			if cmd["type"] == "response.create" {
-				request = cmd
-			}
-		case <-r.ctx.Done():
-			t.Fatal("response.create が届かない")
+	r.waitResponse()
+	r.voiceReply("r2", "次の確認", "こんにちは。", nil)
+	r.waitVoiceInput()
+	<-r.decisionInputs // 1回目
+	select {
+	case input := <-r.decisionInputs:
+		if strings.Contains(input, "前の会話を覚えて") {
+			t.Fatal("旧セッションの会話を渡した", input)
 		}
+	case <-r.ctx.Done():
+		t.Fatal("判断AIが呼ばれない")
 	}
-	if request["response"].(map[string]any)["metadata"].(map[string]any)["voice_item"] != "user2" {
-		t.Fatal(request)
-	}
-	if request["response"].(map[string]any)["instructions"] != request1["instructions"] {
-		t.Fatal("接続ごとに音声応答の指示を変えています")
-	}
+
 }
 func TestRotationWaitsForAudioSendCompletion(t *testing.T) {
 	r := newRig(t, func(cfg *Config) { cfg.RotateAfter = time.Millisecond })

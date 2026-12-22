@@ -23,8 +23,8 @@ README は原則変更しない。次のいずれかに当たる場合だけ更�
 
 スマートフォンのブラウザを音声入力・音声再生の端末として使う、Web ベースのスマートスピーカーです。
 
-ブラウザのマイク音声を WebRTC で Go サーバーへ送り、サーバーが OpenAI の Realtime API と会話します。
-会話AI（Realtime API）は、挨拶や短いやりとりにはそのまま返し、調べもの・説明・操作などが必要なときは頭脳AI（Responses API）に任せます。
+ブラウザのマイク音声を WebRTC で Go サーバーへ送り、サーバーが OpenAI の Realtime API で発話の検知と文字起こしを行います。
+会話AI（Decisions API）は、文字起こしを受けて、定型文で答えるか、応答しないか、調べもの・説明・操作などが必要なら頭脳AI（Responses API）に任せるかを判断します。
 どちらの返答も、別のコンテナで動く音声合成のアダプタ（VOICEVOX・ElevenLabs）で音声にして、WebRTC でブラウザへ返して再生します。
 
 ## すぐに起動する
@@ -67,7 +67,8 @@ docker compose up --build
 │   │   ├── conversationflow/      # 会話ターンの進行
 │   │   ├── conversationrecorder/  # 会話記録の保存と配信
 │   │   ├── gateway/               # 外部から処理グラフへの入力
-│   │   ├── realtime/              # Realtime APIとの音声会話
+│   │   ├── realtime/              # 音声入力と会話AIの連携
+│   │   ├── decision/              # 振り分けと定型応答の選択・口調の永続化
 │   │   ├── rtcout/                # WebRTCへの音声出力
 │   │   ├── rtcpeer/               # WebRTC接続と音声入力
 │   │   ├── schedule/              # 処理グラフ上のスケジュール実行
@@ -140,10 +141,11 @@ flowchart LR
     browser{{"ブラウザ<br/>web/"}}
     chat["wschat<br/>画面連携"]
     rtSession["realtime-session<br/>Realtime連携（セッションの管理）"]
-    rtIn["realtime-input<br/>Realtime連携（音声入力・会話AI）"]
+    rtIn["realtime-input<br/>Realtime連携（音声入力・判断AIとの連携）"]
     rtOut["realtime-response<br/>Realtime連携（読み上げ）"]
     clock["conversationclock<br/>会話の時計（下の「会話」の図）"]
     flow["conversationflow<br/>会話の流れ（下の「会話」の図）"]
+    decisionsAPI{{"OpenAI Decisions API"}}
     openaiRealtime{{"OpenAI Realtime API<br/>wss://api.openai.com/v1/realtime"}}
     ttsAdapter{{"音声合成のアダプタ<br/>tts.providers の URL<br/>（tts-voicevox・tts-elevenlabs）"}}
 
@@ -175,7 +177,8 @@ flowchart LR
     browser <==>|"WebSocket<br/>画面・WebRTC制御"| chat
     output ==>|"WebRTC<br/>応答音声"| browser
     rtSession <==>|"WebSocket<br/>会話セッションの接続・張り直し<br/>（rtSession・rtIn・rtOut で1本を共有）"| openaiRealtime
-    rtIn <==>|"WebSocket<br/>音声入力と会話AIの応答（共有の接続）"| openaiRealtime
+    rtIn <==>|"WebSocket<br/>音声入力と文字起こし（共有の接続）"| openaiRealtime
+    rtIn <-->|"HTTP: 文字起こしと会話の文脈／振り分けと定型文ID"| decisionsAPI
     rtOut <==>|"WebSocket<br/>読み上げた文を会話へ追加（共有の接続）"| openaiRealtime
     chat -->|"EventRTCSignal<br/>WebRTC制御"| peer
     peer -->|"EventRTCSignal<br/>WebRTC制御"| chat
@@ -232,7 +235,7 @@ flowchart LR
     brain["brain<br/>頭脳AI"]
     openaiResponses{{"OpenAI Responses API<br/>https://api.openai.com/v1/responses"}}
     rtSession["realtime-session<br/>Realtime連携（セッションの管理）"]
-    rtIn["realtime-input<br/>Realtime連携（音声入力・会話AI）"]
+    rtIn["realtime-input<br/>Realtime連携（音声入力・判断AIとの連携）"]
     rtOut["realtime-response<br/>Realtime連携（読み上げ）"]
     toolset["ツール<br/>（下の図）"]
     scheduler["schedule<br/>スケジュール"]
@@ -488,7 +491,7 @@ flowchart LR
 カレンダーを調べる MCP ツールを設定した環境で、明日の予定を調べ、音声で返すまでの流れです。
 
 1. ユーザーが「明日の予定を教えて」と話しかけます。
-2. 会話AIは、書き起こした「明日の予定を教えて」、一次応答の「ちょっと見てみるね」、予定を調べるために頭脳AIへ任せる判断を返します。
+2. Realtimeの文字起こしモデルが「明日の予定を教えて」を確定します。判断AIは頭脳AIへの委譲と、一次応答の定型文IDを選びます。
 3. システムは、一次応答の読み上げを先に頼み、再生が終わるのを待たずに頭脳AIに依頼を渡します。
 4. 頭脳AIが、予定を伝える話し言葉の本文と、読み上げない補足を分けて作ります。
 5. 本文は Realtime で言い換えずに、一次応答と同じ分割・音声合成・再生の処理でユーザーに伝えます。補足は後の短いやりとりのために会話AIへ渡します。
@@ -500,6 +503,7 @@ sequenceDiagram
     participant rtin as realtime-input
     participant rtout as realtime-response
     participant rtapi as Realtime API
+    participant decision as Decisions API
     participant recorder as conversationrecorder
     participant flow as conversationflow
     participant clock as conversationclock
@@ -512,8 +516,9 @@ sequenceDiagram
     rtin->>rtapi: input_audio_buffer.append<br/>声を Realtime に聞かせる
     rtapi-->>rtin: speech_started<br/>話し始めたので、読み上げを一時停止する（相槌かもしれないので、世代は進めない）
     rtapi-->>rtin: input_audio_buffer.committed<br/>話し終えたので、発話を会話に確定した
-    rtin->>rtapi: response.create<br/>確定した発話への応答を一度頼む
-    rtapi-->>rtin: response.done<br/>書き起こした文・一次応答・委譲の要否
+    rtapi-->>rtin: input_audio_transcription.completed<br/>専用モデルで確定した文字起こし
+    rtin->>decision: 確定文と直近の会話
+    decision-->>rtin: 振り分けと定型文ID
     rtin->>flow: EventVoiceDecision<br/>書き起こし・一次応答・委譲判断を渡す
     flow->>recorder: EventConversationInput<br/>書き起こした文だけを保存する
     recorder->>flow: EventConversationInput<br/>保存した発話を返す

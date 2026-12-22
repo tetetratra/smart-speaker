@@ -53,7 +53,7 @@ func TestOnlyActiveDisplayAudioIsSent(t *testing.T) {
 	// 捨てたあとは、SE の発話を通常どおり扱う。
 	r.utterance("new")
 	r.event(types.EventSpeechStart{})
-	r.waitResponse()
+	r.event(types.EventSpeechEnd{})
 }
 
 // 続けて2回切り替えたら、2つ目の cleared が届くまで、捨てた音声の発話を受け付けない。
@@ -80,5 +80,5 @@ func TestDisplaySwitchedTwiceWaitsForBothCleared(t *testing.T) {
 	r.send(map[string]any{"type": "input_audio_buffer.cleared"})
 	r.utterance("new")
 	r.event(types.EventSpeechStart{})
-	r.waitResponse()
+	r.event(types.EventSpeechEnd{})
 }

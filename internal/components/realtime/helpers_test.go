@@ -44,18 +44,6 @@ func popCommand(t *testing.T, s *stage, kind string) map[string]any {
 	return cmd.(map[string]any)
 }
 
-// popResponse は、応答の前の知らせと応答要求を順に取り出す。
-func popResponse(t *testing.T, s *stage) (map[string]any, string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	cmd, ok := s.transport.commands.Pop(ctx)
-	if !ok || !isNotice(cmd.(map[string]any)) {
-		t.Fatalf("応答の前の知らせがありません: %v", cmd)
-	}
-	return popCommand(t, s, "response.create")["response"].(map[string]any), noticeText(cmd.(map[string]any))
-}
-
 func noCommand(t *testing.T, s *stage) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
@@ -84,14 +72,9 @@ func startVoice(t *testing.T, s *stage, id string) (map[string]any, string) {
 	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_started", "item_id": id})
 	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_stopped", "item_id": id})
 	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.committed", "item_id": id})
-	return popResponse(t, s)
+	return nil, s.voiceNotes(s.voice) + "\n" + s.playbackNotice()
 }
 
 func voiceWireEvent(kind, id, status string, meta any, outputs ...map[string]any) map[string]any {
 	return map[string]any{"type": kind, "response": map[string]any{"id": id, "status": status, "metadata": meta, "output": outputs}}
-}
-
-func voiceFunctionBody(transcript, reply string, delegate bool) map[string]any {
-	args, _ := json.Marshal(map[string]any{"transcript": transcript, "reply": reply, "delegate_to_brain": delegate})
-	return map[string]any{"name": voiceResultFunction, "type": "function_call", "arguments": string(args)}
 }

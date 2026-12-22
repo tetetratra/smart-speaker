@@ -20,20 +20,21 @@ import (
 
 // Config holds runtime settings.
 type Config struct {
-	WakeModeStorePath       string
-	ThemeStorePath          string
-	WhiteboardStorePath     string
-	APIKey                  string
-	ScheduleStorePath       string
-	ActionStorePath         string
-	ConversationHistoryPath string
-	ParticipantStorePath    string
-	RealtimeModel           string
-	RealtimeVAD             string
-	RealtimeNoiseReduction  string
-	RealtimeEndpoint        string
-	Brain                   BrainConfig
-	Memory                  MemoryConfig
+	WakeModeStorePath                                   string
+	ThemeStorePath                                      string
+	WhiteboardStorePath                                 string
+	APIKey                                              string
+	ScheduleStorePath                                   string
+	ActionStorePath                                     string
+	ConversationHistoryPath                             string
+	ParticipantStorePath                                string
+	RealtimeModel                                       string
+	DecisionModel, DecisionEndpoint, TranscriptionModel string
+	RealtimeVAD                                         string
+	RealtimeNoiseReduction                              string
+	RealtimeEndpoint                                    string
+	Brain                                               BrainConfig
+	Memory                                              MemoryConfig
 	// SystemPrompt は Realtime（ユーザーと話す音声のモデル）へ、BrainSystemPrompt は頭脳AIへ渡すシステムプロンプト。
 	SystemPrompt            string
 	BrainSystemPrompt       string
@@ -173,11 +174,16 @@ type configFile struct {
 		ICEAdvertiseIPs []string `yaml:"ice_advertise_ips"`
 	} `yaml:"rtc"`
 	OpenAI struct {
+		Decisions struct {
+			Model    string `yaml:"model"`
+			Endpoint string `yaml:"endpoint"`
+		} `yaml:"decisions"`
 		Realtime struct {
-			Model          string `yaml:"model"`
-			VAD            string `yaml:"vad"`
-			NoiseReduction string `yaml:"noise_reduction"`
-			Endpoint       string `yaml:"endpoint"`
+			TranscriptionModel string `yaml:"transcription_model"`
+			Model              string `yaml:"model"`
+			VAD                string `yaml:"vad"`
+			NoiseReduction     string `yaml:"noise_reduction"`
+			Endpoint           string `yaml:"endpoint"`
 		} `yaml:"realtime"`
 		Brain struct {
 			Model           string `yaml:"model"`
@@ -277,9 +283,10 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 	idleTimeout := conversationIdleTimeout(file.Conversation.IdleTimeoutSeconds)
 
 	return Config{
-		APIKey:                 apiKey,
-		SystemPrompt:           joinPrompts(defaultSystemPrompt, file.AdditionalSystemPrompt),
-		BrainSystemPrompt:      joinPrompts(defaultBrainPrompt, file.AdditionalSystemPrompt),
+		APIKey:            apiKey,
+		SystemPrompt:      joinPrompts(defaultSystemPrompt, file.AdditionalSystemPrompt),
+		BrainSystemPrompt: joinPrompts(defaultBrainPrompt, file.AdditionalSystemPrompt),
+		DecisionModel:     stringOr(file.OpenAI.Decisions.Model, "gpt-6-luna"), DecisionEndpoint: strings.TrimSpace(file.OpenAI.Decisions.Endpoint), TranscriptionModel: stringOr(file.OpenAI.Realtime.TranscriptionModel, "gpt-transcribe"),
 		RealtimeModel:          stringOr(file.OpenAI.Realtime.Model, "gpt-realtime-2.1"),
 		RealtimeVAD:            stringOr(file.OpenAI.Realtime.VAD, "semantic_vad"),
 		RealtimeNoiseReduction: stringOr(file.OpenAI.Realtime.NoiseReduction, "far_field"),

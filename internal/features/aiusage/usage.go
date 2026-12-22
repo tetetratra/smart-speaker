@@ -34,6 +34,7 @@ type InputDetails struct {
 
 // Usage はAPIが返さなかった値と実際の0を区別する。
 type Usage struct {
+	DurationSeconds *float64      `json:"duration_seconds,omitempty"`
 	Input           *int64        `json:"input_tokens,omitempty"`
 	Output          *int64        `json:"output_tokens,omitempty"`
 	RealtimeInput   *InputDetails `json:"input_token_details,omitempty"`
@@ -87,6 +88,11 @@ func StandardEndpoint(endpoint string) bool {
 // https://developers.openai.com/api/docs/guides/prompt-caching
 func Estimate(c *Call) {
 	u := c.Usage
+	if c.Standard && u != nil && c.Purpose == "voice_transcription" && c.Model == "gpt-transcribe" && u.DurationSeconds != nil && *u.DurationSeconds >= 0 {
+		cost := *u.DurationSeconds * .0045 / 60
+		c.Cost, c.RateVersion = &cost, rateVersion
+		return
+	}
 	if !c.Standard || u == nil || !valid(u.Input) || !valid(u.Output) {
 		return
 	}
@@ -98,7 +104,11 @@ func Estimate(c *Call) {
 	var ok bool
 	switch c.AI {
 	case Realtime:
-		cost, ok = estimateRealtime(model, u)
+		if c.Purpose == "voice_decision" && model == "gpt-6-luna" && *u.Output == 0 {
+			cost, ok = estimateResponses(model, u)
+		} else {
+			cost, ok = estimateRealtime(model, u)
+		}
 	case Brain, Memory:
 		cost, ok = estimateResponses(model, u)
 	}

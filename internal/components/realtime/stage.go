@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"github.com/tetetratra/smart-speaker/internal/components/decision"
 	"github.com/tetetratra/smart-speaker/internal/components/vadgate"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
@@ -12,6 +13,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
+	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/types"
 	"log"
 	"strconv"
@@ -19,8 +21,11 @@ import (
 )
 
 type Config struct {
-	Usage    *aiusage.Store
-	WakeMode *wakemode.Store
+	Usage              *aiusage.Store
+	Decision           decision.Client
+	History            *conversationhistory.Store
+	TranscriptionModel string
+	WakeMode           *wakemode.Store
 	// Display は、会話の音声を受け持つ端末。受け持つ端末の音声だけを Realtime に送る。nil なら全端末の音声を送る。
 	Display                               *display.Store
 	APIKey, Model, Endpoint, Instructions string
@@ -50,10 +55,8 @@ type stage struct {
 	pendingRequests     []types.ResponseRequest
 	awaitingInputCommit string
 	itemOrder           []string
-	externalApplied     map[string]bool
-	externalRecords     map[string]types.ConversationInput
-	externalOrder       []string
-	pendingOutput       map[string]bool
+
+	pendingOutput map[string]bool
 	// session・input・response は、グラフ上の3つのコンポーネント。
 	session, input, response    *graph.Stage
 	cfg                         Config
@@ -88,7 +91,8 @@ type stage struct {
 	repairs      map[string]bool
 	voice        *voiceTurn
 	// voiceDelivery は、会話の進行がこの発話への返答を読み上げに渡し終えるまで保持する。
-	voiceDelivery string
+	voiceDelivery  string
+	voiceDelegated bool
 }
 
 // Stages は、1本の会話セッションを共有する3つのコンポーネントと、会話の時計に渡す処理。
@@ -252,6 +256,9 @@ func (s *stage) run(ctx context.Context) {
 		}
 		if in.event != nil {
 			switch e := in.event.(type) {
+			case decisionDone:
+				s.decisionFinished(ctx, e)
+				s.maybeRespond(ctx)
 			case types.Event:
 				s.handle(ctx, e)
 			case time.Time:
@@ -313,7 +320,7 @@ func (s *stage) connect(ctx context.Context) bool {
 	s.setupDeadline = now.Add(sessionSetupTimeout)
 	dialCtx, cancel := context.WithCancel(ctx)
 	s.dialCancel = cancel
-	s.externalApplied = map[string]bool{}
+
 	s.epoch++
 	s.status(ctx, "connecting", "")
 	epoch := s.epoch
@@ -351,6 +358,7 @@ func (s *stage) disconnect(ctx context.Context, err error) {
 	s.resetVAD()
 	s.cancelVoice()
 	s.voiceDelivery = ""
+	s.voiceDelegated = false
 	s.cancelDial()
 	s.setupDeadline = time.Time{}
 	s.epoch++ // キューに残る旧接続のイベントを、その場で失効させる。
@@ -358,14 +366,14 @@ func (s *stage) disconnect(ctx context.Context, err error) {
 		s.transport.close()
 	}
 	s.transport = nil
-	s.externalApplied = map[string]bool{}
+
 	s.connecting = false
 	s.ready = false
 	s.speaking = false
 	s.awaitingInputCommit = ""
 	s.pendingRequests = nil
 	s.pendingAudio = nil
-	s.trimOfflineContext()
+
 	s.repairs = nil
 	s.pendingOutput = nil
 	s.items = nil
@@ -385,10 +393,11 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 	switch e := e.(type) {
 	case types.EventConversationInput:
 		// 記録係から届く記録のうち、参考情報にするものだけを追加する。
-		s.addContext(e.ConversationInput)
+		// 判断AIは共有の履歴から本人の文字投稿を読む。
 	case types.EventVoiceTurnSettled:
 		if e.RecordID == s.voiceDelivery {
 			s.voiceDelivery = ""
+			s.voiceDelegated = false
 			s.maybeRespond(ctx)
 		}
 	case types.EventResponseRequest:
@@ -494,6 +503,11 @@ func (s *stage) tick(ctx context.Context, now time.Time) {
 	if s.vad != nil && s.cfg.Display != nil {
 		s.selectInput(ctx)
 	}
+	if p := s.voice; p != nil && p.committed && !p.done && !p.transcriptReady && now.Sub(p.requestedAt) > 10*time.Second {
+		p.done = true
+		s.cfg.Pause.Resume()
+		s.recordAPIError(ctx, fmt.Errorf("音声の文字起こしが時間内に返りませんでした"))
+	}
 	s.expireVAD(ctx, now)
 	s.publishVADWaiting(ctx)
 	s.maybeRespond(ctx)
@@ -533,7 +547,8 @@ func (s *stage) rotate(ctx context.Context) {
 	s.resetVAD()
 	s.cancelVoice()
 	s.voiceDelivery = ""
-	s.externalApplied = map[string]bool{}
+	s.voiceDelegated = false
+
 	s.awaitingInputCommit = ""
 	if s.transport != nil {
 		s.transport.close()
