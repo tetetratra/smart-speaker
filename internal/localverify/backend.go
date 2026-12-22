@@ -39,6 +39,7 @@ func New(ctx context.Context) (*Backend, http.Handler) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/realtime", b.realtime)
 	mux.HandleFunc("/responses", b.responses)
+	mux.HandleFunc("/decisions", b.decisions)
 	// TTSのアダプタの代わり。どの文でも同じ合成音のWAVを返す。
 	mux.HandleFunc("/tts", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "audio/wav")
@@ -83,6 +84,7 @@ func (b *Backend) Say(text string) error {
 		map[string]any{"type": "input_audio_buffer.speech_started", "item_id": b.user},
 		map[string]any{"type": "input_audio_buffer.speech_stopped", "item_id": b.user},
 		map[string]any{"type": "input_audio_buffer.committed", "item_id": b.user},
+		map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": b.user, "transcript": text, "usage": map[string]any{"type": "duration", "seconds": 2}},
 	} {
 		if err := b.send(event); err != nil {
 			return err
@@ -137,43 +139,7 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 			b.send(map[string]any{"type": "conversation.item.deleted", "item_id": m["item_id"]})
 		case "conversation.item.create":
 			b.send(map[string]any{"type": "conversation.item.added", "item": m["item"], "previous_item_id": m["previous_item_id"]})
-		case "response.create":
-			b.voiceRequests++
-			response := m["response"].(map[string]any)
-			metadata := response["metadata"].(map[string]any)
-			choice, _ := response["tool_choice"].(map[string]any)
-			if response["conversation"] != "none" || choice["type"] != "function" || choice["name"] != "return_voice_turn" || metadata["voice_item"] != b.user {
-				err = fmt.Errorf("想定外の音声応答要求")
-				break
-			}
-			id, transcript := "response/"+b.user, b.text
-			reply := "確認しました。\n" + transcript + "。続けて話してください。"
-			delegate := strings.HasPrefix(transcript, whiteboardPrefix)
-			if delegate {
-				reply = "ちょっと見てみるね。"
-			}
-			if transcript == "さっき送った画像について詳しく教えて" {
-				delegate, reply = true, "確認してみるね。"
-			}
-			if strings.HasPrefix(transcript, backchannelPrefix) {
-				b.mu.Unlock()
-				select {
-				case <-time.After(backchannelDelay):
-				case <-b.ctx.Done():
-				}
-				b.mu.Lock()
-				if b.conn != c {
-					b.mu.Unlock()
-					return
-				}
-				reply = ""
-			}
-			arguments, _ := json.Marshal(map[string]any{"transcript": transcript, "reply": reply, "delegate_to_brain": delegate})
-			if err = b.send(map[string]any{"type": "response.created", "response": map[string]any{"id": id, "metadata": metadata}}); err == nil {
-				err = b.send(map[string]any{"type": "response.done", "response": map[string]any{"id": id, "status": "completed", "metadata": metadata,
-					"usage":  map[string]any{"input_tokens": 1260, "output_tokens": 85, "input_token_details": map[string]any{"text_tokens": 1000, "audio_tokens": 260, "cached_tokens": 860, "cached_tokens_details": map[string]any{"text_tokens": 860}}, "output_token_details": map[string]any{"text_tokens": 85}},
-					"output": []any{map[string]any{"type": "function_call", "name": "return_voice_turn", "arguments": string(arguments)}}}})
-			}
+
 		}
 		b.mu.Unlock()
 		if err != nil {
@@ -183,15 +149,64 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 }
 
 // responses は頭脳AI（Responses API）の代わり。ホワイトボードの依頼なら set_whiteboard を呼び、結果が届いたら話す内容を返す。
+func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Input []struct{ Content []struct{ Text string } }
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "不正な判断依頼", 400)
+		return
+	}
+	if len(req.Input) != 1 || len(req.Input[0].Content) != 1 {
+		http.Error(w, "不正な判断依頼", 400)
+		return
+	}
+	_, text, _ := strings.Cut(req.Input[0].Content[0].Text, "\nuser: ")
+	route := "respond"
+	ack := "check_request"
+	if strings.HasPrefix(text, whiteboardPrefix) || text == "さっき送った画像について詳しく教えて" {
+		route = "delegate"
+	}
+	b.mu.Lock()
+	b.voiceRequests++
+	b.mu.Unlock()
+	if strings.HasPrefix(text, backchannelPrefix) {
+		route = "ignore"
+		select {
+		case <-time.After(backchannelDelay):
+		case <-r.Context().Done():
+			return
+		}
+	}
+	json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": route}, {"name": "reply", "type": "choice", "choice": "hello"}, {"name": "ack", "type": "choice", "choice": ack}}, "usage": map[string]any{"input_tokens": 1400, "output_tokens": 0, "input_tokens_details": map[string]any{"cached_tokens": 0, "cache_write_tokens": 0}}})
+}
+
 func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
-	var payload struct{ Input []map[string]any }
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 40<<20)).Decode(&payload) != nil || len(payload.Input) == 0 {
+	var payload struct {
+		Input json.RawMessage
+		Text  struct{ Format struct{ Name string } }
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 40<<20)).Decode(&payload) != nil {
 		http.Error(w, "invalid", 400)
 		return
 	}
-	prompt, _ := payload.Input[0]["content"].(string)
+	if payload.Text.Format.Name == "phrases" {
+		var original string
+		if json.Unmarshal(payload.Input, &original) != nil {
+			http.Error(w, "invalid phrases", 400)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{"content": []any{map[string]any{"type": "output_text", "text": original}}}}})
+		return
+	}
+	var input []map[string]any
+	if json.Unmarshal(payload.Input, &input) != nil || len(input) == 0 {
+		http.Error(w, "invalid input", 400)
+		return
+	}
+	prompt, _ := input[0]["content"].(string)
 	images := 0
-	if parts, ok := payload.Input[0]["content"].([]any); ok {
+	if parts, ok := input[0]["content"].([]any); ok {
 		var text strings.Builder
 		for _, raw := range parts {
 			if part, ok := raw.(map[string]any); ok {
@@ -215,7 +230,7 @@ func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
 	if images > 0 {
 		reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": fmt.Sprintf("画像%d枚を受け取りました。これはローカル確認用の応答です。", images), "reference": "", "no_reply": false, "follow_up_on_silence": false})
 		output = []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(reply)}}}}
-	} else if payload.Input[len(payload.Input)-1]["type"] != "function_call_output" {
+	} else if input[len(input)-1]["type"] != "function_call_output" {
 		arguments, _ := json.Marshal(map[string]string{"content": content})
 		output = []any{map[string]any{"type": "function_call", "call_id": fmt.Sprintf("call_%d", time.Now().UnixNano()), "name": "set_whiteboard", "arguments": string(arguments)}}
 	}

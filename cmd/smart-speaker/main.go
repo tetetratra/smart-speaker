@@ -17,6 +17,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/components/conversationclock"
 	"github.com/tetetratra/smart-speaker/internal/components/conversationflow"
 	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
+	"github.com/tetetratra/smart-speaker/internal/components/decision"
 	"github.com/tetetratra/smart-speaker/internal/components/gateway"
 	"github.com/tetetratra/smart-speaker/internal/components/realtime"
 	"github.com/tetetratra/smart-speaker/internal/components/rtcout"
@@ -82,7 +83,11 @@ func main() {
 	if err != nil {
 		log.Print("aiusage: 計測を開始できません")
 	}
-	services := runtimeServices{Usage: usage, AppContext: ctx, TTS: ttsSelector, History: historyStore, Participants: participantStore}
+	phrases, phraseErr := decision.LoadPhrases(ctx, filepath.Join(filepath.Dir(cfg.Memory.StorePath), "decision-phrases.json"), cfg.SystemPrompt, cfg.APIKey, "gpt-6-luna", cfg.Brain.Endpoint)
+	if phraseErr != nil {
+		log.Printf("定型文の口調変換を読み込めないため既定の文を使います: %v", phraseErr)
+	}
+	services := runtimeServices{DecisionPhrases: phrases, Usage: usage, AppContext: ctx, TTS: ttsSelector, History: historyStore, Participants: participantStore}
 	services.HistoryCapacity = memory.NewHistoryCapacity(cfg.Memory.HistoryMaxBytes, cfg.Memory.HistoryRetainBytes, cfg.ConversationIdleTimeout > 0)
 	// グラフの外からの入力（Claude Codeの通知・位置や室温などの変化）は、gateway を通ってグラフへ入る。
 	// サービスはグラフのコンポーネントより先に作るので、gateway だけ先に作って送り口を渡す。
@@ -230,6 +235,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	rt, err := realtime.NewStages(realtime.Config{
 		WakeMode: services.WakeMode, Display: services.Displays, Usage: services.Usage,
 		APIKey: cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint,
+		History: historyStore, Decision: decision.Client{APIKey: cfg.APIKey, Model: cfg.DecisionModel, Endpoint: cfg.DecisionEndpoint, Phrases: services.DecisionPhrases}, TranscriptionModel: cfg.TranscriptionModel,
 		TurnDetection: cfg.RealtimeVAD, NoiseReduction: cfg.RealtimeNoiseReduction,
 		Instructions: cfg.SystemPrompt, Generation: generationStore, Pause: pauseStore, QuietAfter: cfg.ConversationQuietAfter,
 	})

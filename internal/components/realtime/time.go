@@ -1,11 +1,9 @@
 package realtime
 
 import (
-	"log"
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/conversation"
-	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 )
 
 // sendNotice は、応答の前に日時の知らせと、この応答だけへの指示を system のメッセージで会話の末尾に足す。
@@ -17,25 +15,4 @@ func (s *stage) sendNotice(now time.Time, oneOff string) {
 		text += "\n## この応答だけへの指示\n" + oneOff
 	}
 	s.transport.send(map[string]any{"type": "conversation.item.create", "item": map[string]any{"type": "message", "role": "system", "content": []any{map[string]any{"type": "input_text", "text": text}}}})
-}
-
-// usage は response.done に含まれる、応答1回分のトークン数。
-type usage struct{ aiusage.Usage }
-
-// logUsage は、キャッシュの効き具合を確かめられるよう、応答ごとのトークン数をログに出す。
-func logUsage(u *usage) {
-	if u == nil {
-		return
-	}
-	d := u.RealtimeInput
-	if d == nil {
-		d = &aiusage.InputDetails{}
-	}
-	number := func(v *int64) any {
-		if v == nil {
-			return "不明"
-		}
-		return *v
-	}
-	log.Printf("Realtime: 使用量 入力=%v（キャッシュ=%v、テキスト=%v、音声=%v） 出力=%v", number(u.Input), number(d.Cached), number(d.Text), number(d.Audio), number(u.Output))
 }

@@ -44,7 +44,7 @@ func TestRequiredModeChangedOutsideIsAppliedToSession(t *testing.T) {
 	r.send(map[string]any{"type": "session.updated"})
 	// 解除後は通常の発話で応答を開始できる。
 	r.utterance("ordinary")
-	r.wait("response.create")
+	r.waitResponse()
 }
 
 // 半覚醒中は、接続を作り直さずに音声とクラウドの発話検出を使い、終了時に未確定の音声を捨てる。
@@ -58,7 +58,7 @@ func TestConversationAfterWakeUsesAudioUntilItEnds(t *testing.T) {
 	r.node.Upstream <- frame
 	r.wait("input_audio_buffer.append")
 	r.utterance("followup")
-	r.wait("response.create")
+	r.waitResponse()
 	// 会話中が終わると接続は維持したまま、未確定の音声を捨てて音声を送らなくなる。
 	if _, err := s.SetRequired(true); err != nil {
 		t.Fatal(err)

@@ -2,7 +2,6 @@ package realtime
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/components/decision"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -220,8 +220,8 @@ func TestOnlyCompletedProviderResponseResetsRetryBudget(t *testing.T) {
 	if s.reconnect.attempts != 5 {
 		t.Fatal("失敗した応答で回復とみなしました")
 	}
-	raw, _ := json.Marshal(voiceWireEvent("response.done", "r", "completed", nil))
-	s.serverEvent(t.Context(), raw)
+	startVoice(t, s, "recovered")
+	s.decisionFinished(t.Context(), decisionDone{turn: s.voice, transcript: "こんにちは", result: decision.Result{Reply: "こんにちは。"}})
 	if s.reconnect != (reconnectState{}) {
 		t.Fatal("正常応答後も古い再試行回数が残りました")
 	}

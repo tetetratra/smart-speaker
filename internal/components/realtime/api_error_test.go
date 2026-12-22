@@ -28,22 +28,14 @@ func TestDialPreservesAPIErrorFromHandshake(t *testing.T) {
 }
 
 func TestAPIErrorEventsAreRecorded(t *testing.T) {
-	for _, eventType := range []string{"error", "response.done"} {
+	for _, eventType := range []string{"error"} {
 		for _, code := range []string{"credit_balance_exhausted", "rate_limit_exceeded", "server_error"} {
 			t.Run(eventType+"/"+code, func(t *testing.T) {
 				s := newTestStage(t)
 				epoch := s.epoch
 				detail := map[string]any{"code": code, "message": "Original API error"}
 				event := map[string]any{"type": "error", "error": detail}
-				if eventType == "response.done" {
-					request, _ := startVoice(t, s, "user")
-					metadata := request["metadata"]
-					serverEventForTest(s, voiceWireEvent("response.created", "voice", "in_progress", metadata))
-					event = voiceWireEvent("response.done", "voice", "failed", metadata)
-					event["response"].(map[string]any)["status_details"] = map[string]any{"error": detail}
-				} else {
-					s.transport = nil
-				}
+				s.transport = nil
 				serverEventForTest(s, event)
 				if eventType == "error" {
 					status := (<-s.session.Downstream).(types.EventRealtimeStatus)

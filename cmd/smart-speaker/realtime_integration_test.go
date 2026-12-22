@@ -122,7 +122,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 				t.Error(err)
 				return
 			}
-			if strings.Contains(payload.Text, "ちょっと見てみるね") {
+			if strings.Contains(payload.Text, "確認してみるね") {
 				verifySaved()
 			}
 			ttsMu.Lock()
@@ -132,7 +132,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		handler.ServeHTTP(w, r)
 	}))
 	defer fake.Close()
-	cfg := app.Config{APIKey: "local", RealtimeEndpoint: strings.Replace(fake.URL, "http", "ws", 1) + "/realtime", Memory: app.MemoryConfig{Model: "local"},
+	cfg := app.Config{APIKey: "local", DecisionEndpoint: fake.URL + "/decisions", RealtimeEndpoint: strings.Replace(fake.URL, "http", "ws", 1) + "/realtime", Memory: app.MemoryConfig{Model: "local"},
 		Brain:                   app.BrainConfig{Endpoint: fake.URL + "/responses", Model: "local"},
 		ConversationHistoryPath: historyPath}
 	memoryStore, err := memory.NewStore(filepath.Join(t.TempDir(), "memory.json"))
@@ -499,7 +499,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 				}
 			}
 		case "playback_progress":
-			if strings.Contains(fmt.Sprint(m["text"]), "ちょっと見てみるね") {
+			if strings.Contains(fmt.Sprint(m["text"]), "確認してみるね") {
 				firstSpoken = true
 			}
 			if strings.Contains(fmt.Sprint(m["text"]), "ホワイトボードに書いたよ") {
