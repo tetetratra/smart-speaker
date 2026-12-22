@@ -43,6 +43,9 @@ export function createPeer(send: (message: unknown) => void, onTrack: (stream: M
   return {
     async start() {
       try {
+        // 音声通話として扱うようブラウザに伝える。対応ブラウザでのみ、マイク取得前に設定する。
+        const audioSession = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+        if (audioSession) audioSession.type = 'play-and-record'
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         })

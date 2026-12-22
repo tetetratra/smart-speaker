@@ -4,12 +4,13 @@ import { createVoiceSession } from './voiceSession.ts'
 import { bubbleOf, initialSessionState, sessionReducer, type SessionEvent } from './sessionReducer.ts'
 
 // WebSocket・RTCPeerConnection・マイク・タイマーを差し替え、音声接続の出来事の順番を確かめる。
-function setup() {
+function setup(audioSession?: { type: string }) {
   const saved = { window: (globalThis as any).window, WebSocket: (globalThis as any).WebSocket, RTCPeerConnection: (globalThis as any).RTCPeerConnection, navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator') }
   const sockets: FakeSocket[] = []
   const timers: { fn: () => void; delay: number }[] = []
   const microphones: { resolve: (stream: any) => void }[] = []
   const stoppedTracks: number[] = []
+  const microphoneSessionTypes: (string | undefined)[] = []
   class FakeSocket {
     static OPEN = 1
     readyState = 0
@@ -42,11 +43,11 @@ function setup() {
   ;(globalThis as any).RTCPeerConnection = FakePeer
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
-    value: { mediaDevices: { getUserMedia: () => new Promise(resolve => microphones.push({ resolve })) } },
+    value: { audioSession, mediaDevices: { getUserMedia: () => { microphoneSessionTypes.push(audioSession?.type); return new Promise(resolve => microphones.push({ resolve })) } } },
   })
   const stream = (id: number) => ({ getTracks: () => [{ stop: () => stoppedTracks.push(id) }], getAudioTracks: () => [{}] })
   return {
-    sockets, timers, microphones, stoppedTracks, stream,
+    sockets, timers, microphones, stoppedTracks, stream, microphoneSessionTypes,
     restore() {
       ;(globalThis as any).window = saved.window
       ;(globalThis as any).WebSocket = saved.WebSocket
@@ -74,6 +75,21 @@ test('バージョンが一致したらマイクを取って offer を送り、�
     env.sockets[0].receive({ type: 'webrtc.ice', candidate: { candidate: 'x' } })
     assert.deepEqual(events, ['connecting', 'open', 'mic_ready', 'message'])
     assert.equal(raw.length, 3)
+    session.disconnect()
+  } finally { env.restore() }
+})
+
+test('対応ブラウザはマイク取得前に音声通話用セッションを指定する', async () => {
+  const audioSession = {type: 'auto'}
+  const env = setup(audioSession)
+  try {
+    const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {}, onEvent: () => {}, onRawMessage: () => {} })
+    session.connect()
+    env.sockets[0].open()
+    assert.deepEqual(env.microphoneSessionTypes, ['play-and-record'])
+    env.microphones[0].resolve(env.stream(1))
+    await flush()
+    assert.deepEqual(env.sockets[0].sent, [{ type: 'webrtc.offer', sdp: 'offer-sdp' }])
     session.disconnect()
   } finally { env.restore() }
 })
