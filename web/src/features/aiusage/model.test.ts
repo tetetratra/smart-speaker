@@ -54,3 +54,10 @@ test('呼び出しなし、モデル不明、複数IDと一部不明を分ける
   assert.deepEqual(usageModelLabels({calls: 3, models}), models)
   assert.deepEqual(usageModelLabels({calls: 3, models, unknown_model: 1}), [...models, '不明'])
 })
+
+test('文字起こしは課金音声時間を表し、不明分を0と混同しない', async () => {
+  const {formatDuration} = await import('./model.ts')
+  assert.equal(formatDuration({seconds: 12.34, unknown: 0}), '12.34秒')
+  assert.equal(formatDuration({seconds: 12, unknown: 1}), '12秒＋?')
+  assert.equal(formatDuration({seconds: 0, unknown: 1}), '不明')
+})

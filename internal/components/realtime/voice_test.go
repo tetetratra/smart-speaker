@@ -3,6 +3,7 @@ package realtime
 import (
 	"encoding/json"
 	"github.com/tetetratra/smart-speaker/internal/components/decision"
+	"github.com/tetetratra/smart-speaker/internal/conversation"
 	"github.com/tetetratra/smart-speaker/internal/eventqueue"
 	"github.com/tetetratra/smart-speaker/internal/types"
 	"net/http"
@@ -90,6 +91,9 @@ func TestRecentConversationDoesNotAddQuietNotice(t *testing.T) {
 	s := newTestStage(t)
 	s.lastTalk = time.Now().Add(-time.Minute)
 	startVoice(t, s, "u")
+	if !strings.Contains(s.voiceNotes(s.voice), conversation.TimeNotice(s.voice.requestedAt)) {
+		t.Fatal("現在日時の通知がありません")
+	}
 	if strings.Contains(s.voiceNotes(s.voice), "空いています") {
 		t.Fatal("時間の空きが誤って追加")
 	}

@@ -1,6 +1,7 @@
 export type NumberStat = {value: number, unknown: number}
 export type Flow = {input: NumberStat, output: NumberStat}
 export type Stats = {
+  duration?: {seconds: number, unknown: number},
   calls: number, models?: string[], unknown_model?: number, input: NumberStat, output: NumberStat, cache: NumberStat,
   cost: number, unknown_cost: number, by_class?: Record<string, Flow>,
 }
@@ -8,7 +9,7 @@ type Tokens = {text_tokens?: number, audio_tokens?: number, image_tokens?: numbe
 type InputDetails = Tokens & {cached_tokens?: number, cache_write_tokens?: number, cached_tokens_details?: Tokens,
   cache_write_tokens_details?: {ttl_30m_tokens?: number, ttl_12h_tokens?: number}}
 type Usage = {
-  input_tokens?: number, output_tokens?: number, input_token_details?: InputDetails, input_tokens_details?: InputDetails,
+  duration_seconds?: number, input_tokens?: number, output_tokens?: number, input_token_details?: InputDetails, input_tokens_details?: InputDetails,
   output_token_details?: Tokens, output_tokens_details?: {reasoning_tokens?: number}
 }
 export type Call = {
@@ -67,7 +68,8 @@ export const formatCache = (stats?: Stats) => {
 }
 export const formatFlow = (flow?: Flow) => flow ? formatTokens(flow.input) + ' / ' + formatTokens(flow.output) : '0 / 0'
 
-export const aiNames: Record<string, string> = {realtime: '会話AI', brain: '頭脳AI', memory: '自動メモリ化'}
+export const aiNames: Record<string, string> = {transcription: '文字起こし', decision: '判断AI', realtime: '旧会話AI', brain: '頭脳AI', memory: '自動メモリ化', phrase_generation: '定型文の口調生成'}
+export const formatDuration = (duration?: Stats['duration']) => duration ? (duration.unknown && !duration.seconds ? '不明' : duration.seconds.toLocaleString('ja-JP', {maximumFractionDigits: 2}) + '秒' + (duration.unknown ? '＋?' : '')) : '0秒'
 export const sourceNames: Record<string, string> = {
   voice: '音声', text: '文字入力', tap: '半覚醒', reminder: 'リマインダー', outside: '会話外', unattributed: '紐付け不明', memory: '自動メモリ化',
 }
@@ -77,6 +79,6 @@ export const statusNames: Record<string, string> = {
   failed: '失敗', incomplete: '未完了', cancelled: '取消', invalid: '形式不正', refusal: '拒否', send_error: '送信失敗', tool_call: 'ツール選択',
 }
 export const purposeNames: Record<string, string> = {
-  voice: '音声応答', answer: '返答', tool_step: 'ツール後の生成', reminder: 'リマインダー', silence: '無音通知',
+  voice: '音声応答', voice_transcription: '音声文字起こし', voice_decision: '振り分けと定型文の選択', phrase_generation: '起動時の口調変換', answer: '返答', tool_step: 'ツール後の生成', reminder: 'リマインダー', silence: '無音通知',
   background: '後続・背景処理', memory: '記憶の整理',
 }

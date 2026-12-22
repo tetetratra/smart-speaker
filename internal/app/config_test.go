@@ -263,16 +263,14 @@ func TestConfigSampleYAMLIsLoadable(t *testing.T) {
 
 func TestBuildConfigUsesDefaultSystemPrompt(t *testing.T) {
 	cfg := mustLoadFromYAML(t, "", minimalEnv)
-	if cfg.SystemPrompt != defaultSystemPrompt || !strings.Contains(cfg.SystemPrompt, "会話型AI") {
-		t.Fatalf("SystemPrompt が既定のプロンプトになっていません: %q", cfg.SystemPrompt)
+	if cfg.AdditionalSystemPrompt != "" || cfg.BrainSystemPrompt != defaultBrainPrompt {
+		t.Fatal("既定のプロンプトが違います")
 	}
 }
-
 func TestBuildConfigAppendsAdditionalSystemPrompt(t *testing.T) {
-	cfg := mustLoadFromYAML(t, "additional_system_prompt: |\n  ユーザーの名前は太郎です。\n", minimalEnv)
-	want := strings.TrimRight(defaultSystemPrompt, "\n") + "\n\nユーザーの名前は太郎です。\n"
-	if cfg.SystemPrompt != want {
-		t.Fatalf("SystemPrompt の末尾 = %q", cfg.SystemPrompt[len(cfg.SystemPrompt)-40:])
+	cfg := mustLoadFromYAML(t, "additional_system_prompt: |\n  合成の指示です。\n", minimalEnv)
+	if strings.TrimSpace(cfg.AdditionalSystemPrompt) != "合成の指示です。" || !strings.Contains(cfg.BrainSystemPrompt, "合成の指示です。") {
+		t.Fatal("追加指示が適用されていません")
 	}
 }
 

@@ -12,11 +12,14 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 )
 
 // LoadPhrases は未生成時だけ、全定型文を口調に合わせて一括変換する。
 // ID・選択に使う意味はコードで固定し、変換した文だけを保存する。
-func LoadPhrases(ctx context.Context, path, style, apiKey, model, endpoint string) (map[string]string, error) {
+func LoadPhrases(ctx context.Context, path, style, apiKey, model, endpoint string, usage *aiusage.Store) (map[string]string, error) {
 	raw, err := os.ReadFile(path)
 	if err == nil {
 		return decodePhrases(raw)
@@ -46,6 +49,10 @@ func LoadPhrases(ctx context.Context, path, style, apiKey, model, endpoint strin
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
+	call := aiusage.Call{ID: "phrases/" + uuid.NewString(), Group: "outside", AI: aiusage.PhraseGeneration, Model: model, Purpose: "phrase_generation", Class: aiusage.Ordinary, Standard: aiusage.StandardEndpoint(endpoint), Status: "pending", Started: time.Now()}
+	usage.Start(call)
+	defer func() { usage.Finish(call) }()
+	call.Status = "failed"
 	resp, err := (&http.Client{Timeout: 45 * time.Second}).Do(req)
 	if err != nil {
 		return nil, err
@@ -56,14 +63,17 @@ func LoadPhrases(ctx context.Context, path, style, apiKey, model, endpoint strin
 	}
 	var r struct {
 		Status string
+		Usage  *aiusage.Usage
 		Output []struct{ Content []struct{ Type, Text string } }
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
 		return nil, err
 	}
+	call.Usage = r.Usage
 	if r.Status != "completed" {
 		return nil, fmt.Errorf("定型文の生成が完了しませんでした")
 	}
+	call.Status = "completed"
 	var text string
 	for _, i := range r.Output {
 		for _, c := range i.Content {

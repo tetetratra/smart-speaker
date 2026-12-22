@@ -341,7 +341,7 @@ func (s *stage) connect(ctx context.Context) bool {
 func (s *stage) apiError(ctx context.Context, err error) {
 	s.reconnect.failed(s.connectionTime())
 	s.disconnect(ctx, err)
-	s.recordAPIError(ctx, err)
+	s.recordAPIError(ctx, "Realtime API", err)
 	if s.reconnect.exhausted {
 		log.Printf("Realtime: 再接続を%d回試みましたが失敗しました。サービスを再起動するまで再試行しません", maxReconnectAttempts)
 		return
@@ -349,9 +349,9 @@ func (s *stage) apiError(ctx context.Context, err error) {
 	s.armRetry(ctx)
 }
 
-func (s *stage) recordAPIError(ctx context.Context, err error) {
+func (s *stage) recordAPIError(ctx context.Context, api string, err error) {
 	s.saveRecord(ctx, types.ConversationInput{ID: fmt.Sprintf("%d/api-error/%d", s.epoch, time.Now().UnixNano()), Role: types.RoleSystem,
-		Source: types.RealtimeSource, Title: "Realtime APIの呼び出しに失敗", CreatedAt: time.Now(), Record: types.ConversationRecord{Text: "Realtime APIの呼び出しに失敗しました。"}, Error: err.Error(), ConversationFlags: types.ConversationFlags{RetainTitleOnly: true}})
+		Source: types.RealtimeSource, Title: api + "の呼び出しに失敗", CreatedAt: time.Now(), Record: types.ConversationRecord{Text: api + "の呼び出しに失敗しました。"}, Error: err.Error(), ConversationFlags: types.ConversationFlags{RetainTitleOnly: true}})
 }
 
 func (s *stage) disconnect(ctx context.Context, err error) {
@@ -506,7 +506,7 @@ func (s *stage) tick(ctx context.Context, now time.Time) {
 	if p := s.voice; p != nil && p.committed && !p.done && !p.transcriptReady && now.Sub(p.requestedAt) > 10*time.Second {
 		p.done = true
 		s.cfg.Pause.Resume()
-		s.recordAPIError(ctx, fmt.Errorf("音声の文字起こしが時間内に返りませんでした"))
+		s.recordAPIError(ctx, "文字起こし", fmt.Errorf("音声の文字起こしが時間内に返りませんでした"))
 	}
 	s.expireVAD(ctx, now)
 	s.publishVADWaiting(ctx)

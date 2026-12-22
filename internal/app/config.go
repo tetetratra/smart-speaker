@@ -35,8 +35,8 @@ type Config struct {
 	RealtimeEndpoint                                    string
 	Brain                                               BrainConfig
 	Memory                                              MemoryConfig
-	// SystemPrompt は Realtime（ユーザーと話す音声のモデル）へ、BrainSystemPrompt は頭脳AIへ渡すシステムプロンプト。
-	SystemPrompt            string
+	// AdditionalSystemPrompt は判断AIの振り分けと定型文の口調変換で使用する。
+	AdditionalSystemPrompt  string
 	BrainSystemPrompt       string
 	ConversationIdleTimeout time.Duration
 	// ConversationQuietAfter は、前に相手にした発話からこれだけ空いたら、短い独り言を無視しやすくする長さ。
@@ -283,10 +283,10 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 	idleTimeout := conversationIdleTimeout(file.Conversation.IdleTimeoutSeconds)
 
 	return Config{
-		APIKey:            apiKey,
-		SystemPrompt:      joinPrompts(defaultSystemPrompt, file.AdditionalSystemPrompt),
-		BrainSystemPrompt: joinPrompts(defaultBrainPrompt, file.AdditionalSystemPrompt),
-		DecisionModel:     stringOr(file.OpenAI.Decisions.Model, "gpt-6-luna"), DecisionEndpoint: strings.TrimSpace(file.OpenAI.Decisions.Endpoint), TranscriptionModel: stringOr(file.OpenAI.Realtime.TranscriptionModel, "gpt-transcribe"),
+		APIKey:                 apiKey,
+		AdditionalSystemPrompt: file.AdditionalSystemPrompt,
+		BrainSystemPrompt:      joinPrompts(defaultBrainPrompt, file.AdditionalSystemPrompt),
+		DecisionModel:          stringOr(file.OpenAI.Decisions.Model, "gpt-6-luna"), DecisionEndpoint: strings.TrimSpace(file.OpenAI.Decisions.Endpoint), TranscriptionModel: stringOr(file.OpenAI.Realtime.TranscriptionModel, "gpt-transcribe"),
 		RealtimeModel:          stringOr(file.OpenAI.Realtime.Model, "gpt-realtime-2.1"),
 		RealtimeVAD:            stringOr(file.OpenAI.Realtime.VAD, "semantic_vad"),
 		RealtimeNoiseReduction: stringOr(file.OpenAI.Realtime.NoiseReduction, "far_field"),

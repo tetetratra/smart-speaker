@@ -37,15 +37,25 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		return
 	}
 
-	if e.Type == "conversation.item.input_audio_transcription.completed" && e.ItemID != "" && e.TranscriptionUsage.Type == "duration" {
+	if (e.Type == "conversation.item.input_audio_transcription.completed" || e.Type == "conversation.item.input_audio_transcription.failed") && e.ItemID != "" {
 		origin := s.recordID(e.ItemID)
 		model := s.cfg.TranscriptionModel
 		if model == "" {
 			model = "gpt-transcribe"
 		}
-		call := aiusage.Call{ID: origin + "/transcription", Origin: origin, AI: aiusage.Realtime, Model: model, Purpose: "voice_transcription", Class: aiusage.Ordinary, Status: "pending", Standard: s.cfg.Endpoint == "" || aiusage.StandardEndpoint(s.cfg.Endpoint), Usage: &aiusage.Usage{DurationSeconds: e.TranscriptionUsage.Seconds}}
+		started := time.Now()
+		var elapsed *int64
+		if p := s.voice; p != nil && p.itemID == e.ItemID && !p.requestedAt.IsZero() {
+			started = p.requestedAt
+			ms := time.Since(started).Milliseconds()
+			elapsed = &ms
+		}
+		call := aiusage.Call{Started: started, ElapsedMS: elapsed, ID: origin + "/transcription", Origin: origin, AI: aiusage.Transcription, Model: model, Purpose: "voice_transcription", Class: aiusage.Ordinary, Status: "pending", Standard: s.cfg.Endpoint == "" || aiusage.StandardEndpoint(s.cfg.Endpoint), Usage: &aiusage.Usage{DurationSeconds: e.TranscriptionUsage.Seconds}}
 		s.cfg.Usage.Start(call)
 		call.Status = "completed"
+		if e.Type == "conversation.item.input_audio_transcription.failed" {
+			call.Status = "failed"
+		}
 		s.cfg.Usage.Finish(call)
 	}
 	if s.refreshWakeMode(ctx) {
