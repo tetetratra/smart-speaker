@@ -7,12 +7,15 @@ import (
 )
 
 const (
-	Realtime = "realtime"
-	Brain    = "brain"
-	Memory   = "memory"
-	Ordinary = "ordinary"
-	Tool     = "tool"
-	Mixed    = "mixed"
+	Realtime         = "realtime"
+	Transcription    = "transcription"
+	Decision         = "decision"
+	PhraseGeneration = "phrase_generation"
+	Brain            = "brain"
+	Memory           = "memory"
+	Ordinary         = "ordinary"
+	Tool             = "tool"
+	Mixed            = "mixed"
 )
 
 type Tokens struct {
@@ -88,7 +91,7 @@ func StandardEndpoint(endpoint string) bool {
 // https://developers.openai.com/api/docs/guides/prompt-caching
 func Estimate(c *Call) {
 	u := c.Usage
-	if c.Standard && u != nil && c.Purpose == "voice_transcription" && c.Model == "gpt-transcribe" && u.DurationSeconds != nil && *u.DurationSeconds >= 0 {
+	if c.Standard && u != nil && c.AI == Transcription && c.Model == "gpt-transcribe" && u.DurationSeconds != nil && *u.DurationSeconds >= 0 {
 		cost := *u.DurationSeconds * .0045 / 60
 		c.Cost, c.RateVersion = &cost, rateVersion
 		return
@@ -104,12 +107,16 @@ func Estimate(c *Call) {
 	var ok bool
 	switch c.AI {
 	case Realtime:
-		if c.Purpose == "voice_decision" && model == "gpt-6-luna" && *u.Output == 0 {
-			cost, ok = estimateResponses(model, u)
-		} else {
-			cost, ok = estimateRealtime(model, u)
+		cost, ok = estimateRealtime(model, u)
+	case Decision:
+		// Decisions は Luna と同じ入力・キャッシュ単価。出力のみ無料。
+		if model == "gpt-6-luna" {
+			copy := *u
+			zero := int64(0)
+			copy.Output = &zero
+			cost, ok = estimateResponses(model, &copy)
 		}
-	case Brain, Memory:
+	case Brain, Memory, PhraseGeneration:
 		cost, ok = estimateResponses(model, u)
 	}
 	if ok {
@@ -221,3 +228,5 @@ func modalities(v Tokens, total int64) ([3]int64, bool) {
 	}
 	return out, total == 0
 }
+
+func isVoiceAI(ai string) bool { return ai == Realtime || ai == Transcription || ai == Decision }

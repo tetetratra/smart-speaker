@@ -115,3 +115,27 @@ func TestOverviewListsRecordedModelIDsWithoutRepricingHistory(t *testing.T) {
 		t.Fatalf("モデルIDまたは保存時の推定状態が変わった: %+v", summary)
 	}
 }
+
+func TestDecisionAndTranscriptionPrices(t *testing.T) {
+	seconds := 60.0
+	speech := Call{AI: Transcription, Model: "gpt-transcribe", Standard: true, Usage: &Usage{DurationSeconds: &seconds}}
+	Estimate(&speech)
+	if speech.Cost == nil || *speech.Cost != .0045 {
+		t.Fatal(speech.Cost)
+	}
+	u := &Usage{Input: n(1000), Output: n(50), ResponsesInput: &InputDetails{Cached: n(200), CacheWrites: n(0)}}
+	c := Call{AI: Decision, Model: "gpt-6-luna", Standard: true, Usage: u}
+	Estimate(&c)
+	if c.Cost == nil || math.Abs(*c.Cost-(800*.10+200*.01)/1e6) > 1e-12 {
+		t.Fatal(c.Cost)
+	}
+	u.ResponsesInput.CacheWrites = n(100)
+	u.ResponsesInput.WriteDetails = &struct {
+		Short *int64 `json:"ttl_30m_tokens,omitempty"`
+		Long  *int64 `json:"ttl_12h_tokens,omitempty"`
+	}{n(60), n(40)}
+	Estimate(&c)
+	if c.Cost == nil || math.Abs(*c.Cost-(700*.10+200*.01+60*.125+40*.25)/1e6) > 1e-12 {
+		t.Fatal(c.Cost)
+	}
+}

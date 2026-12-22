@@ -21,12 +21,18 @@ func (n *Number) add(value *int64) {
 	n.Value += *value
 }
 
+type DurationStat struct {
+	Seconds float64 `json:"seconds"`
+	Unknown int     `json:"unknown"`
+}
+
 type Flow struct {
 	Input  Number `json:"input"`
 	Output Number `json:"output"`
 }
 
 type Summary struct {
+	Duration     *DurationStat    `json:"duration,omitempty"`
 	Calls        int              `json:"calls"`
 	Models       []string         `json:"models,omitempty"`
 	UnknownModel int              `json:"unknown_model,omitempty"`
@@ -49,6 +55,17 @@ func (s *Summary) add(c *Call) {
 		s.UnknownCost++
 	} else {
 		s.Cost += *c.Cost
+	}
+	if c.AI == Transcription {
+		if s.Duration == nil {
+			s.Duration = &DurationStat{}
+		}
+		if c.Usage != nil && c.Usage.DurationSeconds != nil && *c.Usage.DurationSeconds >= 0 {
+			s.Duration.Seconds += *c.Usage.DurationSeconds
+		} else {
+			s.Duration.Unknown++
+		}
+		return
 	}
 	class := c.Class
 	if class == "" {
@@ -147,7 +164,7 @@ func (s *Store) snapshot(id string) Report {
 		}
 	}
 	for _, e := range s.calls {
-		if e.Call.AI == Realtime && e.Origin != "" {
+		if isVoiceAI(e.Call.AI) && e.Origin != "" {
 			if prior, exists := originStart[e.Origin]; !exists || e.At.Before(prior) {
 				originStart[e.Origin] = e.At
 			}

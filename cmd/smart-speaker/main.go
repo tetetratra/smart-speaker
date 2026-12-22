@@ -83,7 +83,7 @@ func main() {
 	if err != nil {
 		log.Print("aiusage: 計測を開始できません")
 	}
-	phrases, phraseErr := decision.LoadPhrases(ctx, filepath.Join(filepath.Dir(cfg.Memory.StorePath), "decision-phrases.json"), cfg.SystemPrompt, cfg.APIKey, "gpt-6-luna", cfg.Brain.Endpoint)
+	phrases, phraseErr := decision.LoadPhrases(ctx, filepath.Join(filepath.Dir(cfg.Memory.StorePath), "decision-phrases.json"), cfg.AdditionalSystemPrompt, cfg.APIKey, "gpt-6-luna", cfg.Brain.Endpoint, usage)
 	if phraseErr != nil {
 		log.Printf("定型文の口調変換を読み込めないため既定の文を使います: %v", phraseErr)
 	}
@@ -235,9 +235,9 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	rt, err := realtime.NewStages(realtime.Config{
 		WakeMode: services.WakeMode, Display: services.Displays, Usage: services.Usage,
 		APIKey: cfg.APIKey, Model: cfg.RealtimeModel, Endpoint: cfg.RealtimeEndpoint,
-		History: historyStore, Decision: decision.Client{APIKey: cfg.APIKey, Model: cfg.DecisionModel, Endpoint: cfg.DecisionEndpoint, Phrases: services.DecisionPhrases}, TranscriptionModel: cfg.TranscriptionModel,
+		History: historyStore, Decision: decision.Client{APIKey: cfg.APIKey, Model: cfg.DecisionModel, Endpoint: cfg.DecisionEndpoint, Phrases: services.DecisionPhrases, Instructions: cfg.AdditionalSystemPrompt}, TranscriptionModel: cfg.TranscriptionModel,
 		TurnDetection: cfg.RealtimeVAD, NoiseReduction: cfg.RealtimeNoiseReduction,
-		Instructions: cfg.SystemPrompt, Generation: generationStore, Pause: pauseStore, QuietAfter: cfg.ConversationQuietAfter,
+		Instructions: "ユーザーの日本語音声を文字起こししてください。", Generation: generationStore, Pause: pauseStore, QuietAfter: cfg.ConversationQuietAfter,
 	})
 	if err != nil {
 		return appStages{}, err

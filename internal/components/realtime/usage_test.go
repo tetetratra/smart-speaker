@@ -30,8 +30,8 @@ func TestASRUsageRecordedForCompletedAudio(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, row := range report.Rows {
-			if sum := row.AI[aiusage.Realtime]; sum != nil && sum.Calls == 1 && sum.UnknownCost == 0 {
-				if sum.Cost < 0.000224 || sum.Cost > 0.000226 || sum.UnknownCost != 0 {
+			if sum := row.AI[aiusage.Transcription]; sum != nil && sum.Calls == 1 && sum.UnknownCost == 0 {
+				if sum.Cost < 0.000224 || sum.Cost > 0.000226 || sum.UnknownCost != 0 || sum.Duration == nil || sum.Duration.Seconds != 3 {
 					t.Fatalf("unexpected usage: %+v", sum)
 				}
 				return

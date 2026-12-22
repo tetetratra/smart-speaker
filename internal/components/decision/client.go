@@ -97,6 +97,7 @@ var routes = []Choice{
 
 type Client struct {
 	APIKey, Endpoint, Model string
+	Instructions            string
 	HTTP                    *http.Client
 	Phrases                 map[string]string
 }
@@ -132,7 +133,11 @@ func (c Client) Decide(ctx context.Context, history, notes, transcript string) (
 	}
 	// 前回と共通する履歴の先頭はそのまま、都度変わる注意と今回の発話だけを末尾に置く。
 	input := history + "\n" + notes + "\nuser: " + transcript
-	qs := []question{{"choice", "turn", instructions, routes}, {"choice", "reply", "ユーザーの発話への短い日常会話として最も自然な文を選ぶ。", choices(patterns[:len(patterns)-ackCount])}, {"choice", "ack", "依頼を頭脳AIに任せる場合、実行前の受け付けとして最も自然な文を選ぶ。操作が済んだとは伝えない。", choices(patterns[len(patterns)-ackCount:])}}
+	rules := instructions
+	if extra := strings.TrimSpace(c.Instructions); extra != "" {
+		rules += "\n## ユーザーの追加指示（定型選択と上の振り分けルールに反しない範囲で適用）\n" + extra + "\n定型に含まれない内容の回答・操作を必要とする場合は頭脳AIへ委譲する。"
+	}
+	qs := []question{{"choice", "turn", rules, routes}, {"choice", "reply", "ユーザーの発話への短い日常会話として最も自然な文を選ぶ。", choices(patterns[:len(patterns)-ackCount])}, {"choice", "ack", "依頼を頭脳AIに任せる場合、実行前の受け付けとして最も自然な文を選ぶ。操作が済んだとは伝えない。", choices(patterns[len(patterns)-ackCount:])}}
 	body, err := json.Marshal(map[string]any{"model": model, "input": []map[string]any{{"role": "user", "content": []map[string]any{{"type": "input_text", "text": input}}}}, "questions": qs})
 	if err != nil {
 		return Result{}, err

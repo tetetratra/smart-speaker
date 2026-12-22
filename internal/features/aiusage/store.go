@@ -237,7 +237,7 @@ func (s *Store) apply(e event) {
 	case "start_call":
 		if s.calls[e.ID] == nil && e.Call != nil {
 			e.Call.Started = e.At
-			if e.Call.AI == Realtime {
+			if isVoiceAI(e.Call.AI) {
 				e.fallback = s.active
 			}
 			s.calls[e.ID] = &e
@@ -253,7 +253,7 @@ func (s *Store) apply(e event) {
 			}
 			v.AI, v.Purpose, v.Started = c.Call.AI, c.Call.Purpose, c.Call.Started
 			ms := e.At.Sub(c.At).Milliseconds()
-			if ms >= 0 {
+			if ms >= 0 && v.AI != Transcription {
 				v.ElapsedMS = &ms
 			}
 			c.Call = v

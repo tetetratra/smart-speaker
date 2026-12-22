@@ -28,13 +28,16 @@ func TestDecideUsesOnlyRelevantPattern(t *testing.T) {
 				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 					t.Fatal(err)
 				}
+				if !strings.Contains(got.Questions[0].Instructions, "合成の振り分け指示") {
+					t.Error("追加の振り分け指示がありません")
+				}
 				if len(got.Questions) != 3 || len(got.Questions[1].Choices) != 25 || len(got.Questions[2].Choices) != 25 {
 					t.Errorf("選択肢が違います: %+v", got.Questions)
 				}
 				json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": tc.turn}, {"name": "reply", "type": "choice", "choice": tc.reply}, {"name": "ack", "type": "choice", "choice": tc.ack}}})
 			}))
 			defer srv.Close()
-			c := Client{Endpoint: srv.URL, APIKey: "fixture", Phrases: map[string]string{"operation_request": "やってみます。"}}
+			c := Client{Endpoint: srv.URL, APIKey: "fixture", Instructions: "合成の振り分け指示", Phrases: map[string]string{"operation_request": "やってみます。"}}
 			res, err := c.Decide(t.Context(), "A: 合成の文脈", "", "テスト")
 			if err != nil || res.Reply != tc.want || res.Delegate != tc.delegate {
 				t.Fatal(res, err)
@@ -61,7 +64,7 @@ func TestLoadPhrasesGeneratesOnceAndUsesSavedValues(t *testing.T) {
 	defer srv.Close()
 	path := filepath.Join(t.TempDir(), "phrases.json")
 	for i := 0; i < 2; i++ {
-		got, err := LoadPhrases(context.Background(), path, "合成の口調", "fixture", "fixture", srv.URL)
+		got, err := LoadPhrases(context.Background(), path, "合成の口調", "fixture", "fixture", srv.URL, nil)
 		if err != nil || got["hello"] != out["hello"] {
 			t.Fatal(got, err)
 		}
