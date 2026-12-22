@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"time"
@@ -99,7 +100,7 @@ type Client struct {
 	APIKey, Endpoint, Model string
 	Instructions            string
 	HTTP                    *http.Client
-	Phrases                 map[string]string
+	Phrases                 map[string][]string
 }
 type Result struct {
 	Reply    string
@@ -194,8 +195,8 @@ func (c Client) Decide(ctx context.Context, history, notes, transcript string) (
 	for _, p := range ps {
 		if p.Value == selected {
 			result.Reply = p.Text
-			if text := c.Phrases[p.Value]; text != "" {
-				result.Reply = text
+			if texts := c.Phrases[p.Value]; len(texts) > 0 {
+				result.Reply = texts[rand.IntN(len(texts))]
 			}
 			return result, nil
 		}

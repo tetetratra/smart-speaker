@@ -25,7 +25,7 @@ import (
 // runtimeServices はHTTP APIと会話処理で共有する状態をまとめる。
 type runtimeServices struct {
 	Usage           *aiusage.Store
-	DecisionPhrases map[string]string
+	DecisionPhrases map[string][]string
 	// Plugins は本体に組み込むプラグイン。ツール・HTTP・指示文・購読できる記録をここから集める。
 	Plugins    []plugin.Plugin
 	AppContext context.Context
