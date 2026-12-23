@@ -114,7 +114,7 @@ func (s *stage) decisionHistory() string {
 	if s.cfg.History == nil {
 		return ""
 	}
-	records, pastCount, _ := s.cfg.History.ConversationSnapshot()
+	records, pastCount, _ := s.cfg.History.ModelConversationSnapshot()
 	start := 0
 	for i := len(records) - 1; i >= 0; i-- {
 		if records[i].Source == types.SessionStartSource {

@@ -351,7 +351,7 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.RawMessage, checkpointCandidate, error) {
 	order, previous := s.checkpoint.snapshot()
 	candidate := checkpointCandidate{order: order}
-	records, pastCount, _ := s.cfg.History.ConversationSnapshot()
+	records, pastCount, _ := s.cfg.History.ModelConversationSnapshot()
 	imageURLs, err := s.cfg.History.ImageURLs(records[pastCount:])
 	if err != nil {
 		return nil, candidate, err

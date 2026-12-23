@@ -730,3 +730,49 @@ func TestOldPhotoContributesOnlyItsReferenceToHistoryLimit(t *testing.T) {
 		t.Fatal("参照込みで上限を超えたら、抽出器には画像参照を保持した元の記録を渡します")
 	}
 }
+
+func TestMemorizationUsesModelHistoryAndArchivesOriginals(t *testing.T) {
+	old := at("old", 3*time.Hour)
+	detail := at("detail", 3*time.Hour-time.Second)
+	detail.Role = types.RoleTool
+	detail.Title = "検索結果"
+	detail.Record = types.ConversationRecord{Text: strings.Repeat("a", 10000)}
+	detail.RetainTitleOnly = true
+	current := at("current", time.Hour)
+	history := newTestHistory(t, old, detail, current)
+	model, past, _ := history.ModelConversationSnapshot()
+	if past != 2 {
+		t.Fatal(past)
+	}
+	modelBytes := conversation.HistoryReferenceBytes(model[:past])
+	if fullBytes := conversation.HistoryReferenceBytes(history.Snapshot()[:past]); fullBytes <= modelBytes {
+		t.Fatal(fullBytes, modelBytes)
+	}
+	creator := &fakeOperationCreator{}
+	// 本文を除いた容量が上限内なら、DBの本文が大きくてもメモリ化を始めない。
+	hook := newMemorizeHook(t, creator, modelBytes)
+	hook.MemorizeOld(t.Context(), history)
+	if got := hook.capacity.Snapshot().Last; got == nil || got.Bytes != modelBytes {
+		t.Fatal(got, modelBytes)
+	}
+	if len(creator.records) != 0 {
+		t.Fatal("不要なメモリ化")
+	}
+	// 上限を超えた場合も、抽出用LLMにだけ詳細を省き、退避した原本の本文は残す。
+	creator = &fakeOperationCreator{}
+	hook = newMemorizeHook(t, creator, modelBytes-1)
+	hook.MemorizeOld(t.Context(), history)
+	hook.waitNotice(t)
+	if len(creator.records) != 2 || creator.records[1].ID != detail.ID || creator.records[1].TextRecord().Text != "" {
+		t.Fatal(creator.records)
+	}
+	found := false
+	if err := history.WalkOriginals(func(record types.ConversationInput) bool {
+		if record.ID == detail.ID {
+			found = record.TextRecord().Text == detail.TextRecord().Text
+		}
+		return true
+	}); err != nil || !found {
+		t.Fatal(err, found)
+	}
+}

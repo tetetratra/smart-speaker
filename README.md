@@ -308,7 +308,7 @@ flowchart LR
     memoryCreator -->|"Deliver<br/>メモリ化したことの通知"| gateway
     recorder -.->|"記録の保存"| historyStore
     memoryCreator <-.->|"過去の履歴が上限を超えたら<br/>古い会話の読み出し<br/>メモリ化した記録の退避"| historyStore
-    historyStore -.->|"推論に渡す未退避の履歴"| brain
+    historyStore -.->|"推論に渡す未退避の履歴<br/>過去分はフラグに応じて見出しだけ"| brain
     memoryStore -.->|"推論に渡す長期メモリ"| brain
     memoryCreator <-.->|"保存済みメモリの参照<br/>抽出結果の追加、更新、削除"| memoryStore
     recorder -->|"EventConversationRecordAdded<br/>画面に出す記録の追加"| chat

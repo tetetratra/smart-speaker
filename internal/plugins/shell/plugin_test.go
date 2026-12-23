@@ -134,8 +134,8 @@ func TestCommandReturnsAcceptedAndCompletesAfterTurn(t *testing.T) {
 		}
 		past, pastCount, _ := history.ConversationSnapshot()
 		if len(past) != 3 || pastCount != 2 || past[1].ID != record.ID || past[1].Title != "shell_result" ||
-			past[1].TextRecord().Text != "" || !past[1].RetainTitleOnly {
-			t.Fatal("過去では同じ行の見出しだけ残す", past)
+			past[1].TextRecord().Text != record.TextRecord().Text || !past[1].RetainTitleOnly {
+			t.Fatal("過去の原本にも同じ行の本文が残る", past)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("completion was not delivered")

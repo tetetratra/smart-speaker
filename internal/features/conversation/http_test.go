@@ -143,6 +143,13 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := history.Append(types.ConversationInput{ID: "next", Role: types.RoleUser, CreatedAt: at.Add(time.Hour), Record: types.ConversationRecord{Text: "次の会話"}}); err != nil {
+		t.Fatal(err)
+	}
+	model, past, _ := history.ModelConversationSnapshot()
+	if past != 3 || model[2].TextRecord().Text != "" {
+		t.Fatal("AI向けの過去の記録だけを省略する", model)
+	}
 	mux := http.NewServeMux()
 	RegisterHTTP(mux, &Service{History: history})
 	w := httptest.NewRecorder()
@@ -150,7 +157,7 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 	var response struct {
 		Records []map[string]any `json:"records"`
 	}
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Records) != 3 {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Records) != 4 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	flags := map[string]bool{"model_already_knows": true, "model_should_respond": false, "user_already_knows": true, "subscribable": false, "realtime_context": false}

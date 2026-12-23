@@ -37,3 +37,9 @@ test('AI側の処理の印はAIが生成と表示する', () => {
   const [mark] = activeRoutingMarks({ role: 'system', model_already_knows: true })
   assert.equal(mark.label, 'AIが生成')
 })
+
+test('見出し化の印は原本を削除せずAI入力だけを省略することを示す', () => {
+  const [mark] = activeRoutingMarks({ role: 'tool', retain_title_only: true })
+  assert.equal(mark.label, '次の会話ではAIに見出しだけ渡す')
+  assert.ok('help' in mark && mark.help.includes('本文は履歴に保存したまま'))
+})
