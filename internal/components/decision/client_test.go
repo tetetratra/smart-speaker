@@ -125,3 +125,44 @@ func TestPatternsHaveFortyUniqueChoicesPerRoute(t *testing.T) {
 		seen[p.Value] = true
 	}
 }
+
+func TestDecideValidatesOnlyUsedAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		name, turn, replyType, ackType, want string
+		delegate, wantErr                    bool
+	}{
+		{"unused reply refusal", "delegate", "refusal", "choice", "ちょっと待ってね。", true, false},
+		{"unused ack refusal", "respond", "choice", "refusal", "うん。", false, false},
+		{"both unused refusals", "ignore", "refusal", "refusal", "", false, false},
+		{"selected ack refusal", "delegate", "choice", "refusal", "", true, true},
+		{"selected reply refusal", "respond", "refusal", "choice", "", false, true},
+		{"missing selected answer", "respond", "", "choice", "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				answers := []map[string]string{{"type": "choice", "name": "turn", "choice": tc.turn}}
+				if tc.replyType != "" {
+					a := map[string]string{"type": tc.replyType, "name": "reply"}
+					if tc.replyType == "choice" {
+						a["choice"] = "short_yes"
+					}
+					answers = append(answers, a)
+				}
+				if tc.ackType != "" {
+					a := map[string]string{"type": tc.ackType, "name": "ack"}
+					if tc.ackType == "choice" {
+						a["choice"] = "delegate_wait"
+					}
+					answers = append(answers, a)
+				}
+				json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+			}))
+			defer srv.Close()
+			c := Client{Endpoint: srv.URL, APIKey: "fixture"}
+			got, err := c.Decide(t.Context(), "", "", "合成の発話")
+			if (err != nil) != tc.wantErr || got.Reply != tc.want || got.Delegate != tc.delegate {
+				t.Fatalf("got=%+v err=%v", got, err)
+			}
+		})
+	}
+}

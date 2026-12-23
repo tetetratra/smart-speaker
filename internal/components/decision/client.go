@@ -200,14 +200,29 @@ func (c Client) Decide(ctx context.Context, history, notes, transcript string) (
 		return Result{}, err
 	}
 	result := Result{Usage: out.Usage}
-	values := map[string]string{}
-	for _, a := range out.Answers {
-		if a.Type != "choice" || values[a.Name] != "" {
-			return result, fmt.Errorf("判断AIの応答が不正です")
+	// 振り分けで使う回答だけを検証する。選ばれていない質問への refusal は、
+	// 有効な振り分けや一次応答を無効にしない。使用する質問の refusal は受け入れない。
+	choice := func(name string) (string, error) {
+		var value string
+		for _, a := range out.Answers {
+			if a.Name != name {
+				continue
+			}
+			if a.Type != "choice" || a.Choice == "" || value != "" {
+				return "", fmt.Errorf("判断AIの応答が不正です: %s", name)
+			}
+			value = a.Choice
 		}
-		values[a.Name] = a.Choice
+		if value == "" {
+			return "", fmt.Errorf("判断AIの応答がありません: %s", name)
+		}
+		return value, nil
 	}
-	switch values["turn"] {
+	turn, err := choice("turn")
+	if err != nil {
+		return result, err
+	}
+	switch turn {
 	case "ignore":
 		return result, nil
 	case "delegate":
@@ -216,11 +231,15 @@ func (c Client) Decide(ctx context.Context, history, notes, transcript string) (
 	default:
 		return result, fmt.Errorf("判断AIの振り分けが不正です")
 	}
-	selected := values["reply"]
+	name := "reply"
 	ps := patterns[:len(patterns)-ackCount]
 	if result.Delegate {
-		selected = values["ack"]
+		name = "ack"
 		ps = patterns[len(patterns)-ackCount:]
+	}
+	selected, err := choice(name)
+	if err != nil {
+		return result, err
 	}
 	for _, p := range ps {
 		if p.Value == selected {
