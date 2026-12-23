@@ -103,7 +103,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 			s.voiceDecisions = make(map[string]types.EventVoiceDecision)
 		}
 		s.voiceDecisions[e.Record.ID] = e
-		s.emit(ctx, types.EventConversationInput{ConversationInput: e.Record.WithFlags(types.ConversationFlags{ModelAlreadyKnows: true})})
+		s.emit(ctx, types.EventConversationInput{ConversationInput: e.Record})
 	case types.EventSpeechStart:
 		s.cancelSilence()
 	case types.EventPlaybackAcknowledged:

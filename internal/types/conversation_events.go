@@ -50,8 +50,8 @@ type ConversationFlags struct {
 	// Subscribable は、スケジュールが購読できる記録であることを表す。記録係（conversationrecorder）が記録したあと、スケジュールへも流す。
 	// 立てるのは記録を作って送る側だけ。スケジュールの実行結果には立てない（自分の結果で発火し続けないように）。
 	Subscribable bool `json:"subscribable"`
-	// RealtimeContext は、会話AIにこの記録を参考情報として追加することを表す。
-	// すでに送った音声の書き起こしや、別経路で読み上げる返答は含めない。
+	// RealtimeContext は、判断AIにこの記録を参考情報として渡すことを表す。
+	// 音声発話や読み上げ済みの返答も発行元で指定する。
 	RealtimeContext bool `json:"realtime_context"`
 	// RetainTitleOnly は過去の会話をモデルへ渡すときに見出しだけにする指定。保存済みの本文は保持する。
 	RetainTitleOnly bool `json:"retain_title_only,omitempty"`

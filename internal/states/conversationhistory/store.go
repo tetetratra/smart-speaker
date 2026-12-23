@@ -104,9 +104,30 @@ func (s *Store) ConversationSnapshot() (records []types.ConversationInput, pastC
 // ModelConversationSnapshot はモデルに渡す履歴を返す。過去の会話の見出しだけ残す指定は、
 // 読み出したコピーに適用し、保存済みの記録・画面・履歴検索には影響させない。
 func (s *Store) ModelConversationSnapshot() (records []types.ConversationInput, pastCount int, currentStartID string) {
-	records, pastCount, currentStartID = s.ConversationSnapshot()
+	return s.modelConversationSnapshot(nil)
+}
+
+// ModelConversationSnapshotForInput は未保存の今回の入力が作る会話境界を考慮し、
+// モデルが入力を処理する前に過去分を同じ境界判定で確定した読み出しを返す。保存状態は変更しない。
+func (s *Store) ModelConversationSnapshotForInput(input types.ConversationInput) (records []types.ConversationInput, pastCount int, currentStartID string) {
+	return s.modelConversationSnapshot(&input)
+}
+
+func (s *Store) modelConversationSnapshot(input *types.ConversationInput) (records []types.ConversationInput, pastCount int, currentStartID string) {
+	s.mu.RLock()
+	records, pastCount, currentStartID = s.conversationSnapshotLocked()
+	if input != nil && s.startsNewConversationLocked(*input) {
+		pastCount = len(records)
+		currentStartID = input.ID
+	}
+	s.mu.RUnlock()
 	omitPastDetails(records[:pastCount])
 	return
+}
+
+// startsNewConversationLocked は保存時と、未保存の入力に対するモデル向け読み出しで共通に使う。
+func (s *Store) startsNewConversationLocked(input types.ConversationInput) bool {
+	return s.currentStart < len(s.records) && startsConversation(input) && input.CreatedAt.Sub(s.lastConversationActivity()) >= ChunkGap
 }
 
 func (s *Store) conversationSnapshotLocked() (records []types.ConversationInput, pastCount int, currentStartID string) {
@@ -138,7 +159,7 @@ func (s *Store) AppendToConversation(input types.ConversationInput) (currentStar
 	if s.currentStart < len(s.records) {
 		current := s.records[s.currentStart]
 		currentStartID = current.Input.ID
-		if startsConversation(input) && input.CreatedAt.Sub(s.lastConversationActivity()) >= ChunkGap {
+		if s.startsNewConversationLocked(input) {
 			s.currentStart = len(s.records)
 			currentStartID = input.ID
 		}

@@ -333,9 +333,11 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 	now := time.Now()
 	flags := types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true}
 	if reference != "" {
+		referenceFlags := flags
+		referenceFlags.RealtimeContext = true
 		s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{
 			ID: id + "/reference", Role: types.RoleBackground, Source: types.BrainSource, Sender: types.BrainSource,
-			CreatedAt: now, Title: "補足（読み上げない）", Record: types.ConversationRecord{Text: reference}, ConversationFlags: flags,
+			CreatedAt: now, Title: "補足（読み上げない）", Record: types.ConversationRecord{Text: reference}, ConversationFlags: referenceFlags,
 		}})
 	}
 	s.emit(ctx, types.EventBrainDecision{RequestID: req.RequestID, GenerationID: req.GenerationID,

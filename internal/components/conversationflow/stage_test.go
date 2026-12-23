@@ -57,7 +57,7 @@ func resumed(pause *playbackpause.Store) bool {
 
 func spokenInput(ctx context.Context, id, text, reply string, gen types.GenerationID, delegate bool) types.EventVoiceDecision {
 	return types.EventVoiceDecision{
-		GenerationID: gen, Record: types.ConversationInput{ID: id, Role: types.RoleUser, Source: types.RealtimeSource, Record: types.ConversationRecord{Text: text}},
+		GenerationID: gen, Record: types.ConversationInput{ID: id, Role: types.RoleUser, Source: types.RealtimeSource, Record: types.ConversationRecord{Text: text}, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, RealtimeContext: true}},
 		Reply: reply, DelegateToBrain: delegate, Context: ctx,
 	}
 }
@@ -67,7 +67,7 @@ func (s *stage) recordVoice(t *testing.T, ctx context.Context, input types.Event
 	t.Helper()
 	s.handle(ctx, input)
 	record, ok := s.next(t).(types.EventConversationInput)
-	if !ok || record.ConversationInput.ID != input.Record.ID || record.ConversationInput.TextRecord().Text != input.Record.TextRecord().Text || !record.ModelAlreadyKnows || record.ModelShouldRespond {
+	if !ok || record.ConversationInput.ID != input.Record.ID || record.ConversationInput.TextRecord().Text != input.Record.TextRecord().Text || !record.ModelAlreadyKnows || !record.RealtimeContext || record.ModelShouldRespond {
 		t.Fatal(record)
 	}
 	s.none(t)

@@ -490,7 +490,7 @@ flowchart LR
 2. Realtimeの文字起こしモデルが「明日の予定を教えて」を確定します。判断AIは頭脳AIへの委譲と、一次応答の定型文IDを選びます。
 3. システムは、一次応答の読み上げを先に頼み、再生が終わるのを待たずに頭脳AIに依頼を渡します。
 4. 頭脳AIが、予定を伝える話し言葉の本文と、読み上げない補足を分けて作ります。
-5. 本文は Realtime で言い換えずに、一次応答と同じ分割・音声合成・再生の処理でユーザーに伝えます。補足は後の短いやりとりのために会話AIへ渡します。
+5. 本文は Realtime で言い換えずに、一次応答と同じ分割・音声合成・再生の処理でユーザーに伝えます。判断AIに渡す履歴は、発話・読み上げ済みの返答・補足などの発行元が指定するフラグで選びます。
 
 ```mermaid
 sequenceDiagram
@@ -513,7 +513,7 @@ sequenceDiagram
     rtapi-->>rtin: speech_started<br/>話し始めたので、読み上げを一時停止する（相槌かもしれないので、世代は進めない）
     rtapi-->>rtin: input_audio_buffer.committed<br/>話し終えたので、発話を会話に確定した
     rtapi-->>rtin: input_audio_transcription.completed<br/>専用モデルで確定した文字起こし
-    rtin->>decision: 確定文と直近の会話
+    rtin->>decision: 確定文とフラグで選んだ直近の会話
     decision-->>rtin: 振り分けと定型文ID
     rtin->>flow: EventVoiceDecision<br/>書き起こし・一次応答・委譲判断を渡す
     flow->>recorder: EventConversationInput<br/>書き起こした文だけを保存する
