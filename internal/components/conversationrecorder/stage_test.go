@@ -194,7 +194,7 @@ func TestLateShellResultIsSavedAndForwardedInFull(t *testing.T) {
 		t.Fatal(done)
 	}
 	got, past, boundary := s.history.ConversationSnapshot()
-	if len(got) != 4 || past != 2 || got[0].ID != "old" || got[1].ID != "started" || got[1].Title != "run_shell" || got[1].TextRecord().Text != "" || got[2].ID != "new" || got[3].ID != "done" || got[3].TextRecord().Text != done.ConversationInput.TextRecord().Text || boundary != "new" {
+	if len(got) != 4 || past != 2 || got[0].ID != "old" || got[1].ID != "started" || got[1].Title != "run_shell" || got[1].TextRecord().Text != "受付" || got[2].ID != "new" || got[3].ID != "done" || got[3].TextRecord().Text != done.ConversationInput.TextRecord().Text || boundary != "new" {
 		t.Fatal(got, past, boundary)
 	}
 	if len(s.node.Downstream) != 0 {

@@ -304,7 +304,7 @@ func TestPastHistoryKeepsBrainRecordEvenIfSpoken(t *testing.T) {
 	}
 }
 
-func TestToolAndNotificationDetailsAreTrimmedOnlyAtConversationBoundary(t *testing.T) {
+func TestModelHistoryOmitsPastDetailsWithoutChangingOriginals(t *testing.T) {
 	s, path := newTestStore(t)
 	first := time.Unix(10, 0)
 	save := func(record types.ConversationInput, delta time.Duration, titleOnly bool) {
@@ -331,10 +331,10 @@ func TestToolAndNotificationDetailsAreTrimmedOnlyAtConversationBoundary(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := s.ConversationSnapshot(); !got[7].RetainTitleOnly || got[7].TextRecord().Text != "検索結果" {
+	if got, _, _ := s.ModelConversationSnapshot(); !got[7].RetainTitleOnly || got[7].TextRecord().Text != "検索結果" {
 		t.Fatal("未確定のMCP記録の印か詳細が変わった")
 	}
-	if got, _, _ := s.ConversationSnapshot(); got[3].TextRecord().Text != "長い結果" || got[4].TextRecord().Text != "元の本文" || got[5].TextRecord().Text != "最初の行\n詳細" {
+	if got, _, _ := s.ModelConversationSnapshot(); got[3].TextRecord().Text != "長い結果" || got[4].TextRecord().Text != "元の本文" || got[5].TextRecord().Text != "最初の行\n詳細" {
 		t.Fatal("現在の会話が変更された")
 	}
 	save(types.ConversationInput{ID: "next", Role: types.RoleUserPost, Record: types.ConversationRecord{}}, 2*time.Hour, false)
@@ -342,7 +342,11 @@ func TestToolAndNotificationDetailsAreTrimmedOnlyAtConversationBoundary(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, past, id := s.ConversationSnapshot()
+	originals, past, id := s.ConversationSnapshot()
+	if len(originals) != 9 || past != 8 || id != "next" || originals[3].TextRecord().Text != "長い結果" || originals[3].Error != "失敗" || originals[4].TextRecord().Text != "元の本文" || originals[5].TextRecord().Text != "最初の行\n詳細" || originals[7].TextRecord().Text != "検索結果" {
+		t.Fatal("再起動後に原本の詳細が失われた", originals)
+	}
+	got, past, id := s.ModelConversationSnapshot()
 	if len(got) != 9 || past != 8 || id != "next" || got[1].TextRecord().Text != "既存の過去ログの詳細" {
 		t.Fatal("境目または古い履歴が変わった")
 	}
@@ -360,15 +364,16 @@ func TestToolAndNotificationDetailsAreTrimmedOnlyAtConversationBoundary(t *testi
 
 func TestRetentionDecisionIsIndependentOfRoleSourceAndBody(t *testing.T) {
 	// 同じ種類・出どころの記録を2通りに扱えることと、タイトルを他の値から補完しないことを確認する。
-	policy := func(id, title string, titleOnly bool) storedRecord {
-		return storedRecord{Input: types.ConversationInput{ID: id, Role: "independent-role", Source: "not-a-title", Title: title, Record: types.ConversationRecord{Text: "本文の先頭\n続き"}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: titleOnly}}}
+	policy := func(id, title string, titleOnly bool) types.ConversationInput {
+		return types.ConversationInput{ID: id, Role: "independent-role", Source: "not-a-title", Title: title, Record: types.ConversationRecord{Text: "本文の先頭\n続き"}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: titleOnly}}
 	}
-	got := pastConversation([]storedRecord{policy("full", "見出し", false), policy("compact", "完成済みの見出し", true), policy("empty", "", true)})
-	if len(got) != 3 || got[0].Input.TextRecord().Text != "本文の先頭\n続き" || got[1].Input.ID != "compact" || got[1].Input.Title != "完成済みの見出し" || got[1].Input.TextRecord().Text != "" || got[2].Input.ID != "empty" || got[2].Input.TextRecord().Text != "" {
+	got := []types.ConversationInput{policy("full", "見出し", false), policy("compact", "完成済みの見出し", true), policy("empty", "", true)}
+	omitPastDetails(got)
+	if len(got) != 3 || got[0].TextRecord().Text != "本文の先頭\n続き" || got[1].ID != "compact" || got[1].Title != "完成済みの見出し" || got[1].TextRecord().Text != "" || got[2].ID != "empty" || got[2].TextRecord().Text != "" {
 		t.Fatalf("保持方針どおりでない: %+v", got)
 	}
 	for _, r := range got[1:] {
-		if !r.Input.RetainTitleOnly {
+		if !r.RetainTitleOnly {
 			t.Fatalf("確定後に詳細が残ったか印が消えた: %+v", r)
 		}
 	}

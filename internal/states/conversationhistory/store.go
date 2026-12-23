@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -23,7 +22,7 @@ const (
 
 // Store は会話履歴の正本です。記録係（conversationrecorder）が記録し、再接続時の文脈の復元と古い履歴のメモリ化に使います。
 // 履歴は一つのファイルに保存します。
-// 通常の応答・画面・メモリ化には未アーカイブの記録だけを渡します。
+// 通常の応答・画面・メモリ化には未アーカイブの記録だけを渡します。本文の省略はモデル向けの読み出しで行います。
 type Store struct {
 	mu           sync.RWMutex
 	path         string
@@ -102,6 +101,14 @@ func (s *Store) ConversationSnapshot() (records []types.ConversationInput, pastC
 	return s.conversationSnapshotLocked()
 }
 
+// ModelConversationSnapshot はモデルに渡す履歴を返す。過去の会話の見出しだけ残す指定は、
+// 読み出したコピーに適用し、保存済みの記録・画面・履歴検索には影響させない。
+func (s *Store) ModelConversationSnapshot() (records []types.ConversationInput, pastCount int, currentStartID string) {
+	records, pastCount, currentStartID = s.ConversationSnapshot()
+	omitPastDetails(records[:pastCount])
+	return
+}
+
 func (s *Store) conversationSnapshotLocked() (records []types.ConversationInput, pastCount int, currentStartID string) {
 	records = s.snapshotLocked()
 	for i := s.firstActive; i < s.currentStart; i++ {
@@ -132,8 +139,6 @@ func (s *Store) AppendToConversation(input types.ConversationInput) (currentStar
 		current := s.records[s.currentStart]
 		currentStartID = current.Input.ID
 		if startsConversation(input) && input.CreatedAt.Sub(s.lastConversationActivity()) >= ChunkGap {
-			kept := pastConversation(s.records[s.currentStart:])
-			s.records = append(slices.Clone(s.records[:s.currentStart]), kept...)
 			s.currentStart = len(s.records)
 			currentStartID = input.ID
 		}
@@ -144,12 +149,10 @@ func (s *Store) AppendToConversation(input types.ConversationInput) (currentStar
 	return currentStartID, s.saveLocked(s.records)
 }
 
-// pastConversation は過去へ移す行のうち、見出しだけ残す指定のある行の詳細を空にする。
-func pastConversation(records []storedRecord) []storedRecord {
-	kept := slices.Clone(records)
-	for i := range kept {
-		input := &kept[i].Input
-		// 本文を残す発言などは変更しない。詳細を落とす記録には、発行元が作った見出しだけを残す。
+// omitPastDetails はモデル向けのコピーのうち、見出しだけ渡す指定のある行の詳細を空にする。
+func omitPastDetails(records []types.ConversationInput) {
+	for i := range records {
+		input := &records[i]
 		record, ok := input.Record.(types.ConversationRecord)
 		if !ok || !input.RetainTitleOnly {
 			continue
@@ -158,7 +161,6 @@ func pastConversation(records []storedRecord) []storedRecord {
 		input.Error = ""
 		input.Record = record
 	}
-	return kept
 }
 
 // saveLocked は画像の実体を除く全記録を、アーカイブ状態と一緒に置き換える。

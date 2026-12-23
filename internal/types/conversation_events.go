@@ -53,7 +53,7 @@ type ConversationFlags struct {
 	// RealtimeContext は、会話AIにこの記録を参考情報として追加することを表す。
 	// すでに送った音声の書き起こしや、別経路で読み上げる返答は含めない。
 	RealtimeContext bool `json:"realtime_context"`
-	// RetainTitleOnly は過去の履歴に移るとき見出しだけを残す指定。
+	// RetainTitleOnly は過去の会話をモデルへ渡すときに見出しだけにする指定。保存済みの本文は保持する。
 	RetainTitleOnly bool `json:"retain_title_only,omitempty"`
 }
 

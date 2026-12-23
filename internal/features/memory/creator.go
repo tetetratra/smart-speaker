@@ -103,7 +103,7 @@ func (a IdleAction) Run(ctx context.Context) { a.Hook.MemorizeOld(ctx, a.History
 // 履歴が maxHistoryBytes を超えたときだけ、古い塊から対象にする。
 // 抽出に成功した記録だけを通常の履歴から退避し、失敗したら次の発火で再試行できるよう残す。
 func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhistory.Store) {
-	records, pastCount, _ := history.ConversationSnapshot()
+	records, pastCount, _ := history.ModelConversationSnapshot()
 	past := records[:pastCount]
 	bytes := conversation.HistoryReferenceBytes(past)
 	h.capacity.record(bytes, h.now())
@@ -141,7 +141,7 @@ func (h *CreatorHook) MemorizeOld(ctx context.Context, history *conversationhist
 			return
 		}
 		// 抽出中に次の会話が始まっている可能性があるので、退避後の過去分を測る。
-		records, pastCount, _ := history.ConversationSnapshot()
+		records, pastCount, _ := history.ModelConversationSnapshot()
 		h.capacity.record(conversation.HistoryReferenceBytes(records[:pastCount]), h.now())
 		if len(targets) > 0 {
 			// モデルには伝えない。接続中のセッションはメモリ化した会話をまだ持っていて、

@@ -19,8 +19,8 @@ const formatCheckedAt = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'short', t
 function PastHistoryCapacity({ capacity }: { capacity: HistoryCapacity }) {
   const last = capacity.last_measurement
   return (
-    <section aria-label="過去の会話の容量">
-      <div>過去の会話：{last ? `${formatBytes.format(last.bytes)} / ${formatBytes.format(capacity.max_bytes)} バイト` : `未計測（上限 ${formatBytes.format(capacity.max_bytes)} バイト）`}</div>
+    <section aria-label="AIに渡す過去の会話の容量">
+      <div>AIに渡す過去の会話：{last ? `${formatBytes.format(last.bytes)} / ${formatBytes.format(capacity.max_bytes)} バイト` : `未計測（上限 ${formatBytes.format(capacity.max_bytes)} バイト）`}</div>
       <div>{capacity.enabled ? `上限を超えると ${formatBytes.format(capacity.retain_bytes)} バイト以下まで整理` : '自動整理は無効'}</div>
       {last && <div>最終計測：<time dateTime={last.checked_at}>{formatCheckedAt.format(new Date(last.checked_at))}</time></div>}
     </section>

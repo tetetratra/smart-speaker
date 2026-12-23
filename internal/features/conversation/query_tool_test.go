@@ -19,7 +19,7 @@ func TestQueryConversationHistory(t *testing.T) {
 	base := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
 	add := func(id, source, title, role, text string, offset time.Duration) {
 		t.Helper()
-		if err := history.Append(types.ConversationInput{ID: id, Source: source, Title: title, Role: role, CreatedAt: base.Add(offset), Record: types.ConversationRecord{Text: text}}); err != nil {
+		if err := history.Append(types.ConversationInput{ID: id, Source: source, Title: title, Role: role, CreatedAt: base.Add(offset), Record: types.ConversationRecord{Text: text}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: source == "external_event"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -28,6 +28,10 @@ func TestQueryConversationHistory(t *testing.T) {
 	add("other-name", "external_event", "iphone_activity", types.RoleSystem, "unlocked", 3*time.Minute)
 	add("other-source", "custom_event", "user_location", types.RoleSystem, "different source", 4*time.Minute)
 	add("user", "voice", "speech", types.RoleUser, "こんにちは", time.Hour)
+	model, past, _ := history.ModelConversationSnapshot()
+	if past != 4 || model[1].TextRecord().Text != "" || model[1].Title != "user_location" || history.Snapshot()[1].TextRecord().Text == "" {
+		t.Fatal("モデル向けの履歴だけ本文を省く必要があります", model, past)
+	}
 	if err := history.ArchivePrefix(history.Snapshot()); err != nil {
 		t.Fatal(err)
 	}
