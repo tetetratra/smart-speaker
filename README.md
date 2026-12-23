@@ -82,7 +82,7 @@ docker compose up --build
 │   ├── features/                  # 本体に組み込む機能
 │   │   ├── actions/               # 自作アクションの管理と実行
 │   │   ├── aiusage/               # AI利用量と推定費用の計測・集計
-│   │   ├── conversation/          # 会話の投稿と共有履歴のAPI
+│   │   ├── conversation/          # 会話の投稿、共有履歴のAPI、会話履歴の検索
 │   │   ├── display/               # 接続中の端末と会話端末の管理
 │   │   ├── events/                # 会話へのイベント発行
 │   │   ├── generation/            # 応答世代の管理
@@ -341,6 +341,7 @@ flowchart LR
     displayTool["list_display<br/>select_display<br/>会話する端末"]
     volumeTool["【再生音量】<br/>get_playback_volume<br/>set_playback_volume"]
     scheduleTool["register_schedule<br/>list_schedules<br/>update_schedule<br/>delete_schedule<br/>test_schedule<br/>スケジュール"]
+    historyQueryTool["query_conversation_history<br/>保存済み会話履歴の検索"]
     historyImageTool["read_conversation_image<br/>履歴にある画像を会話へ再添付"]
     sendTextTool["send_text<br/>指定された本文をそのまま音読"]
     eventTool["publish_event<br/>会話へのイベント発行"]
@@ -376,6 +377,7 @@ flowchart LR
     customAction -->|"Deliver（会話からの実行時）<br/>子アクションの実行記録"| gateway
     actionTool <-.->|"一覧・追加・編集・削除"| actionStore
     historyImageTool -->|"Deliver<br/>画像を添付して、元の質問への回答を依頼"| gateway
+    historyStore -.->|"退避済みも含む会話履歴"| historyQueryTool
     historyStore -.->|"添付画像IDの参照"| historyImageTool
     sendTextTool -->|"本文を返答として渡す"| brain
     remindTool -->|"Deliver（会話からの実行時）<br/>頭脳AIへの対応依頼"| gateway
@@ -384,7 +386,7 @@ flowchart LR
     brain -->|"公開されたツールの実行"| executor
     executor --> claudeCodeTool & codexTool & shellTool & mcpTool & switchBotTool
     executor --> memoryTool & wakeModeTool & ttsTool & themeTool & displayTool & volumeTool
-    executor --> scheduleTool & historyImageTool & sendTextTool & eventTool & remindTool
+    executor --> scheduleTool & historyQueryTool & historyImageTool & sendTextTool & eventTool & remindTool
     executor --> actionTool & customAction & navigationTool & whiteboardTool & locationTool
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"スクリプトからのツール呼び出し"| executor

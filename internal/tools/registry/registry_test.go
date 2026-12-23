@@ -2,10 +2,14 @@ package registry
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
+	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
+	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/tools"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -155,4 +159,34 @@ func (definedTool) Run(context.Context, map[string]any) (map[string]any, error) 
 }
 func (t definedTool) Definition() map[string]any {
 	return map[string]any{"type": "function", "name": t.name}
+}
+
+func TestRegistryRegistersConversationQueryWithHistory(t *testing.T) {
+	if _, ok := New(Config{}).Handlers()["query_conversation_history"]; ok {
+		t.Fatal("履歴なしで検索ツールが登録されました")
+	}
+	history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := history.Append(types.ConversationInput{
+		ID: "fixture", Source: "external_event", Title: "iphone_activity", Role: types.RoleSystem,
+		CreatedAt: time.Now(), Record: types.ConversationRecord{Text: "fixture payload"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reg := New(Config{History: history})
+	assertRegistered(t, reg, "query_conversation_history")
+	got := execution.New(reg.Handlers()).Execute(t.Context(), types.ToolRequest{
+		Name: "query_conversation_history", Arguments: json.RawMessage(`{"where":{"source":"external_event","title":"iphone_activity"},"limit":1}`),
+	})
+	var result struct {
+		Records []struct {
+			ID   string `json:"id"`
+			Text string `json:"text"`
+		} `json:"records"`
+	}
+	if err := json.Unmarshal(got.Output, &result); err != nil || len(result.Records) != 1 || result.Records[0].ID != "fixture" || result.Records[0].Text != "fixture payload" {
+		t.Fatalf("result=%s err=%v", got.Output, err)
+	}
 }
