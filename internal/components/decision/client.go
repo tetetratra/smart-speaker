@@ -120,11 +120,10 @@ var patterns = []Pattern{
 	{Choice{"delegate_new_context", "あ、そうなんだ。：新しい事情と依頼を受ける"}, "あ、そうなんだ。"},
 	{Choice{"delegate_interest", "面白そうだね。：興味深い案や試みの相談を受ける"}, "面白そうだね。"},
 }
-var routes = []Choice{
-	{"delegate", "情報回答・計算・説明・判断・操作・読み上げ・訂正、新規依頼、提案された操作や調べものへの承諾。固定文では答えられないもの。"},
-	{"ignore", "独り言、テレビ・他人、意味不明な断片、返事不要の相槌、すでに委譲済みの依頼への相槌。"},
-	{"respond", "アシスタント宛ての挨拶、雑談、感想、質問への返答、処理中の待ち時間への質問。定型文で自然に返せる。"},
-}
+
+const combinedInstructions = "\n上の振り分け規則を最優先し、必ず1つの選択肢にまとめる。ignoreなら無応答、respond__で始まる選択肢なら委譲なし、delegate__で始まる選択肢なら頭脳AIへ委譲。依頼や質問に答える必要がある場合は日常会話の文が似ていてもrespond__を選ばない。振り分けが決まってから、その範囲内で最も自然な一次応答を選ぶ。委譲の一次応答は実行前の短い相槌・理解・自然な間でもよく、処理完了を意味しない。"
+
+const ignoreChoice = "ignore"
 
 type Client struct {
 	APIKey, Endpoint, Model string
@@ -144,10 +143,19 @@ type question struct {
 	Choices      []Choice `json:"choices"`
 }
 
-func choices(p []Pattern) []Choice {
-	c := make([]Choice, len(p))
-	for i, v := range p {
-		c[i] = v.Choice
+// 選択肢のIDは振り分けと定型文を一体にする。保存済み定型文のIDは変更しない。
+func patternChoice(p Pattern, delegate bool) Choice {
+	if delegate {
+		return Choice{"delegate__" + strings.TrimPrefix(p.Value, "delegate_"), "頭脳AIに委譲し、実行前に一次応答：" + p.Description}
+	}
+	return Choice{"respond__" + p.Value, "委譲せず定型文で応答：" + p.Description}
+}
+
+func choices() []Choice {
+	c := make([]Choice, 0, len(patterns)+1)
+	c = append(c, Choice{ignoreChoice, "独り言、テレビ・他人、意味不明な断片、返事不要の相槌、すでに委譲済みの依頼への相槌。"})
+	for i, p := range patterns {
+		c = append(c, patternChoice(p, i >= len(patterns)-ackCount))
 	}
 	return c
 }
@@ -168,7 +176,7 @@ func (c Client) Decide(ctx context.Context, history, notes, transcript string) (
 	if extra := strings.TrimSpace(c.Instructions); extra != "" {
 		rules += "\n## ユーザーの追加指示（定型選択と上の振り分けルールに反しない範囲で適用）\n" + extra + "\n定型に含まれない内容の回答・操作を必要とする場合は頭脳AIへ委譲する。"
 	}
-	qs := []question{{"choice", "turn", rules, routes}, {"choice", "reply", "ユーザーの発話への短い日常会話として最も自然な文を選ぶ。", choices(patterns[:len(patterns)-ackCount])}, {"choice", "ack", "依頼を頭脳AIに任せる場合、実行前の受け付けとして最も自然な文を選ぶ。行動を宣言せず、短い相槌・理解・自然な間を使ってもよい。操作が済んだとは伝えない。", choices(patterns[len(patterns)-ackCount:])}}
+	qs := []question{{"choice", "turn", rules + combinedInstructions, choices()}}
 	body, err := json.Marshal(map[string]any{"model": model, "input": []map[string]any{{"role": "user", "content": []map[string]any{{"type": "input_text", "text": input}}}}, "questions": qs})
 	if err != nil {
 		return Result{}, err
@@ -200,49 +208,17 @@ func (c Client) Decide(ctx context.Context, history, notes, transcript string) (
 		return Result{}, err
 	}
 	result := Result{Usage: out.Usage}
-	// 振り分けで使う回答だけを検証する。選ばれていない質問への refusal は、
-	// 有効な振り分けや一次応答を無効にしない。使用する質問の refusal は受け入れない。
-	choice := func(name string) (string, error) {
-		var value string
-		for _, a := range out.Answers {
-			if a.Name != name {
-				continue
-			}
-			if a.Type != "choice" || a.Choice == "" || value != "" {
-				return "", fmt.Errorf("判断AIの応答が不正です: %s", name)
-			}
-			value = a.Choice
-		}
-		if value == "" {
-			return "", fmt.Errorf("判断AIの応答がありません: %s", name)
-		}
-		return value, nil
+	if len(out.Answers) != 1 || out.Answers[0].Name != "turn" || out.Answers[0].Type != "choice" {
+		return result, fmt.Errorf("判断AIの応答が不正です")
 	}
-	turn, err := choice("turn")
-	if err != nil {
-		return result, err
-	}
-	switch turn {
-	case "ignore":
+	selected := out.Answers[0].Choice
+	if selected == ignoreChoice {
 		return result, nil
-	case "delegate":
-		result.Delegate = true
-	case "respond":
-	default:
-		return result, fmt.Errorf("判断AIの振り分けが不正です")
 	}
-	name := "reply"
-	ps := patterns[:len(patterns)-ackCount]
-	if result.Delegate {
-		name = "ack"
-		ps = patterns[len(patterns)-ackCount:]
-	}
-	selected, err := choice(name)
-	if err != nil {
-		return result, err
-	}
-	for _, p := range ps {
-		if p.Value == selected {
+	for i, p := range patterns {
+		delegate := i >= len(patterns)-ackCount
+		if patternChoice(p, delegate).Value == selected {
+			result.Delegate = delegate
 			result.Reply = p.Text
 			if texts := c.Phrases[p.Value]; len(texts) > 0 {
 				result.Reply = texts[rand.IntN(len(texts))]

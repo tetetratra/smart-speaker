@@ -162,10 +162,9 @@ func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, text, _ := strings.Cut(req.Input[0].Content[0].Text, "\nuser: ")
-	route := "respond"
-	ack := "check_request"
+	route := "respond__hello"
 	if strings.HasPrefix(text, whiteboardPrefix) || text == "さっき送った画像について詳しく教えて" {
-		route = "delegate"
+		route = "delegate__check_request"
 	}
 	b.mu.Lock()
 	b.voiceRequests++
@@ -178,7 +177,7 @@ func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": route}, {"name": "reply", "type": "choice", "choice": "hello"}, {"name": "ack", "type": "choice", "choice": ack}}, "usage": map[string]any{"input_tokens": 1400, "output_tokens": 0, "input_tokens_details": map[string]any{"cached_tokens": 0, "cache_write_tokens": 0}}})
+	json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": route}}, "usage": map[string]any{"input_tokens": 1400, "output_tokens": 0, "input_tokens_details": map[string]any{"cached_tokens": 0, "cache_write_tokens": 0}}})
 }
 
 func (b *Backend) responses(w http.ResponseWriter, r *http.Request) {
