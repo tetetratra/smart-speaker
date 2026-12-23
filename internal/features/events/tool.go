@@ -1,4 +1,4 @@
-// Package events は、ツールから会話への入力を発行する。
+// Package events は、ツールや外部HTTPから会話へのイベントを発行する。
 package events
 
 import (
@@ -53,12 +53,19 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	}
 	// 発行する入力への対応は引数で決める。呼び出し元スケジュールの実行結果を
 	// 発話させないためのhistory_onlyを、この入力には引き継がない。
-	if err := t.Deliver(types.WithScheduleMetadata(ctx, metadata),
-		types.ConversationInput{Role: types.RoleSystem, Source: Source, Title: input.Title, External: true, Record: types.ConversationRecord{Text: input.Text}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: *input.ModelShouldRespond, Subscribable: true, RetainTitleOnly: true}},
-	); err != nil {
+	if err := publish(ctx, t.Deliver, Source, input.Title, input.Text, metadata, *input.ModelShouldRespond, true); err != nil {
 		return nil, err
 	}
 	return map[string]any{"accepted": true}, nil
+}
+
+// publish は発行元にかかわらず、既存のGatewayへイベントの記録と購読データを渡す。
+func publish(ctx context.Context, deliver func(context.Context, types.ConversationInput) error, source, title, text string, metadata map[string]any, respond, retainTitleOnly bool) error {
+	return deliver(types.WithScheduleMetadata(ctx, metadata), types.ConversationInput{
+		Role: types.RoleSystem, Source: source, Title: title, External: true,
+		Record:            types.ConversationRecord{Text: text},
+		ConversationFlags: types.ConversationFlags{ModelShouldRespond: respond, Subscribable: true, RetainTitleOnly: retainTitleOnly},
+	})
 }
 
 func (t *Tool) Definition() map[string]any {

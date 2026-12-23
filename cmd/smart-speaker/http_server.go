@@ -12,6 +12,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	conversationapi "github.com/tetetratra/smart-speaker/internal/features/conversation"
+	"github.com/tetetratra/smart-speaker/internal/features/events"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
@@ -49,6 +50,7 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 	}
 	schedules.RegisterHTTP(mux, services.Schedules, operations)
 	actions.RegisterHTTP(mux, services.Actions)
+	events.RegisterHTTP(mux, services.Deliver)
 	frontendVersion, err := registerWebUI(mux, cfg.WebDistDir)
 	if err != nil {
 		return nil, nil, err

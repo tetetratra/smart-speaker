@@ -84,7 +84,7 @@ docker compose up --build
 │   │   ├── aiusage/               # AI利用量と推定費用の計測・集計
 │   │   ├── conversation/          # 会話の投稿、共有履歴のAPI、会話履歴の検索
 │   │   ├── display/               # 接続中の端末と会話端末の管理
-│   │   ├── events/                # 会話へのイベント発行
+│   │   ├── events/                # 外部HTTPのイベント受信・会話へのイベント発行
 │   │   ├── generation/            # 応答世代の管理
 │   │   ├── historyimage/          # 履歴の添付画像の再利用
 │   │   ├── memory/                # 長期メモリの作成と管理
@@ -109,8 +109,7 @@ docker compose up --build
 │   │   ├── mcp/                   # MCPサーバーとの連携
 │   │   ├── playbackvolume/        # 全端末共通の再生音量
 │   │   ├── shell/                 # ファイル処理の依頼と結果通知
-│   │   ├── switchbot/             # SwitchBot機器との連携
-│   │   └── userlocation/          # 利用者の居場所の管理
+│   │   └── switchbot/             # SwitchBot機器との連携
 │   ├── resultfile/                # 大きなツール結果のファイル参照
 │   ├── shellinspect/              # シェル実行環境の状態を取得する共通型
 │   ├── states/                    # 本体の状態ストア
@@ -246,7 +245,7 @@ flowchart LR
     conversationAPI("外部の会話相手との入出力<br/>POST・GET /api/conversation")
     participant{{"外部の会話相手"}}
     screenOperation("screenoperation<br/>画面操作の記録")
-    locationAPI("【現在地】<br/>位置情報API<br/>POST /api/location")
+    externalEventsAPI("外部イベント受信<br/>POST /api/events")
     hub2Watcher("【SwitchBot】<br/>Hub 2 の監視<br/>起動時と1分おき")
     motionWebhook("【SwitchBot】<br/>人感センサーの Webhook<br/>POST webhook_url のパス")
     switchBot{{"SwitchBot API<br/>https://api.switch-bot.com"}}
@@ -260,7 +259,6 @@ flowchart LR
         participantStore[("participants<br/>会話相手と返答先")]
         generationStore[("generation<br/>応答世代")]
         usageStore[("aiusage<br/>AI利用量と推定費用")]
-        locationStore[("【現在地】<br/>userlocation<br/>ユーザーの居場所")]
     end
 
     memoryCreator <==>|"HTTPS<br/>メモリ抽出"| openaiResponses
@@ -299,8 +297,7 @@ flowchart LR
     runner -->|"アクションの呼び出しと結果・スクリプトの失敗"| scheduler
     scheduler -->|"EventConversationInput<br/>開始・結果・失敗・remind"| recorder
     toolset -->|"Deliver<br/>Claude Code・Codex・シェルの通知<br/>publish_event のイベント<br/>会話からの remind の対応依頼<br/>過去の画像の再添付"| gateway
-    locationAPI -->|"Deliver<br/>居場所の変化"| gateway
-    locationAPI -.->|"現在地の保存"| locationStore
+    externalEventsAPI -->|"Deliver<br/>任意のイベント名・ペイロード（応答不要）"| gateway
     hub2Watcher <==>|"HTTPS<br/>温度・湿度・明るさの取得"| switchBot
     hub2Watcher -->|"Deliver<br/>温度・湿度・明るさの段階の変化"| gateway
     motionWebhook -->|"HTTPS<br/>送信先の登録（起動時、未登録なら）"| switchBot
@@ -350,13 +347,12 @@ flowchart LR
     customAction["自作アクション<br/>同期JavaScriptの関数本体<br/>名前で別のアクションも呼べる"]
     navigationTool["navigate_screen<br/>画面切替"]
     whiteboardTool["set_whiteboard<br/>ホワイトボード表示"]
-    locationTool["【現在地】<br/>get_current_location"]
 
 
     agentBridge{{"agent-bridge<br/>Claude Code・Codex連携（Mac）"}}
     shellRunner{{"shell-runner<br/>隔離したシェル実行環境"}}
     inputFiles[("共有ファイル<br/>MCPの大きな結果・取得したファイル")]
-    historyStore[("conversationhistory<br/>保存済みの添付画像")]
+    historyStore[("conversationhistory<br/>会話履歴・添付画像")]
     mcpRemote{{"リモートの MCP サーバー<br/>Streamable HTTP（url）"}}
     mcpLocal{{"ローカルの MCP サーバー<br/>stdio の子プロセス（command）"}}
     mcpAuthServer{{"MCP サーバーの認可サーバー<br/>OAuth"}}
@@ -370,7 +366,6 @@ flowchart LR
     volumeStore[("【再生音量】<br/>playbackvolume<br/>全端末の再生音量")]
     scheduleStore[("schedules<br/>スケジュール")]
     actionStore[("actions<br/>自作アクションの定義")]
-    locationStore[("【現在地】<br/>userlocation<br/>ユーザーの居場所")]
     browser{{"ブラウザ<br/>web/"}}
 
     customAction <-.->|"定義の参照"| actionStore
@@ -387,7 +382,7 @@ flowchart LR
     executor --> claudeCodeTool & codexTool & shellTool & mcpTool & switchBotTool
     executor --> memoryTool & wakeModeTool & ttsTool & themeTool & displayTool & volumeTool
     executor --> scheduleTool & historyQueryTool & historyImageTool & sendTextTool & eventTool & remindTool
-    executor --> actionTool & customAction & navigationTool & whiteboardTool & locationTool
+    executor --> actionTool & customAction & navigationTool & whiteboardTool
     scheduler -->|"スケジュールのスクリプトを実行"| runner
     runner -->|"スクリプトからのツール呼び出し"| executor
 
@@ -411,7 +406,6 @@ flowchart LR
     themeTool <-.->|"切替"| themeStore
     volumeTool <-.->|"参照・切替"| volumeStore
     scheduleTool <-.->|"登録・一覧・更新・削除"| scheduleStore
-    locationTool -.->|"最後に受信した場所・更新日時の参照"| locationStore
     navigationTool ==>|"WebSocket<br/>/ws/chat に画面切替の依頼を送る"| browser
     whiteboardTool ==>|"既存の /ws/chat<br/>最新のボード全体"| browser
 ```

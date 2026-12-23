@@ -1,5 +1,5 @@
 // Package gateway は、グラフの外とグラフの境目を受け持つ。
-// Claude Code 連携・Web 検索の結果・位置情報APIなど、グラフの外で動く処理からの入力は、すべてここを通ってグラフへ入る。
+// Claude Code 連携・Web 検索の結果・外部イベントAPIなど、グラフの外で動く処理からの入力は、すべてここを通ってグラフへ入る。
 package gateway
 
 import (

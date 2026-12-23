@@ -12,7 +12,7 @@ type Trigger struct {
 	AfterSeconds int64     `json:"after_seconds,omitempty"`
 	At           time.Time `json:"at,omitzero"`
 	Cron         string    `json:"cron,omitempty"`
-	// Source は、この Source（例: user_location）の購読可能な記録が会話に届くたびに動かす。時刻では動かさない。
+	// Source は、この Source（例: external_event）の購読可能な記録が会話に届くたびに動かす。時刻では動かさない。
 	Source   string `json:"source,omitempty"`
 	Timezone string `json:"timezone,omitempty"`
 }
