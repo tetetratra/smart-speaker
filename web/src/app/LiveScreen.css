@@ -1,5 +1,5 @@
 /* メイン画面の配置。横画面では左にホワイトボードと吹き出し、右に操作ボタンとキャラクターエリアを並べる。 */
-/* 縦画面では操作ボタンの下にホワイトボード・吹き出し・キャラクターエリアを5:2:3の比率で並べる。 */
+/* 縦画面では操作ボタンの下にホワイトボード・吹き出し・キャラクターエリアを6:1:3の比率で並べる。 */
 .live-frame {
   width: 100vw;
   height: 100vh;
@@ -25,7 +25,7 @@
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: 6fr 4fr;
+  grid-template-rows: 8fr 2fr;
   gap: 12px;
 }
 .live-right {
@@ -69,7 +69,7 @@
 @media (orientation: portrait) {
   .live-main {
     grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 5fr) minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-rows: auto minmax(0, 6fr) minmax(0, 1fr) minmax(0, 3fr);
     gap: 8px;
   }
   .live-left,
