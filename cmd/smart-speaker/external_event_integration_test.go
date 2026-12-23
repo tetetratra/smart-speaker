@@ -74,10 +74,19 @@ func TestExternalEventThroughHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := graph.New()
-	wireGraph(g, appStages{gateway: gw.Stage(), recorder: conversationrecorder.NewStage(conversationrecorder.Config{History: history}), flow: flow, brain: brainStage, schedule: scheduleStage.Stage()})
+	recorder := conversationrecorder.NewStage(conversationrecorder.Config{History: history})
+	// Graph.Run の終了だけでは記録係のファイル保存が終わったことを保証しない。
+	// 一時ディレクトリを削除する前に、記録係の終了も待つ。
+	recorderDone := make(chan struct{})
+	runRecorder := recorder.Run
+	recorder.Run = func(ctx context.Context) {
+		defer close(recorderDone)
+		runRecorder(ctx)
+	}
+	wireGraph(g, appStages{gateway: gw.Stage(), recorder: recorder, flow: flow, brain: brainStage, schedule: scheduleStage.Stage()})
 	done := make(chan error, 1)
 	go func() { done <- g.Run(ctx) }()
-	defer func() { cancel(); <-done; _ = g.Close() }()
+	defer func() { cancel(); <-done; <-recorderDone; _ = g.Close() }()
 	_, err = svc.Create(schedules.Spec{Name: "端末利用", Trigger: schedules.Trigger{Source: events.ExternalSource}, Script: `if (event.metadata.name === "iphone_activity" && event.metadata.payload.locked === false) { set_whiteboard({content: "端末利用を受信"}); }`}, time.Now())
 	if err != nil {
 		t.Fatal(err)
