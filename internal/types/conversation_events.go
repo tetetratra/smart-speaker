@@ -45,7 +45,7 @@ type ConversationFlags struct {
 	// ModelShouldRespond は、モデルに文脈へ足したうえで応答も依頼することを表す。
 	// ModelAlreadyKnows が true のときは使わない。
 	ModelShouldRespond bool `json:"model_should_respond"`
-	// UserAlreadyKnows は、ユーザー向けのイベント履歴・トーストに見せる必要がないことを表す。記録とAIへの入力は変更しない。
+	// UserAlreadyKnows は、ユーザー向けのイベント履歴に見せる必要がないことを表す。記録とAIへの入力は変更しない。
 	UserAlreadyKnows bool `json:"user_already_knows"`
 	// Subscribable は、スケジュールが購読できる記録であることを表す。記録係（conversationrecorder）が記録したあと、スケジュールへも流す。
 	// 立てるのは記録を作って送る側だけ。スケジュールの実行結果には立てない（自分の結果で発火し続けないように）。
