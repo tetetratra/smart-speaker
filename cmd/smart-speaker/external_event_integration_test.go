@@ -162,7 +162,7 @@ return {location: typeof place === "string" && place ? {place:place,updated_at:r
 		locationChanges := 0
 		for _, record := range records {
 			if record.Source == events.ExternalSource && record.Title == "iphone_activity" {
-				if record.ModelShouldRespond || !record.Subscribable || record.RetainTitleOnly {
+				if record.ModelShouldRespond || !record.Subscribable || record.RetainTitleOnly || !record.UserAlreadyKnows {
 					t.Fatalf("invalid event flags: %#v", record)
 				}
 				eventFound = true

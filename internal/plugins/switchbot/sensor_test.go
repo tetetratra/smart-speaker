@@ -54,7 +54,7 @@ func TestSensorWatcherDeliversChangedLevels(t *testing.T) {
 		"現在の室温は25℃です。", "現在の湿度は45%です。", "現在の部屋の明るさは4/20です。")
 	first := got[0]
 	if first.Source != TemperatureSource || first.Title != "室温 25℃" || !first.Subscribable ||
-		first.ModelShouldRespond || first.ModelAlreadyKnows || first.UserAlreadyKnows || !first.External ||
+		first.ModelShouldRespond || first.ModelAlreadyKnows || !first.UserAlreadyKnows || !first.External ||
 		first.Role != types.RoleSystem || metadata[0]["temperature"] != 24.6 {
 		t.Fatalf("温度の記録 = %#v", first)
 	}

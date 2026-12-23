@@ -331,7 +331,7 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 		title = recipient + "宛て"
 	}
 	now := time.Now()
-	flags := types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true}
+	flags := types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true, RetainTitleOnly: true}
 	if reference != "" {
 		s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{
 			ID: id + "/reference", Role: types.RoleBackground, Source: types.BrainSource, Sender: types.BrainSource,

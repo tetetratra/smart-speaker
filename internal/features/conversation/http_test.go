@@ -78,7 +78,7 @@ func TestHTTPValidationAndRegistrationBeforeDelivery(t *testing.T) {
 	deliveries := 0
 	service := &Service{Participants: store, History: history, Deliver: func(_ context.Context, input types.ConversationInput) error {
 		deliveries++
-		if input.Role != types.RoleUserPost || input.Source != "http" || len(store.Names()) != 1 || store.Names()[0] != input.Sender || !input.ModelShouldRespond || input.CreatedAt.IsZero() {
+		if input.Role != types.RoleUserPost || input.Source != "http" || len(store.Names()) != 1 || store.Names()[0] != input.Sender || !input.ModelShouldRespond || !input.UserAlreadyKnows || input.CreatedAt.IsZero() {
 			t.Fatal(input, store.Names())
 		}
 		return nil

@@ -433,6 +433,7 @@ flowchart LR
             whiteboard["Whiteboard<br/>ホワイトボード"]
             bubble["SpeechBubble<br/>吹き出し"]
             textForm["TextMessageForm<br/>文字・画像の投稿"]
+            userHistory["ConversationHistoryList<br/>ユーザー向けイベント履歴"]
         end
         subgraph settings["SettingsScreen 設定画面"]
             parts["状態表示・会話する端末・まどろみ・テーマ<br/>読み上げ音声・再生音量・会話相手・MCP サーバー"]

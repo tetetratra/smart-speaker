@@ -157,7 +157,7 @@ func (w *sensorWatcher) check(ctx context.Context) {
 				Title:  title,
 
 				CreatedAt: w.now(),
-				External:  true, Record: types.ConversationRecord{Text: text}, ConversationFlags: types.ConversationFlags{Subscribable: true, RetainTitleOnly: true}}
+				External:  true, Record: types.ConversationRecord{Text: text}, ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true, Subscribable: true, RetainTitleOnly: true}}
 
 		if err := w.deliver(types.WithScheduleMetadata(ctx, metadata), input); err != nil {
 			log.Printf("switchbot: 計測値の変化を会話へ届けられません: %v", err)

@@ -43,7 +43,7 @@ func TestNamedReplyKeepsSenderAndTargetAcrossToolCall(t *testing.T) {
 	input := types.ConversationInput{ID: "external", Role: types.RoleUserPost, Sender: "検証AI", Record: types.ConversationRecord{Text: "作業を依頼する"}}
 	s.think(context.Background(), types.BrainRequest{RequestID: "named", Input: &input})
 	got := records(s)
-	if len(got) != 2 || !got[1].RetainTitleOnly || got[1].Sender != "brain" || got[1].Recipient != "検証AI" || got[1].TextRecord().Text != "受け付けた。\n## 参考\nあとで結果が届く。" || got[1].decision.Reference != "" {
+	if len(got) != 2 || !got[1].RetainTitleOnly || !got[1].UserAlreadyKnows || got[1].Sender != "brain" || got[1].Recipient != "検証AI" || got[1].TextRecord().Text != "受け付けた。\n## 参考\nあとで結果が届く。" || got[1].decision.Reference != "" {
 		t.Fatal(got)
 	}
 	if tool.raw != `{"reply_to":"検証AI"}` {
@@ -65,7 +65,7 @@ func TestReplySeparatesSpeechAndReference(t *testing.T) {
 	s := testStage(t, api, &lightTool{})
 	s.think(context.Background(), types.BrainRequest{RequestID: "reference"})
 	got := records(s)
-	if len(got) != 2 || got[0].Title != "補足（読み上げない）" || got[0].Role != types.RoleBackground || got[1].Role != types.RoleAgentReply || got[0].TextRecord().Text != "追加の説明：https://example.com" || got[1].TextRecord().Text != "画像は読めるよ。" || got[1].decision.Reference != got[0].TextRecord().Text {
+	if len(got) != 2 || !got[0].UserAlreadyKnows || !got[1].UserAlreadyKnows || got[0].Title != "補足（読み上げない）" || got[0].Role != types.RoleBackground || got[1].Role != types.RoleAgentReply || got[0].TextRecord().Text != "追加の説明：https://example.com" || got[1].TextRecord().Text != "画像は読めるよ。" || got[1].decision.Reference != got[0].TextRecord().Text {
 		t.Fatal(got)
 	}
 	format := api.payloads[0]["text"].(map[string]any)["format"].(map[string]any)
@@ -202,7 +202,7 @@ func TestThinkPreservesWakeOnAnswer(t *testing.T) {
 	}
 }
 
-// ツールを呼んで結果を次の呼び出しに戻し、最後に話す内容を記録として返す。ツールの記録と話す内容は画面に出す。
+// ツールを呼んで結果を次の呼び出しに戻し、最後に話す内容を記録として返す。ツールの記録はユーザーに見せ、話す内容はユーザー向け通知に重ねない。
 func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 	api := &fakeAPI{replies: []string{
 		`{"id":"resp_1","output":[{"type":"reasoning","id":"rs_1"},{"type":"function_call","call_id":"call1","name":"switchbot_execute_scene","arguments":"{\"scene\":\"消灯\"}"}]}`,
@@ -222,7 +222,7 @@ func TestThinkCallsToolsAndReturnsAnswer(t *testing.T) {
 		t.Fatal(call)
 	}
 	answer := got[1]
-	if answer.Source != types.BrainSource || answer.Role != types.RoleAgentReply || answer.TextRecord().Text != "寝室の電気を消したよ。" || answer.decision.RequestID != "req1" || answer.UserAlreadyKnows || !answer.ModelAlreadyKnows {
+	if answer.Source != types.BrainSource || answer.Role != types.RoleAgentReply || answer.TextRecord().Text != "寝室の電気を消したよ。" || answer.decision.RequestID != "req1" || !answer.UserAlreadyKnows || !answer.ModelAlreadyKnows {
 		t.Fatal(answer)
 	}
 	first := api.payloads[0]

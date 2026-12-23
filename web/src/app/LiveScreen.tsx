@@ -1,5 +1,7 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { Whiteboard } from '../features/whiteboard/Whiteboard'
+import { ConversationHistoryList } from '../features/whiteboard/ConversationHistoryList'
+import { userHistoryEntries } from '../features/whiteboard/userHistory'
 import type { WhiteboardState } from '../features/whiteboard/useWhiteboard'
 import type { ThemeMode } from '../features/theme/useTheme'
 import { SpeechBubble } from '../features/conversation/SpeechBubble'
@@ -21,6 +23,7 @@ export function LiveScreen(props: {
 }) {
   const { session, connect, selectDisplay, wakeMode, navigate, whiteboard, theme } = props
   const bubble = bubbleOf(session)
+  const userHistory = useMemo(() => userHistoryEntries(session.records.values()), [session.records])
   const connected = session.connection === 'online'
   const offline = session.connection === 'offline'
   const self = session.displays.find((display) => display.self)
@@ -49,14 +52,19 @@ export function LiveScreen(props: {
             <button onClick={() => navigate('settings')} className={`live-control-btn live-settings-${settingsMode}`}>設定</button>
             <TextMessageForm />
           </div>
-          <div className="live-character-area">
-            <button
-              type="button"
-              className="live-volume-control"
-              aria-label="キャラクターエリア"
-              disabled={!canWake && !canSelect}
-              onClick={handleCharacterTap}
-            />
+          <div className="live-character-space">
+            <div className="live-character-layout">
+              <ConversationHistoryList tools={userHistory} pastTools={[]} compact />
+              <div className="live-character-area">
+                <button
+                  type="button"
+                  className="live-volume-control"
+                  aria-label="キャラクターエリア"
+                  disabled={!canWake && !canSelect}
+                  onClick={handleCharacterTap}
+                />
+              </div>
+            </div>
           </div>
         </div>
       </div>

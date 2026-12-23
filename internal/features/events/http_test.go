@@ -30,7 +30,7 @@ func TestExternalEventHTTP(t *testing.T) {
 				t.Fatalf("status=%d body=%s", resp.Code, resp.Body)
 			}
 			if got.Source != ExternalSource || got.Title != "iphone_activity" || got.Role != types.RoleSystem ||
-				!got.External || !got.Subscribable || got.RetainTitleOnly || got.ModelShouldRespond || got.ModelAlreadyKnows {
+				!got.External || !got.Subscribable || got.RetainTitleOnly || got.ModelShouldRespond || got.ModelAlreadyKnows || !got.UserAlreadyKnows {
 				t.Fatalf("event=%#v", got)
 			}
 			if metadata["name"] != "iphone_activity" {
