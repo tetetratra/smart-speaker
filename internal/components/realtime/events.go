@@ -211,7 +211,7 @@ func (s *stage) sent(ctx context.Context, frame types.AudioFrame) {
 			label = "頭脳AI"
 		}
 		record := types.ConversationInput{ID: fmt.Sprintf("%d/%s", s.epoch, frame.SegmentID), Role: types.RoleAgent, Title: label + ": " + frame.Text, Source: types.RealtimeSource, CreatedAt: time.Now(), Record: types.ConversationRecord{Text: frame.Text}}
-		s.saveRecord(ctx, record.WithFlags(types.ConversationFlags{UserAlreadyKnows: true}))
+		s.saveRecord(ctx, record.WithFlags(types.ConversationFlags{UserAlreadyKnows: true, RealtimeContext: true}))
 	}
 }
 

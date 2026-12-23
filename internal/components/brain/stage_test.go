@@ -46,6 +46,9 @@ func TestNamedReplyKeepsSenderAndTargetAcrossToolCall(t *testing.T) {
 	if len(got) != 2 || !got[1].RetainTitleOnly || !got[1].UserAlreadyKnows || got[1].Sender != "brain" || got[1].Recipient != "検証AI" || got[1].TextRecord().Text != "受け付けた。\n## 参考\nあとで結果が届く。" || got[1].decision.Reference != "" {
 		t.Fatal(got)
 	}
+	if got[1].RealtimeContext {
+		t.Fatal("外部AI向けの返答・補足を判断AIへ渡す指定にしない")
+	}
 	if tool.raw != `{"reply_to":"検証AI"}` {
 		t.Fatal(tool.raw)
 	}
@@ -67,6 +70,9 @@ func TestReplySeparatesSpeechAndReference(t *testing.T) {
 	got := records(s)
 	if len(got) != 2 || !got[0].UserAlreadyKnows || !got[1].UserAlreadyKnows || got[0].Title != "補足（読み上げない）" || got[0].Role != types.RoleBackground || got[1].Role != types.RoleAgentReply || got[0].TextRecord().Text != "追加の説明：https://example.com" || got[1].TextRecord().Text != "画像は読めるよ。" || got[1].decision.Reference != got[0].TextRecord().Text {
 		t.Fatal(got)
+	}
+	if !got[0].RealtimeContext || got[1].RealtimeContext {
+		t.Fatal("判断AIへの補足と読み上げ前の返答を区別する")
 	}
 	format := api.payloads[0]["text"].(map[string]any)["format"].(map[string]any)
 	schema := format["schema"].(map[string]any)

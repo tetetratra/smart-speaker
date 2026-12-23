@@ -16,6 +16,17 @@ import (
 func TestASRDecisionOnceAndItemIdentity(t *testing.T) {
 	s := newTestStage(t)
 	s.queue = eventqueue.New[incoming](nil)
+	s.cfg.History = newTestHistory(t)
+	for _, record := range []types.ConversationInput{
+		{ID: "previous-user", Role: types.RoleUser, Source: types.RealtimeSource, Record: types.ConversationRecord{Text: "前の発話"}, ConversationFlags: types.ConversationFlags{RealtimeContext: true}},
+		{ID: "previous-agent", Role: types.RoleAgent, Source: types.RealtimeSource, Record: types.ConversationRecord{Text: "前の返答"}, ConversationFlags: types.ConversationFlags{RealtimeContext: true}},
+		{ID: "previous-reference", Role: types.RoleBackground, Source: types.BrainSource, Record: types.ConversationRecord{Text: "前の補足"}, ConversationFlags: types.ConversationFlags{RealtimeContext: true}},
+		{ID: "hidden", Role: types.RoleUser, Source: types.RealtimeSource, Record: types.ConversationRecord{Text: "フラグなし"}},
+	} {
+		if err := s.cfg.History.Append(record); err != nil {
+			t.Fatal(err)
+		}
+	}
 	calls := make(chan string, 4)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload map[string]any
@@ -36,7 +47,7 @@ func TestASRDecisionOnceAndItemIdentity(t *testing.T) {
 	}
 	select {
 	case input := <-calls:
-		if !strings.Contains(input, "明日の予定は？") {
+		if !strings.Contains(input, "明日の予定は？") || !strings.Contains(input, "U: 前の発話\\nA: 前の返答\\n参考（読み上げない）: 前の補足") || strings.Contains(input, "フラグなし") {
 			t.Fatal(input)
 		}
 	case <-time.After(time.Second):
@@ -50,7 +61,7 @@ func TestASRDecisionOnceAndItemIdentity(t *testing.T) {
 	s.decisionFinished(t.Context(), done)
 	s.decisionFinished(t.Context(), done)
 	got := (<-s.input.Downstream).(types.EventVoiceDecision)
-	if got.Record.TextRecord().Text != "明日の予定は？" || got.Reply != "確認してみるね。" || !got.DelegateToBrain || len(s.input.Downstream) != 0 {
+	if got.Record.TextRecord().Text != "明日の予定は？" || !got.Record.RealtimeContext || !got.Record.ModelAlreadyKnows || got.Reply != "確認してみるね。" || !got.DelegateToBrain || len(s.input.Downstream) != 0 {
 		t.Fatal(got)
 	}
 	select {

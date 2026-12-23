@@ -234,7 +234,7 @@ func createRigWithStages(t *testing.T, initialText string, inbound <-chan types.
 					case types.EventConversationInput:
 						managerQueue.Push(e)
 					case types.EventVoiceDecision:
-						managerQueue.Push(types.EventConversationInput{ConversationInput: e.Record.WithFlags(types.ConversationFlags{ModelAlreadyKnows: true})})
+						managerQueue.Push(types.EventConversationInput{ConversationInput: e.Record})
 					}
 
 					select {
@@ -365,7 +365,7 @@ func TestAudioInputAndResponseProduceHistoryRecords(t *testing.T) {
 	r.waitResponse()
 	r.voiceReply("response1", "おはよう", "こんにちは。", nil)
 	voice := r.waitVoiceInput()
-	if voice.Record.TextRecord().Text != "おはよう" || voice.Reply != "こんにちは。" {
+	if voice.Record.TextRecord().Text != "おはよう" || voice.Reply != "こんにちは。" || !voice.Record.RealtimeContext || !voice.Record.ModelAlreadyKnows {
 		t.Fatal(voice)
 	}
 	spoken := r.speak(voice.Reply)
@@ -374,7 +374,7 @@ func TestAudioInputAndResponseProduceHistoryRecords(t *testing.T) {
 	for time.Now().Before(deadline) {
 		records := r.records()
 		if len(records) == 2 {
-			if records[0].Role != types.RoleUser || records[0].TextRecord().Text != "おはよう" || records[1].Role != types.RoleAgent || records[1].TextRecord().Text != "こんにちは。" {
+			if records[0].Role != types.RoleUser || records[0].TextRecord().Text != "おはよう" || !records[0].RealtimeContext || records[1].Role != types.RoleAgent || records[1].TextRecord().Text != "こんにちは。" || !records[1].RealtimeContext {
 				t.Fatal(records)
 			}
 			return
@@ -485,7 +485,7 @@ func TestFullySentParagraphsDoNotTriggerInterruptionRepair(t *testing.T) {
 
 }
 
-func TestReconnectDoesNotRestoreHistoryAndAcceptsNextTurn(t *testing.T) {
+func TestReconnectKeepsFlaggedCurrentConversationForDecision(t *testing.T) {
 	r := newRig(t, func(cfg *Config) { cfg.Instructions = "元のシステム指示" })
 	r.utterance("user1")
 	r.waitResponse()
@@ -504,7 +504,7 @@ func TestReconnectDoesNotRestoreHistoryAndAcceptsNextTurn(t *testing.T) {
 		t.Fatal(update)
 	}
 	r.send(map[string]any{"type": "session.updated"})
-	// 前のセッションの会話は復元しない（以前の会話は頭脳AIが全履歴を読んで答える）。
+	// Realtime セッション自体には履歴を復元せず、判断AIは同じ会話内のフラグ付き記録を参照する。
 	r.utterance("user2")
 	r.waitResponse()
 	r.voiceReply("r2", "次の確認", "こんにちは。", nil)
@@ -512,8 +512,8 @@ func TestReconnectDoesNotRestoreHistoryAndAcceptsNextTurn(t *testing.T) {
 	<-r.decisionInputs // 1回目
 	select {
 	case input := <-r.decisionInputs:
-		if strings.Contains(input, "前の会話を覚えて") {
-			t.Fatal("旧セッションの会話を渡した", input)
+		if !strings.Contains(input, "U: 前の会話を覚えて") {
+			t.Fatal("再接続前の同じ会話の記録が渡っていない", input)
 		}
 	case <-r.ctx.Done():
 		t.Fatal("判断AIが呼ばれない")
