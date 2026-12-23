@@ -337,13 +337,13 @@ flowchart LR
     themeTool["set_theme<br/>画面の色"]
     displayTool["list_display<br/>select_display<br/>会話する端末"]
     volumeTool["【再生音量】<br/>get_playback_volume<br/>set_playback_volume"]
-    scheduleTool["register_schedule<br/>list_schedules<br/>update_schedule<br/>delete_schedule<br/>test_schedule<br/>スケジュール"]
+    scheduleTool["register_schedule<br/>list_schedules<br/>show_schedule<br/>update_schedule<br/>delete_schedule<br/>test_schedule<br/>スケジュール"]
     historyQueryTool["query_conversation_history<br/>保存済み会話履歴の検索"]
     historyImageTool["read_conversation_image<br/>履歴にある画像を会話へ再添付"]
     sendTextTool["send_text<br/>指定された本文をそのまま音読"]
     eventTool["publish_event<br/>会話へのイベント発行"]
     remindTool["remind<br/>頭脳AIへ対応を依頼<br/>スケジュールでは先行記録と同じ待機列"]
-    actionTool["list_actions<br/>register_action<br/>update_action<br/>delete_action<br/>自作アクションの管理"]
+    actionTool["list_actions<br/>show_action<br/>register_action<br/>update_action<br/>delete_action<br/>自作アクションの管理"]
     customAction["自作アクション<br/>同期JavaScriptの関数本体<br/>名前で別のアクションも呼べる"]
     navigationTool["navigate_screen<br/>画面切替"]
     whiteboardTool["set_whiteboard<br/>ホワイトボード表示"]
@@ -370,7 +370,7 @@ flowchart LR
 
     customAction <-.->|"定義の参照"| actionStore
     customAction -->|"Deliver（会話からの実行時）<br/>子アクションの実行記録"| gateway
-    actionTool <-.->|"一覧・追加・編集・削除"| actionStore
+    actionTool <-.->|"一覧・詳細取得・追加・編集・削除"| actionStore
     historyImageTool -->|"Deliver<br/>画像を添付して、元の質問への回答を依頼"| gateway
     historyStore -.->|"退避済みも含む会話履歴"| historyQueryTool
     historyStore -.->|"添付画像IDの参照"| historyImageTool
@@ -405,7 +405,7 @@ flowchart LR
     displayTool <-.->|"参照・切替"| displayStore
     themeTool <-.->|"切替"| themeStore
     volumeTool <-.->|"参照・切替"| volumeStore
-    scheduleTool <-.->|"登録・一覧・更新・削除"| scheduleStore
+    scheduleTool <-.->|"登録・一覧・詳細取得・更新・削除"| scheduleStore
     navigationTool ==>|"WebSocket<br/>/ws/chat に画面切替の依頼を送る"| browser
     whiteboardTool ==>|"既存の /ws/chat<br/>最新のボード全体"| browser
 ```

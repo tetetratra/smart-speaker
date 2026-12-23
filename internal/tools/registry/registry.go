@@ -113,7 +113,7 @@ func New(cfg Config) *Registry {
 		}
 	}
 	if cfg.Schedules != nil {
-		for _, operation := range []string{"register_schedule", "list_schedules", "update_schedule", "delete_schedule", "test_schedule"} {
+		for _, operation := range []string{"register_schedule", "list_schedules", "show_schedule", "update_schedule", "delete_schedule", "test_schedule"} {
 			t := &schedules.Tool{Service: cfg.Schedules, Operation: operation}
 			toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 		}
