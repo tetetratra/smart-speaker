@@ -14,7 +14,6 @@ import { SceneScreen } from '../plugins/switchbot/SceneScreen'
 import { screenFromMessage, useScreen } from './routes'
 import { LiveScreen } from './LiveScreen'
 import { ConversationHistoryScreen } from '../features/conversation/ConversationHistoryScreen'
-import { ConversationToasts } from '../features/conversation/ConversationToasts'
 import { SettingsScreen } from './SettingsScreen'
 import { ShellInspectorScreen } from '../plugins/shell/ShellInspectorScreen'
 
@@ -39,7 +38,6 @@ export function App() {
   const goLive = useCallback(() => navigate('live'), [navigate])
   return (
     <PageNavigationContext.Provider value={navigate}>
-      <ConversationToasts listen={listen} />
       {/* メイン画面は、ホワイトボードのスクロール位置を保つために常にマウントしておき、ほかの画面を開いている間は隠す。 */}
       <div hidden={screen !== 'live'}>
         <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} theme={theme.mode} />
