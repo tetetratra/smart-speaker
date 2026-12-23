@@ -9,10 +9,14 @@ export const routingMarks = [
   { key: 'retain_title_only', label: '次の会話ではAIに見出しだけ渡す', help: '本文は履歴に保存したまま、次の会話からAIに渡す履歴では見出しだけにします。', path: 'M3.5 5.5h13 M7 5.5V3.7h6v1.8 M5 5.5v10.8h10V5.5 M8.5 8.5v4.8 M11.5 8.5v4.8' },
 ] as const
 
+// 音声発話は吹き出しだけ。旧記録など、表示指定が不明な項目は対象にしない。
+export function shouldShowOnWhiteboard(entry: Pick<HistoryEntry, 'role' | 'user_already_knows'>) {
+  return entry.user_already_knows === false && entry.role !== 'user'
+}
+
 export function activeRoutingMarks(entry: Pick<HistoryEntry, 'role' | (typeof routingMarks)[number]['key']>) {
   return routingMarks.filter(mark => {
-    // 音声発話は吹き出しだけ。旧記録をライブ画面に表示しても、不明な項目には印を出さない。
-    if (mark.key === 'user_already_knows') return entry.user_already_knows === false && entry.role !== 'user'
+    if (mark.key === 'user_already_knows') return shouldShowOnWhiteboard(entry)
     return entry[mark.key] === true
   })
 }
