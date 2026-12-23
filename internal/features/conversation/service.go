@@ -41,7 +41,7 @@ func (s *Service) Submit(ctx context.Context, sender, text string) (time.Time, e
 	}
 	accepted := time.Now().UTC()
 	err := s.Deliver(ctx,
-		types.ConversationInput{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: "http", Sender: sender, Title: sender + "から", CreatedAt: accepted, External: true, Record: types.ConversationRecord{Text: text}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}},
+		types.ConversationInput{ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: "http", Sender: sender, Title: sender + "から", CreatedAt: accepted, External: true, Record: types.ConversationRecord{Text: text}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true, UserAlreadyKnows: true}},
 	)
 	return accepted, err
 }

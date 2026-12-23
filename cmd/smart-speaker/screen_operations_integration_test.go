@@ -120,8 +120,11 @@ func TestScreenOperationsAreSavedAndBroadcastWithoutStartingAI(t *testing.T) {
 				t.Fatal(err)
 			}
 			var message struct {
-				Type    string                                           `json:"type"`
-				Records []struct{ ID, Role, Source, Title, Text string } `json:"records"`
+				Type    string `json:"type"`
+				Records []struct {
+					ID, Role, Source, Title, Text string
+					UserAlreadyKnows              bool `json:"user_already_knows"`
+				} `json:"records"`
 			}
 			if err := json.Unmarshal(raw, &message); err != nil {
 				t.Fatal(err)
@@ -133,11 +136,11 @@ func TestScreenOperationsAreSavedAndBroadcastWithoutStartingAI(t *testing.T) {
 				t.Fatal(string(raw))
 			}
 			record := message.Records[0]
-			if record.Source != screenoperation.Source || record.Role != types.RoleSystem || record.Title != title || !strings.Contains(record.Text, text) {
+			if record.Source != screenoperation.Source || record.Role != types.RoleSystem || record.Title != title || !strings.Contains(record.Text, text) || !record.UserAlreadyKnows {
 				t.Fatal(string(raw))
 			}
 			records := history.Snapshot()
-			if len(records) == 0 || records[len(records)-1].ID != record.ID {
+			if len(records) == 0 || records[len(records)-1].ID != record.ID || !records[len(records)-1].UserAlreadyKnows {
 				t.Fatal("配信前に履歴が保存されていません", records)
 			}
 			return

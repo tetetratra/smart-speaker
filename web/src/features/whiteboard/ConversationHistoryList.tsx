@@ -6,7 +6,7 @@ import { RoutingMarks } from './RoutingMarks'
 import './Whiteboard.css'
 export type { HistoryEntry } from './history'
 
-export function ConversationHistoryList({ tools, pastTools }: { tools: HistoryEntry[]; pastTools: HistoryEntry[] }) {
+export function ConversationHistoryList({ tools, pastTools, compact = false }: { tools: HistoryEntry[]; pastTools: HistoryEntry[]; compact?: boolean }) {
   const boardRef = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -19,7 +19,15 @@ export function ConversationHistoryList({ tools, pastTools }: { tools: HistoryEn
     if (!board || !content) return
     const current = createWhiteboardAutoScroll(board, content)
     scroller.current = current
+    // 端末を回転させたときも、末尾を追っていた場合は新しい表示領域の末尾へ合わせる。
+    const resize = new ResizeObserver(() => {
+      if (!follow.current || board.clientHeight === 0) return
+      current.stop()
+      board.scrollTop = board.scrollHeight
+    })
+    resize.observe(board)
     return () => {
+      resize.disconnect()
       current.stop()
       scroller.current = undefined
     }
@@ -45,7 +53,7 @@ export function ConversationHistoryList({ tools, pastTools }: { tools: HistoryEn
   }, [events])
 
   return (
-    <div className="live-board" ref={boardRef} aria-label="会話履歴" onScroll={() => {
+    <div className={compact ? "live-board live-user-history" : "live-board"} ref={boardRef} aria-label={compact ? "ユーザー向け会話履歴" : "会話履歴"} onScroll={() => {
       const board = boardRef.current
       if (board) follow.current = board.scrollHeight - board.clientHeight - board.scrollTop < 32
     }}>
@@ -54,6 +62,11 @@ export function ConversationHistoryList({ tools, pastTools }: { tools: HistoryEn
           const entry = event.entry
           const tone = entryTone(entry)
           const past = index < pastTools.length
+          if (compact) return (
+            <div key={event.id} className={`live-board-event live-tool-toast live-user-history-row ${tone}`}>
+              <span className="live-tool-entry-title live-user-history-title">{entry.title}</span>
+            </div>
+          )
           return (
             <React.Fragment key={event.id}>
               {!!pastTools.length && index === pastTools.length && <div className="live-history-divider" role="separator" aria-label="今回の会話との区切り"><span>今回の会話</span></div>}

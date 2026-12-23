@@ -80,7 +80,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 }
 
 // 保存に失敗しても会話は続けられるので、記録はメモリ上に残してログだけ出す。
-// 全記録を画面へ送り、ホワイトボードへの表示は UserAlreadyKnows を使って画面側で決める。
+// 全記録を画面へ送り、ユーザー向け履歴・通知への表示は UserAlreadyKnows を使って画面側で決める。
 func (s *stage) save(ctx context.Context, input types.ConversationInput) {
 	record := input
 	text := record.TextRecord()

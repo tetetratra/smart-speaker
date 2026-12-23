@@ -66,7 +66,7 @@ func RegisterHTTP(mux *http.ServeMux, deliver func(context.Context, types.Conver
 			return
 		}
 		// イベントのペイロードは後から既存履歴で取得するため、過去になっても本文を残す。
-		if err := publish(r.Context(), deliver, ExternalSource, input.Name, string(text), map[string]any{"name": input.Name, "payload": input.Payload}, false, false); err != nil {
+		if err := publish(r.Context(), deliver, ExternalSource, input.Name, string(text), map[string]any{"name": input.Name, "payload": input.Payload}, types.ConversationFlags{UserAlreadyKnows: true, Subscribable: true}); err != nil {
 			http.Error(w, "イベントを受け付けられませんでした", http.StatusInternalServerError)
 			return
 		}

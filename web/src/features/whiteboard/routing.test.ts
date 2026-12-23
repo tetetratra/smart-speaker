@@ -43,3 +43,13 @@ test('見出し化の印は原本を削除せずAI入力だけを省略するこ
   assert.equal(mark.label, '次の会話ではAIに見出しだけ渡す')
   assert.ok('help' in mark && mark.help.includes('本文は履歴に保存したまま'))
 })
+
+test('鉛筆の説明はユーザーに見せると表示する', () => {
+  const [mark] = activeRoutingMarks({ role: 'system', user_already_knows: false })
+  assert.equal(mark.label, 'ユーザーに見せる')
+})
+
+test('参考情報の印は判断AIに渡すと表示する', () => {
+  const [mark] = activeRoutingMarks({ role: 'user_post', realtime_context: true })
+  assert.equal(mark.label, '判断AIに渡す')
+})
