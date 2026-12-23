@@ -22,7 +22,7 @@ func TestASRDecisionOnceAndItemIdentity(t *testing.T) {
 		json.NewDecoder(r.Body).Decode(&payload)
 		b, _ := json.Marshal(payload)
 		calls <- string(b)
-		w.Write([]byte(`{"answers":[{"name":"turn","type":"choice","choice":"delegate"},{"name":"reply","type":"choice","choice":"hello"},{"name":"ack","type":"choice","choice":"check_request"}]}`))
+		w.Write([]byte(`{"answers":[{"name":"turn","type":"choice","choice":"delegate__check_request"}]}`))
 	}))
 	defer api.Close()
 	s.cfg.Decision = decision.Client{APIKey: "test", Endpoint: api.URL}

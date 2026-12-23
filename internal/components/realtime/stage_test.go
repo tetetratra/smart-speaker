@@ -124,11 +124,11 @@ func createRigWithStages(t *testing.T, initialText string, inbound <-chan types.
 		json.NewDecoder(req.Body).Decode(&p)
 		b, _ := json.Marshal(p["input"])
 		r.decisionInputs <- string(b)
-		choice := "respond"
+		choice := "respond__hello"
 		if strings.Contains(string(b), "前の会話を覚えて") {
-			choice = "delegate"
+			choice = "delegate__check_request"
 		}
-		json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]any{{"name": "turn", "type": "choice", "choice": choice}, {"name": "reply", "type": "choice", "choice": "hello"}, {"name": "ack", "type": "choice", "choice": "check_request"}}})
+		json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]any{{"name": "turn", "type": "choice", "choice": choice}}})
 	}))
 	t.Cleanup(judge.Close)
 	cfg := Config{History: history, Decision: decision.Client{APIKey: "fixture", Endpoint: judge.URL}, APIKey: "local-test", Endpoint: strings.Replace(server.URL, "http", "ws", 1), Generation: generation.NewStore(), Pause: playbackpause.NewStore()}
