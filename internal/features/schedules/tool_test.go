@@ -226,7 +226,7 @@ func TestScheduleToolsMeetStrictSchemaRequirements(t *testing.T) {
 			}
 		}
 	}
-	for _, operation := range []string{"register_schedule", "update_schedule", "list_schedules", "delete_schedule", "test_schedule"} {
+	for _, operation := range []string{"register_schedule", "update_schedule", "list_schedules", "show_schedule", "delete_schedule", "test_schedule"} {
 		t.Run(operation, func(t *testing.T) {
 			definition := (&Tool{Operation: operation, Service: service}).Definition()
 			if definition["strict"] != true {

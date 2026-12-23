@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-var Operations = []string{"list_actions", "register_action", "update_action", "delete_action"}
+var Operations = []string{"list_actions", "show_action", "register_action", "update_action", "delete_action"}
 
 type Tool struct {
 	Runtime   *Runtime
@@ -23,7 +23,10 @@ func (t *Tool) Definition() map[string]any {
 		required = append(required, name)
 	}
 	if t.Operation == "update_action" || t.Operation == "delete_action" {
-		add("id", "string", "対象の自作アクションのID。list_actionsで確認する。")
+		add("id", "string", "対象の自作アクションのID。show_actionで確認する。")
+	}
+	if t.Operation == "show_action" {
+		add("name", "string", "詳細を確認するアクションの正確な名前。list_actionsで確認する。")
 	}
 	if t.Operation == "register_action" || t.Operation == "update_action" {
 		add("name", "string", "64文字以内の関数名。英数字とアンダースコアを使い、数字開始、予約語、登録済みの名前を避ける。")
@@ -32,7 +35,7 @@ func (t *Tool) Definition() map[string]any {
 		add("script", "string", "同期JavaScriptの関数本体。引数はargsで受け取り、JSONオブジェクトをreturnする。他のアクションは名前で直接呼ぶ。例: return set_whiteboard({blocks: [{type: \"markdown\", text: args.text}]}); Promiseは使えない。")
 		add("ai_callable", "boolean", "頭脳AIの直接呼び出し候補に公開するならtrue。falseでも他のアクションやスケジュールから呼べる。")
 	}
-	descriptions := map[string]string{"list_actions": "内蔵ツールと自作アクションを一覧します。自作の編集・削除前にはID、引数定義、スクリプトを確認してください。", "register_action": "再利用するJavaScriptのアクションを追加します。スケジュールの登録はregister_scheduleを使います。", "update_action": "自作アクションの定義全体を更新します。名前を変えると、その名前で呼んでいたスクリプトは動かなくなるので、呼び出し元も更新してください。", "delete_action": "自作アクションを削除します。呼び出し元のスクリプトは自動では変更されません。内蔵ツールは削除できません。"}
+	descriptions := map[string]string{"list_actions": "内蔵ツールと自作アクションの名前だけを一覧します。引数や具体的な中身はshow_actionで確認してください。", "show_action": "指定した名前の内蔵ツールまたは自作アクションの詳細を取得します。ID、説明、引数定義、スクリプト、AIから直接呼べるかを確認できます。内蔵ツールのスクリプトは空です。自作の編集・削除前にはこのツールでIDと定義を確認してください。アクションの実行はしません。", "register_action": "再利用するJavaScriptのアクションを追加します。スケジュールの登録はregister_scheduleを使います。", "update_action": "自作アクションの定義全体を更新します。名前を変えると、その名前で呼んでいたスクリプトは動かなくなるので、呼び出し元も更新してください。", "delete_action": "自作アクションを削除します。呼び出し元のスクリプトは自動では変更されません。内蔵ツールは削除できません。"}
 	return map[string]any{"type": "function", "name": t.Name(), "description": descriptions[t.Operation], "parameters": map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}, "strict": true}
 }
 func (t *Tool) Run(_ context.Context, args map[string]any) (map[string]any, error) {
@@ -55,7 +58,22 @@ func (t *Tool) Run(_ context.Context, args map[string]any) (map[string]any, erro
 	}
 	switch t.Operation {
 	case "list_actions":
-		return map[string]any{"actions": t.Runtime.List()}, nil
+		list := t.Runtime.List()
+		names := make([]string, 0, len(list))
+		for _, action := range list {
+			names = append(names, action.Name)
+		}
+		return map[string]any{"actions": names}, nil
+	case "show_action":
+		if input.Name == "" {
+			return nil, fmt.Errorf("nameを指定してください")
+		}
+		for _, action := range t.Runtime.List() {
+			if action.Name == input.Name {
+				return map[string]any{"action": action}, nil
+			}
+		}
+		return nil, fmt.Errorf("アクションが見つかりません: %s", input.Name)
 	case "register_action", "update_action":
 		if t.Operation == "update_action" && input.ID == "" {
 			return nil, fmt.Errorf("idを指定してください")
