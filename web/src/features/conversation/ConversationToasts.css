@@ -1,0 +1,44 @@
+.conversation-toasts {
+  position: fixed;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px));
+  z-index: 20;
+}
+.conversation-toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--live-line-strong);
+  border-radius: 12px;
+  background: var(--live-panel-raised);
+  color: var(--live-text);
+  box-shadow: 0 4px 20px var(--live-shadow);
+}
+.conversation-toast-title {
+  flex: 1;
+  min-width: 0;
+  max-height: 30dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.conversation-toast-close {
+  flex: 0 0 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--live-muted);
+  font-size: 24px;
+  cursor: pointer;
+}
+.conversation-toast-close:hover,
+.conversation-toast-close:focus-visible {
+  background: var(--live-panel-soft);
+  color: var(--live-text);
+}
