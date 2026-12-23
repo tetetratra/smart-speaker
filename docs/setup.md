@@ -139,15 +139,89 @@ Mac で [agent-bridge](../services/agent-bridge/README.md) を常駐させ、サ
 両方を使う場合は、同じブリッジのURLをそれぞれに設定します。URL に `/codex` を付ける必要はありません。
 Codex は Mac に CLI をインストールしてログインしておきます。起動と承認の設定は agent-bridge の説明を参照してください。
 
-### 現在地 API
+### 外部イベント API
 
-iPhone のショートカットなどから、今いる場所を文字列で送れます。
-アプリ独自の認証はないため、自宅 LAN か Tailscale 経由で使います。
+iPhone のショートカットなどから、任意のイベント名と JSON ペイロードを送れます。
+アプリ独自の認証はないため、信頼できる自宅 LAN や Tailscale 経由で使用し、インターネットには公開しないでください。
 
 ```sh
-curl -X POST http://<サーバー>:8081/api/location \
+curl -X POST http://<サーバー>:8081/api/events \
   -H 'Content-Type: application/json' \
-  -d '{"place":"home"}'
+  -d '{"name":"iphone_activity","payload":{"locked":false}}'
 ```
 
-ショートカットでは「URL の内容を取得」で、方法を POST、要求本文を JSON にし、`place` に場所の名前を入れます。
+`name` は空でない文字列、`payload` は任意のJSON値（オブジェクト・配列・文字列・数値・真偽値・null）です。
+受け付けると HTTP 202 を返し、会話に情報を追加します。受信だけでは頭脳AIに応答を依頼しません。
+スケジュールは `trigger.source=external_event` を購読し、スクリプトで `event.metadata.name` と `event.metadata.payload` を参照できます。
+
+頭脳 AI やアクションは汎用の会話履歴検索ツール `query_conversation_history` で最後に記録されたイベントを取得できます。
+
+```json
+{"where":{"source":"external_event","title":"iphone_activity"},"limit":1}
+```
+
+結果は `records` 配列で、未受信なら空配列です。イベントの発生時刻は `created_at`、ペイロードは `JSON.parse(record.text).payload` から取得できます。
+独立した最新値の保管先はなく、退避済みの記録も含む会話履歴から取得します。
+`where.created_at.lt` に RFC3339 の時刻を渡すと、その時刻より前の記録に絞り込めます。
+同名・同じペイロードを繰り返し送っても、受信するたびにイベントとして記録します。
+
+#### 旧位置情報APIからの切り替え
+
+旧 `POST /api/location`、位置情報専用ツール `get_current_location`、位置情報専用の購読元 `user_location` は廃止しました。
+利用者の居場所も新しい窓口で受信します。
+
+```sh
+curl -X POST http://<サーバー>:8081/api/events \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"user_location","payload":{"place":"自宅"}}'
+```
+
+このAPIへ移行する際には、旧ツールと同じ名前・戻り値の自作アクション `get_current_location` を登録すると、それを呼ぶ既存の在宅判定アクションを変更せずに利用できます。
+旧ツールが廃止された後、AI から呼べる引数なしのアクションとして次のスクリプトを登録してください。
+
+```js
+const result = query_conversation_history({
+  where: {source:"external_event", title:"user_location"}, limit:1
+});
+if (result.error) return result;
+const record = result.records[0];
+const place = record ? JSON.parse(record.text).payload?.place : undefined;
+return {
+  location: typeof place === "string" && place
+    ? {place: place, updated_at: record.created_at}
+    : null
+};
+```
+
+場所の変化で動かすスケジュールの購読元は `external_event` に変更し、イベント名を確認してから、現在のペイロードと同名の直前イベントを比較します。
+
+```js
+if (event.metadata.name === "user_location") {
+  const previous = query_conversation_history({
+    where: {source:"external_event", title:"user_location", created_at:{lt:event.created_at}}, limit:1
+  });
+  if (previous.error) throw new Error(previous.error);
+  const place = event.metadata.payload?.place;
+  const oldRecord = previous.records[0];
+  const oldPlace = oldRecord ? JSON.parse(oldRecord.text).payload?.place : undefined;
+  if (typeof place === "string" && typeof oldPlace === "string" && place && oldPlace && place !== oldPlace) {
+    // 帰宅・外出の処理を実行する。
+  }
+}
+```
+
+旧APIの状態ファイルは新機能への自動移行を行いません。
+新しいAPIから最初の位置情報を送るまでは、新しいツールでの現在地は未設定です。
+既存の在宅関連スケジュールが動く前に、ショートカットから現在の場所を送信し、自作アクションの登録と購読条件の更新を行ってください。
+
+#### iPhoneの利用状況を送る例
+
+iPhoneのパーソナルオートメーションを15分間隔の時刻に設定し、共通のショートカットを実行します。
+「デバイスの詳細を取得」でロック状態を調べ、ロックされていない場合だけ `POST /api/events` に次のJSONを送信します。
+
+```json
+{"name":"iphone_activity","payload":{"locked":false}}
+```
+
+ロック中は送信しません。後から `query_conversation_history({where:{source:"external_event",title:"iphone_activity"},limit:1})` で最後の受信時刻を取得できます。
+ロック解除中であることは実際に操作していることを保証しないため、活動状況の判断材料の一つとして扱います。

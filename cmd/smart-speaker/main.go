@@ -45,7 +45,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/plugins/playbackvolume"
 	"github.com/tetetratra/smart-speaker/internal/plugins/shell"
 	"github.com/tetetratra/smart-speaker/internal/plugins/switchbot"
-	"github.com/tetetratra/smart-speaker/internal/plugins/userlocation"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
@@ -89,7 +88,7 @@ func main() {
 	}
 	services := runtimeServices{DecisionPhrases: phrases, Usage: usage, AppContext: ctx, TTS: ttsSelector, History: historyStore, Participants: participantStore}
 	services.HistoryCapacity = memory.NewHistoryCapacity(cfg.Memory.HistoryMaxBytes, cfg.Memory.HistoryRetainBytes, cfg.ConversationIdleTimeout > 0)
-	// グラフの外からの入力（Claude Codeの通知・位置や室温などの変化）は、gateway を通ってグラフへ入る。
+	// グラフの外からの入力（Claude Codeの通知・外部イベント・室温などの変化）は、gateway を通ってグラフへ入る。
 	// サービスはグラフのコンポーネントより先に作るので、gateway だけ先に作って送り口を渡す。
 	services.Gateway = gateway.New()
 	services.Deliver = services.Gateway.Deliver
@@ -111,6 +110,7 @@ func main() {
 	}
 	sources := plugin.Sources(services.Plugins)
 	sources[events.Source] = events.SourceDescription
+	sources[events.ExternalSource] = events.ExternalSourceDescription
 	services.Schedules.SetSources(sources)
 	// スケジュールはグラフのコンポーネントで、実行結果は gateway を通さず記録係へ送る。
 	// Runner はコンポーネントより先に作るので、コンポーネントだけ先に作って送り口を渡す。
@@ -414,16 +414,11 @@ func buildPlugins(deps plugin.Deps) ([]plugin.Plugin, error) {
 	if err != nil {
 		return nil, err
 	}
-	userLocation, err := userlocation.New(deps)
-	if err != nil {
-		return nil, err
-	}
 	playbackVolume, err := playbackvolume.New(deps)
 	if err != nil {
 		return nil, err
 	}
 	return []plugin.Plugin{
-		userLocation,
 		playbackVolume,
 		switchBot,
 		claudeCode,
