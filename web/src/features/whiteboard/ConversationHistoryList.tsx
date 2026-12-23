@@ -42,20 +42,20 @@ export function ConversationHistoryList({ tools, pastTools, compact = false }: {
     const currentIDs = new Set(events.map(event => event.id))
     boardIDs.current = currentIDs
     if (!board || !current || !follow.current) return
-    if (previous === undefined) {
-      // 最初の表示では、既にある内容の末尾へそのまま移る。
+    if (compact || previous === undefined) {
+      // 1行表示と初回表示は、末尾の行をそのまま表示する。
       board.scrollTop = board.scrollHeight
       return
     }
     if ([...currentIDs].some(id => !previous.has(id)) || !current.isActive()) {
       current.run(WHITEBOARD_FIXED_SPEED)
     }
-  }, [events])
+  }, [events, compact])
 
   return (
     <div className={compact ? "live-board live-user-history" : "live-board"} ref={boardRef} aria-label={compact ? "ユーザー向け会話履歴" : "会話履歴"} onScroll={() => {
       const board = boardRef.current
-      if (board) follow.current = board.scrollHeight - board.clientHeight - board.scrollTop < 32
+      if (board) follow.current = board.scrollHeight - board.clientHeight - board.scrollTop < (compact ? 1 : 32)
     }}>
       <div className="live-board-content" ref={contentRef}>
         {events.map((event, index) => {

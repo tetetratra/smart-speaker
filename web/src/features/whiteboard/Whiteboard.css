@@ -91,25 +91,19 @@
   object-fit: contain;
 }
 
-/* ダッシュボードの履歴は、操作可能な詳細行ではなく見出しだけの行。 */
+/* ダッシュボードでは縦横とも1行だけ表示し、スクロールで前の行に移動できる。 */
 .live-user-history {
   border: 0;
-  border-radius: 10px;
+  border-radius: 6px;
   box-shadow: inset 0 0 0 1px var(--live-line-strong);
   padding: 0;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
 }
-.live-user-history .live-board-content { padding: 4px; }
-.live-user-history-row { height: 24px; }
-.live-user-history-row + .live-user-history-row { margin-top: 4px; }
+.live-user-history::-webkit-scrollbar { display: none; }
+.live-user-history-row { height: 24px; scroll-snap-align: start; }
+.live-user-history-row + .live-user-history-row { margin-top: 0; }
 .live-user-history-title { width: 100%; white-space: nowrap; line-height: 18px; }
-@media (orientation: portrait) {
-  .live-user-history-row { height: 48px; }
-  .live-user-history-title {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
