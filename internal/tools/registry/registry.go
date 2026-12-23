@@ -8,6 +8,7 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
+	"github.com/tetetratra/smart-speaker/internal/features/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/events"
 	"github.com/tetetratra/smart-speaker/internal/features/historyimage"
@@ -73,6 +74,10 @@ func New(cfg Config) *Registry {
 	}
 	if cfg.Navigate != nil {
 		t := &navigation.Tool{Send: cfg.Navigate}
+		toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
+	}
+	if cfg.History != nil {
+		t := &conversation.QueryTool{History: cfg.History}
 		toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 	}
 	if cfg.History != nil && cfg.Deliver != nil {
