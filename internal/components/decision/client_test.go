@@ -19,6 +19,9 @@ func TestDecideUsesOnlyRelevantPattern(t *testing.T) {
 		{"delegate", "hello", "operation_request", "やってみます。", true},
 		{"respond", "hello", "operation_request", "こんにちは。", false},
 		{"ignore", "hello", "operation_request", "", false},
+		{"respond", "short_yes", "delegate_wait", "うん。", false},
+		{"delegate", "short_yes", "delegate_wait", "ちょっと待ってね。", true},
+		{"ignore", "short_yes", "delegate_wait", "", false},
 	} {
 		t.Run(tc.turn, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +35,7 @@ func TestDecideUsesOnlyRelevantPattern(t *testing.T) {
 				if !strings.Contains(got.Questions[0].Instructions, "合成の振り分け指示") {
 					t.Error("追加の振り分け指示がありません")
 				}
-				if len(got.Questions) != 3 || len(got.Questions[1].Choices) != 25 || len(got.Questions[2].Choices) != 25 {
+				if len(got.Questions) != 3 || len(got.Questions[1].Choices) != 40 || len(got.Questions[2].Choices) != 40 {
 					t.Errorf("選択肢が違います: %+v", got.Questions)
 				}
 				json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": tc.turn}, {"name": "reply", "type": "choice", "choice": tc.reply}, {"name": "ack", "type": "choice", "choice": tc.ack}}})
@@ -41,7 +44,7 @@ func TestDecideUsesOnlyRelevantPattern(t *testing.T) {
 			c := Client{Endpoint: srv.URL, APIKey: "fixture", Instructions: "合成の振り分け指示", Phrases: map[string][]string{"operation_request": {"やってみます。", "試してみるよ。", "任せてね。"}}}
 			seen := map[string]bool{}
 			n := 1
-			if tc.delegate {
+			if tc.delegate && tc.ack == "operation_request" {
 				n = 64
 			}
 			for i := 0; i < n; i++ {
@@ -49,7 +52,7 @@ func TestDecideUsesOnlyRelevantPattern(t *testing.T) {
 				if err != nil || res.Delegate != tc.delegate {
 					t.Fatal(res, err)
 				}
-				if tc.delegate {
+				if tc.delegate && tc.ack == "operation_request" {
 					if res.Reply != "やってみます。" && res.Reply != "試してみるよ。" && res.Reply != "任せてね。" {
 						t.Fatal("選択されたIDの候補ではない", res.Reply)
 					}
@@ -58,7 +61,7 @@ func TestDecideUsesOnlyRelevantPattern(t *testing.T) {
 					t.Fatal(res.Reply)
 				}
 			}
-			if tc.delegate && len(seen) < 2 {
+			if tc.delegate && tc.ack == "operation_request" && len(seen) < 2 {
 				t.Fatal("候補がランダムに選択されていない")
 			}
 		})
@@ -107,5 +110,18 @@ func TestDecodePhrasesRejectsInvalidVariants(t *testing.T) {
 		if _, err := decodePhrases(raw); err == nil {
 			t.Fatalf("不正な候補を受理した: %v", texts)
 		}
+	}
+}
+
+func TestPatternsHaveFortyUniqueChoicesPerRoute(t *testing.T) {
+	if ackCount != 40 || len(patterns)-ackCount != 40 {
+		t.Fatalf("定型選択肢の数が不正です: %d, %d", len(patterns)-ackCount, ackCount)
+	}
+	seen := map[string]bool{}
+	for _, p := range patterns {
+		if seen[p.Value] || p.Text == "" {
+			t.Fatalf("重複または空の定型文: %s", p.Value)
+		}
+		seen[p.Value] = true
 	}
 }

@@ -36,7 +36,7 @@ type Pattern struct {
 	Text string
 }
 
-const ackCount = 25
+const ackCount = 40
 
 var patterns = []Pattern{
 	{Choice{"hello", "こんにちは。：昼の挨拶"}, "こんにちは。"},
@@ -64,6 +64,21 @@ var patterns = []Pattern{
 	{Choice{"wait_progress", "もう少し待っててね。：処理中に待ち時間を聞く"}, "もう少し待っててね。"},
 	{Choice{"call", "うん、どうしたの？：呼びかけだけ"}, "うん、どうしたの？"},
 	{Choice{"bye", "またね。：別れの挨拶"}, "またね。"},
+	{Choice{"short_yes", "うん。：こちらに向けた話への短い相槌"}, "うん。"},
+	{Choice{"short_polite_yes", "はい。：呼びかけや問いへの短い受け答え"}, "はい。"},
+	{Choice{"short_received", "了解。：操作依頼ではない単純な連絡を受け取る"}, "了解。"},
+	{Choice{"listening_ack", "うんうん。：会話の続きを促す軽い相槌"}, "うんうん。"},
+	{Choice{"listening", "聞いてるよ。：聞いているか尋ねられたとき"}, "聞いてるよ。"},
+	{Choice{"mild_surprise", "へえ。：意外な情報への軽い驚き"}, "へえ。"},
+	{Choice{"congratulations", "おめでとう。：達成やお祝いの報告"}, "おめでとう。"},
+	{Choice{"effort", "頑張ったね。：努力や頑張りの報告"}, "頑張ったね。"},
+	{Choice{"anticipation", "それは楽しみだね。：楽しみにしていることの話"}, "それは楽しみだね。"},
+	{Choice{"trouble", "それは困ったね。：困った出来事の報告で解決依頼はない"}, "それは困ったね。"},
+	{Choice{"disappointment", "残念だったね。：期待したことが叶わなかった報告"}, "残念だったね。"},
+	{Choice{"take_your_time", "ゆっくりでいいよ。：相手が時間を必要としている"}, "ゆっくりでいいよ。"},
+	{Choice{"mutual_thanks", "こちらこそ。：相互のお礼や挨拶"}, "こちらこそ。"},
+	{Choice{"some_days", "そういう日もあるよ。：軽い落ち込みやうまくいかない日の話"}, "そういう日もあるよ。"},
+	{Choice{"hear_again", "また聞かせてね。：楽しい話や興味深い話が一区切りした"}, "また聞かせてね。"},
 	{Choice{"check_request", "確認してみるね。：委譲時：内容確認・予定、状態などの確認"}, "確認してみるね。"},
 	{Choice{"research_request", "調べてみるね。：委譲時：情報検索・調査"}, "調べてみるね。"},
 	{Choice{"operation_request", "やってみるね。：委譲時：操作・実行依頼。完了は主張しない"}, "やってみるね。"},
@@ -89,6 +104,21 @@ var patterns = []Pattern{
 	{Choice{"translate_request", "訳してみるね。：翻訳"}, "訳してみるね。"},
 	{Choice{"plan_request", "候補を考えてみるね。：提案・計画"}, "候補を考えてみるね。"},
 	{Choice{"diagnose_request", "原因を調べるね。：問題や不具合の調査"}, "原因を調べるね。"},
+	{Choice{"delegate_short_yes", "うん。：簡単な依頼を短い相槌で受け取る"}, "うん。"},
+	{Choice{"delegate_polite_yes", "はい。：依頼への簡潔な受け付け"}, "はい。"},
+	{Choice{"delegate_received", "了解。：依頼を受け取ったことだけ伝える"}, "了解。"},
+	{Choice{"delegate_understand", "なるほどね。：理由や意図を理解してから委譲"}, "なるほどね。"},
+	{Choice{"delegate_wait", "ちょっと待ってね。：答えや処理を用意する前の短い間"}, "ちょっと待ってね。"},
+	{Choice{"delegate_hesitate", "ええとね。：回答を考え始める自然な間"}, "ええとね。"},
+	{Choice{"delegate_think", "うーん。：考えるのに間が必要な問い"}, "うーん。"},
+	{Choice{"delegate_clarified", "そういうことね。：意図や条件を補足されたとき"}, "そういうことね。"},
+	{Choice{"delegate_agree", "たしかに。：もっともな指摘や理由を受けて委譲"}, "たしかに。"},
+	{Choice{"delegate_curiosity", "それは気になるね。：気になる疑問を受ける"}, "それは気になるね。"},
+	{Choice{"delegate_trouble", "それは困ったね。：困り事の相談を受ける"}, "それは困ったね。"},
+	{Choice{"delegate_apology", "あ、ごめんね。：こちらの誤りの訂正ややり直しを受ける"}, "あ、ごめんね。"},
+	{Choice{"delegate_uncertain", "どうだろうね。：判断が必要で即答できない問い"}, "どうだろうね。"},
+	{Choice{"delegate_new_context", "あ、そうなんだ。：新しい事情と依頼を受ける"}, "あ、そうなんだ。"},
+	{Choice{"delegate_interest", "面白そうだね。：興味深い案や試みの相談を受ける"}, "面白そうだね。"},
 }
 var routes = []Choice{
 	{"delegate", "情報回答・計算・説明・判断・操作・読み上げ・訂正、新規依頼、提案された操作や調べものへの承諾。固定文では答えられないもの。"},
@@ -138,7 +168,7 @@ func (c Client) Decide(ctx context.Context, history, notes, transcript string) (
 	if extra := strings.TrimSpace(c.Instructions); extra != "" {
 		rules += "\n## ユーザーの追加指示（定型選択と上の振り分けルールに反しない範囲で適用）\n" + extra + "\n定型に含まれない内容の回答・操作を必要とする場合は頭脳AIへ委譲する。"
 	}
-	qs := []question{{"choice", "turn", rules, routes}, {"choice", "reply", "ユーザーの発話への短い日常会話として最も自然な文を選ぶ。", choices(patterns[:len(patterns)-ackCount])}, {"choice", "ack", "依頼を頭脳AIに任せる場合、実行前の受け付けとして最も自然な文を選ぶ。操作が済んだとは伝えない。", choices(patterns[len(patterns)-ackCount:])}}
+	qs := []question{{"choice", "turn", rules, routes}, {"choice", "reply", "ユーザーの発話への短い日常会話として最も自然な文を選ぶ。", choices(patterns[:len(patterns)-ackCount])}, {"choice", "ack", "依頼を頭脳AIに任せる場合、実行前の受け付けとして最も自然な文を選ぶ。行動を宣言せず、短い相槌・理解・自然な間を使ってもよい。操作が済んだとは伝えない。", choices(patterns[len(patterns)-ackCount:])}}
 	body, err := json.Marshal(map[string]any{"model": model, "input": []map[string]any{{"role": "user", "content": []map[string]any{{"type": "input_text", "text": input}}}}, "questions": qs})
 	if err != nil {
 		return Result{}, err
