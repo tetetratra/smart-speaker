@@ -27,6 +27,7 @@ type cell struct {
 type block struct {
 	Type     string   `json:"type"`
 	Text     *string  `json:"text,omitempty"`
+	HTML     *string  `json:"html,omitempty"`
 	Rows     [][]cell `json:"rows,omitempty"`
 	ImageURL string   `json:"image_url,omitempty"`
 	AltText  string   `json:"alt_text,omitempty"`
@@ -64,6 +65,8 @@ func boardBlocks(args map[string]any) ([]block, error) {
 			switch b.Type {
 			case "markdown":
 				valid = b.Text != nil
+			case "html":
+				valid = b.HTML != nil && strings.TrimSpace(*b.HTML) != ""
 			case "table":
 				valid = len(b.Rows) > 0
 				for _, row := range b.Rows {
@@ -81,7 +84,7 @@ func boardBlocks(args map[string]any) ([]block, error) {
 				valid = err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && strings.TrimSpace(b.AltText) != ""
 			}
 			if !valid {
-				return nil, fmt.Errorf("blocks[%d]: markdown、table（raw_textセル）、またはimage（HTTPS URLと代替テキスト）を指定してください", i)
+				return nil, fmt.Errorf("blocks[%d]: markdown、table（raw_textセル）、image（HTTPS URLと代替テキスト）、またはhtml（HTML断片）を指定してください", i)
 			}
 		}
 		return blocks, nil
@@ -105,11 +108,12 @@ func (t *Tool) Definition() map[string]any {
 	kind := func(name string) map[string]any { return map[string]any{"type": "string", "enum": []string{name}} }
 	return map[string]any{
 		"type": "function", "name": toolName,
-		"description": "ホワイトボード全体を Slack Block Kit の blocks で置き換えます。対応するのは markdown（text）、table（rows は行の配列、各セルは type=raw_text と text）、image（HTTPS の image_url と alt_text）の3種類だけです。文章だけでも markdown を使い、表の1行目には見出しを置きます。画像は表示したい画像の実在するURLがある場合だけ使います。残したい内容もまとめて渡し、空の配列で消去します。JSON例: " + blockKitExample,
+		"description": "ホワイトボード全体を blocks で置き換えます。通常は Slack Block Kit の markdown（text）、table（rows は行の配列、各セルは type=raw_text と text）、image（HTTPS の image_url と alt_text）を使います。自由な図・グラフ・カード等には html（html に HTML断片を指定）も使用できます。HTML、インラインCSS、SVG、MathMLで描画し、JavaScript・外部リソース・フォーム送信・リンク遷移は使えません。数式は markdown、table、html のテキスト内で $...$（インライン）または $$...$$（別行）で記述すると MathJax で描画します。HTMLブロックはそれぞれホワイトボード内の隔離された表示領域でスクロールできます。例: {\"blocks\":[{\"type\":\"html\",\"html\":\"<h2>今日の予定</h2><p style=\\\"color:teal\\\">10:00 打ち合わせ</p>\"}]}。文章だけでも markdown を使い、表の1行目には見出しを置きます。画像は表示したい画像の実在するURLがある場合だけ使います。残したい内容もまとめて渡し、空の配列で消去します。JSON例: " + blockKitExample,
 		"parameters": object(map[string]any{"blocks": array(map[string]any{"anyOf": []any{
 			object(map[string]any{"type": kind("markdown"), "text": str}, "type", "text"),
 			object(map[string]any{"type": kind("table"), "rows": array(array(object(map[string]any{"type": kind("raw_text"), "text": str}, "type", "text")))}, "type", "rows"),
 			object(map[string]any{"type": kind("image"), "image_url": str, "alt_text": str}, "type", "image_url", "alt_text"),
+			object(map[string]any{"type": kind("html"), "html": str}, "type", "html"),
 		}})}, "blocks"),
 	}
 }
