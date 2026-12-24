@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { Screen } from './routes'
-import { directionalIndex, keepsArrowKey, type Direction } from './remoteNavigation'
+import { atTextEdge, directionalIndex, keepsArrowKey, type Direction } from './remoteNavigation'
 
 const focusable = 'button, input, select, textarea, a[href], summary, [tabindex], [contenteditable="true"]'
 const directions = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
@@ -55,6 +55,14 @@ export function useRemoteNavigation(screen: Screen, goLive: () => void) {
       const elements = candidates(scope)
       const back = ['Escape', 'BrowserBack', 'GoBack'].includes(event.key)
       if (back) {
+        // 入力中の戻るは編集を抜ける。モーダル内でも実行・キャンセルのボタンへ移れるようにする。
+        if (remote.current && active?.matches('input, textarea, select, [contenteditable="true"]')) {
+          event.preventDefault()
+          const others = elements.filter(element => element !== active && !element.contains(active) && !active.contains(element))
+          const index = directionalIndex(active.getBoundingClientRect(), others.map(element => element.getBoundingClientRect()), 'ArrowDown')
+          focus(others[index] ?? defaultTarget(others))
+          return
+        }
         // Escapeのcancelはブラウザが発行する。別名の戻るキーも同じonCancelを経由し、実行中の閉鎖を防ぐ。
         if (dialog) {
           if (event.key !== 'Escape') {
@@ -68,11 +76,6 @@ export function useRemoteNavigation(screen: Screen, goLive: () => void) {
         if (scrollParent && elements.includes(scrollParent)) {
           event.preventDefault()
           focus(scrollParent)
-        } else if (active?.matches('input, textarea, select, [contenteditable="true"]')) {
-          event.preventDefault()
-          const others = elements.filter(element => element !== active && !element.matches('input, textarea, select, [contenteditable="true"]'))
-          const index = directionalIndex(active.getBoundingClientRect(), others.map(element => element.getBoundingClientRect()), 'ArrowDown')
-          focus(others[index] ?? defaultTarget(others))
         } else if (screen !== 'live') {
           event.preventDefault()
           goLive()
@@ -92,6 +95,12 @@ export function useRemoteNavigation(screen: Screen, goLive: () => void) {
       }
       if (!directions.has(event.key) || event.shiftKey) return
       const direction = event.key as Direction
+      if (active && elements.includes(active)) {
+        const inputType = active instanceof HTMLInputElement ? active.type : ''
+        const leavingText = active instanceof HTMLInputElement
+          && atTextEdge(direction, active.selectionStart, active.selectionEnd, active.value.length)
+        if (!leavingText && keepsArrowKey(active.tagName, inputType, active.isContentEditable, direction)) return
+      }
       remote.current = true
       document.documentElement.classList.add('remote-navigation')
       if (!active || !elements.includes(active)) {
@@ -99,8 +108,6 @@ export function useRemoteNavigation(screen: Screen, goLive: () => void) {
         focus(defaultTarget(elements))
         return
       }
-      const inputType = active instanceof HTMLInputElement ? active.type : ''
-      if (keepsArrowKey(active.tagName, inputType, active.isContentEditable, direction)) return
       event.preventDefault()
       if (active.hasAttribute('data-remote-scroll') && (direction === 'ArrowDown' || direction === 'ArrowUp')) {
         const distance = Math.max(24, active.clientHeight * 0.7)

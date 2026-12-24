@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { directionalIndex, keepsArrowKey, type FocusRect } from './remoteNavigation.ts'
+import { atTextEdge, directionalIndex, keepsArrowKey, type FocusRect } from './remoteNavigation.ts'
 
 const rect = (left: number, top: number, width = 40, height = 30): FocusRect => ({ left, top, right: left + width, bottom: top + height })
 
@@ -43,4 +43,13 @@ test('複数行・選択肢・数値・編集領域の矢印操作を奪わな�
     assert.equal(keepsArrowKey('INPUT', 'checkbox', false, direction), false)
     assert.equal(keepsArrowKey('BUTTON', '', false, direction), false)
   }
+})
+
+test('文字入力の先頭・末尾でだけ隣の部品へ移り、選択中の文字は編集に残す', () => {
+  assert.equal(atTextEdge('ArrowLeft', 0, 0, 6), true)
+  assert.equal(atTextEdge('ArrowRight', 6, 6, 6), true)
+  assert.equal(atTextEdge('ArrowLeft', 5, 5, 6), false)
+  assert.equal(atTextEdge('ArrowRight', 0, 6, 6), false)
+  assert.equal(atTextEdge('ArrowDown', 6, 6, 6), false)
+  assert.equal(atTextEdge('ArrowLeft', null, null, 6), false)
 })
