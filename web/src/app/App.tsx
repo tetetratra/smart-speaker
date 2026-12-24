@@ -15,6 +15,7 @@ import { LiveScreen } from './LiveScreen'
 import { ConversationHistoryScreen } from '../features/conversation/ConversationHistoryScreen'
 import { SettingsScreen } from './SettingsScreen'
 import { ShellInspectorScreen } from '../plugins/shell/ShellInspectorScreen'
+import { useRemoteNavigation } from './useRemoteNavigation'
 
 // App は画面をまたいで生きる状態（音声接続・まどろみ・テーマ・再生音量）を持ち、機能どうしをつなぐ。
 // 再生音量を音声接続の音量へ、受信メッセージを画面の切り替えへつなぐ。
@@ -36,6 +37,7 @@ export function App() {
   const setVolume = voice.setVolume
   useEffect(() => setVolume(playbackVolumeGains[playbackVolumeLevel]), [setVolume, playbackVolumeLevel])
   const goLive = useCallback(() => navigate('live'), [navigate])
+  useRemoteNavigation(screen, goLive)
   return (
     <PageNavigationContext.Provider value={{ navigate, menuScrollLeft }}>
       {/* メイン画面は、ホワイトボードのスクロール位置を保つために常にマウントしておき、ほかの画面を開いている間は隠す。 */}

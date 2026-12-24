@@ -53,7 +53,8 @@ export function ConversationHistoryList({ tools, pastTools, compact = false }: {
   }, [events, compact])
 
   return (
-    <div className={compact ? "live-board live-user-history" : "live-board"} ref={boardRef} aria-label={compact ? "ユーザー向け会話履歴" : "会話履歴"} onScroll={() => {
+    <div className={compact ? "live-board live-user-history" : "live-board"} ref={boardRef} aria-label={compact ? "ユーザー向け会話履歴" : "会話履歴"}
+      tabIndex={events.length > 0 ? 0 : -1} data-remote-scroll onScroll={() => {
       const board = boardRef.current
       if (board) follow.current = board.scrollHeight - board.clientHeight - board.scrollTop < (compact ? 1 : 32)
     }}>

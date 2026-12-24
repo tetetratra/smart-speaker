@@ -57,6 +57,7 @@ export function LiveScreen(props: {
             <button
               type="button"
               className="live-volume-control"
+              data-remote-default
               aria-label="キャラクターエリア"
               disabled={!canWake && !canSelect}
               onClick={handleCharacterTap}
