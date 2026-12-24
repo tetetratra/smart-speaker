@@ -46,3 +46,19 @@ func CompletionDelivery(ctx context.Context, deliver InputDelivery) func(context
 		return deliver(types.WithDeliveryReplyTo(appCtx, destination), types.ExternalInput(record, destination))
 	}
 }
+
+// 途中の返答は依頼の実行中にだけ許される。ツール実行器の通常のcontextで渡す。
+type interimReplyKey struct{}
+type InterimReply func(string) error
+
+func WithInterimReply(ctx context.Context, reply InterimReply) context.Context {
+	return context.WithValue(ctx, interimReplyKey{}, reply)
+}
+
+func DeliverInterimReply(ctx context.Context, text string) error {
+	reply, ok := ctx.Value(interimReplyKey{}).(InterimReply)
+	if !ok || reply == nil {
+		return fmt.Errorf("途中の返答を送れるユーザーへの依頼ではありません")
+	}
+	return reply(text)
+}

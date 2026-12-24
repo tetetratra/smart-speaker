@@ -96,10 +96,12 @@ const BrainSource = "brain"
 
 // EventBrainDecision は応答の進行にだけ使う情報を頭脳AIから会話の進行係へ渡す。
 type EventBrainDecision struct {
-	Record                           ConversationInput
-	RequestID                        string
-	GenerationID                     GenerationID
-	Reference                        string
+	Record       ConversationInput
+	RequestID    string
+	GenerationID GenerationID
+	Reference    string
+	// Interim は同じ頭脳AI依頼がまだ続く途中の返答。ターン終了や無音待ちを開始しない。
+	Interim                          bool
 	NoReply, FollowUpOnSilence, Wake bool
 	UsageInputID, UsageSource        string
 }

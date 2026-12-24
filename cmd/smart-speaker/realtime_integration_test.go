@@ -52,8 +52,11 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	backend, handler := localverify.New(ctx)
 	var ttsMu sync.Mutex
 	var ttsTexts []string
-	audioText := uuid.NewString() + " **原文** https://example.invalid/"
-	var sendText atomic.Bool
+	progressText := "もう少し確認しているよ。"
+	audioText := uuid.NewString() + " 確認できたよ。"
+	progressPlayed := make(chan struct{})
+	var progressOnce sync.Once
+	var progressMode atomic.Bool
 	var audioCalls, brainCalls atomic.Int32
 	const delegatedSpeech = "ホワイトボード: 買い物メモ"
 	historyPath := filepath.Join(t.TempDir(), "conversation-history.json")
@@ -88,26 +91,47 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 				verifySaved()
 			}
 		}
-		if r.URL.Path == "/responses" && sendText.Load() {
-			var payload struct{ Tools []struct{ Name string } }
+		if r.URL.Path == "/responses" && progressMode.Load() {
+			var payload struct {
+				Tools    []struct{ Name string }
+				Previous string `json:"previous_response_id"`
+				Input    []json.RawMessage
+			}
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 				t.Error(err)
 				return
 			}
 			found := false
 			for _, tool := range payload.Tools {
-				found = found || tool.Name == "send_text"
+				found = found || tool.Name == "speak_progress"
+				if tool.Name == "send_text" {
+					t.Error("旧ツールが残っています")
+				}
 			}
-			if !found || audioCalls.Add(1) != 1 {
-				t.Error("send_textが使えないか、音読する本文を渡した後に頭脳AIを再呼び出しました")
+			if !found {
+				t.Error("途中発話ツールがありません")
+			}
+			switch audioCalls.Add(1) {
+			case 1:
+				args, _ := json.Marshal(map[string]string{"text": progressText})
+				writeJSON(w, http.StatusOK, map[string]any{"id": "progress-response", "output": []any{map[string]any{"type": "function_call", "call_id": "progress-once", "name": "speak_progress", "arguments": string(args)}}})
+			case 2:
+				if payload.Previous != "progress-response" || len(payload.Input) != 1 || !strings.Contains(string(payload.Input[0]), "progress-once") {
+					t.Error("同じ応答の続きを要求していません")
+				}
+				// 最終回答を返す前に途中発話が音声合成へ到達することを要求する。
+				select {
+				case <-progressPlayed:
+				case <-ctx.Done():
+					t.Error("最終回答前に途中発話が届きませんでした")
+					return
+				}
+				reply, _ := json.Marshal(map[string]any{"recipient": nil, "text": audioText, "no_reply": false, "reference": "", "follow_up_on_silence": false})
+				writeJSON(w, http.StatusOK, map[string]any{"output": []any{map[string]any{"type": "message", "content": []any{map[string]string{"type": "output_text", "text": string(reply)}}}}})
+			default:
+				t.Error("不要な頭脳AI再呼び出し")
 				w.WriteHeader(http.StatusBadRequest)
-				return
 			}
-			args, _ := json.Marshal(map[string]string{"text": audioText})
-			writeJSON(w, http.StatusOK, map[string]any{"id": "read-aloud", "output": []map[string]any{
-				{"type": "function_call", "call_id": "read-aloud-once", "name": "send_text", "arguments": string(args)},
-				{"type": "function_call", "call_id": "unexpected-repeat", "name": "send_text", "arguments": string(args)},
-			}})
 			return
 		}
 		if r.URL.Path == "/tts" {
@@ -127,6 +151,9 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 			}
 			ttsMu.Lock()
 			ttsTexts = append(ttsTexts, payload.Text)
+			if strings.Contains(payload.Text, progressText) {
+				progressOnce.Do(func() { close(progressPlayed) })
+			}
 			ttsMu.Unlock()
 		}
 		handler.ServeHTTP(w, r)
@@ -582,8 +609,8 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	}
 	t.Log("先に保存した画像についての発話を引き継ぎ、一次応答の後に保存画像を受け取った頭脳AIの回答を確認（偽API）")
 
-	sendText.Store(true)
-	postJSON(http.MethodPost, "/api/conversation/user", `{"text":"音読してください"}`, http.StatusAccepted)
+	progressMode.Store(true)
+	postJSON(http.MethodPost, "/api/conversation/user", `{"text":"時間のかかる調査をお願いします"}`, http.StatusAccepted)
 	var audioSegment string
 	var audioGeneration any
 	for {
@@ -604,20 +631,20 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	ttsMu.Lock()
 	synthesized = strings.Join(ttsTexts, "")
 	ttsMu.Unlock()
-	if strings.Count(synthesized, audioText) != 1 || audioCalls.Load() != 1 {
-		t.Fatal("本文を変えず、頭脳AIの再呼び出しなしで1回だけ再生する必要があります")
+	if strings.Count(synthesized, progressText) != 1 || strings.Count(synthesized, audioText) != 1 || strings.Index(synthesized, progressText) > strings.Index(synthesized, audioText) || audioCalls.Load() != 2 {
+		t.Fatal("途中の一言、最終回答の順にそれぞれ1回だけ再生する必要があります")
 	}
 	var toolRecords int
 	for _, record := range history.Snapshot() {
-		if record.Role == "tool" && record.Source == "send_text" {
+		if record.Role == "tool" && record.Source == "speak_progress" {
 			toolRecords++
-			if strings.Contains(record.TextRecord().Text, audioText) || !strings.HasSuffix(record.ID, "/read-aloud-once") || record.TextRecord().Text != `send_text:  → {"accepted":true}` {
-				t.Fatalf("音読の記録に本文または2回目の実行が含まれています: %+v", record)
+			if !strings.HasSuffix(record.ID, "/progress-once") || !strings.Contains(record.TextRecord().Text, `{"accepted":true}`) {
+				t.Fatal("途中発話の実行記録が不正")
 			}
 		}
 	}
 	if toolRecords != 1 {
-		t.Fatalf("send_textの実行記録 = %d 件", toolRecords)
+		t.Fatalf("途中発話の実行記録 = %d 件", toolRecords)
 	}
-	t.Log("画面と同じ文字入力から、音読本文を変更せず1回だけTTSに渡し、WebRTCでの音声送出を確認")
+	t.Log("文字入力から、途中の一言が最終回答前にTTSへ届き、その後通常の回答をWebRTCで送出")
 }

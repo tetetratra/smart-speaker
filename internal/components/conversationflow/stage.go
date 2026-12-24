@@ -217,7 +217,9 @@ func (s *stage) brainSaid(ctx context.Context, decision types.EventBrainDecision
 		answer := types.ResponseRequest{ResponseAuthor: types.ResponseAuthorBrain, UsageReplyID: record.ID, GenerationID: t.generation, Text: record.TextRecord().Text, Reference: decision.Reference,
 			PlaybackReplyID: s.trackPlayback(decision)}
 		s.emit(ctx, types.EventResponseRequest{ResponseRequest: answer})
-		s.endTurn(ctx)
+		if !decision.Interim {
+			s.endTurn(ctx)
+		}
 		return
 	}
 	// ユーザーの発話から任せた依頼（世代つき）の答えなのに、今のターンのものでなければ、ユーザーが話し足してターンが置き換わったあとに届いた古い答え。伝えない。
