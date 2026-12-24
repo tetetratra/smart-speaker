@@ -43,9 +43,3 @@ test('タグを重複なく取得し、クエリから選択条件を復元す�
   assert.equal(new URLSearchParams(search).get('ui'), 'actions')
   assert.equal(searchWithFilters(search, { query: '', tag: '', kind: 'all', ai: 'all' }), 'ui=actions&device=bedroom')
 })
-
-test('重複やAI非公開の内蔵はAI可の絞り込みに含まれない', () => {
-  const list = [{...actions[0],name_conflict:true}, {...actions[1],ai_callable:false}, actions[3]]
-  assert.deepEqual(filterActions(list,'','all','','callable').map(a=>a.name),['calendar__list_events'])
-  assert.deepEqual(filterActions(list,'','all','','restricted').map(a=>a.name),['calendar__search_events','leave_home'])
-})

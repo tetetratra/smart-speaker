@@ -56,14 +56,8 @@ func TestPluginTools(t *testing.T) {
 	if got := strings.Join(toolNames(p), ","); got != "switchbot_execute_scene,switchbot_list_scenes" {
 		t.Fatalf("ツール = %s", got)
 	}
-	if p.Instructions() != "" {
-		t.Fatalf("下位のシーンツールのAI向け指示文が残っています: %q", p.Instructions())
-	}
-	for _, tool := range p.Tools() {
-		private, ok := tool.(interface{ AICallable() bool })
-		if !ok || private.AICallable() {
-			t.Fatal("下位ツールをAIに公開しています", tool.Name())
-		}
+	if !strings.Contains(p.Instructions(), "switchbot_list_scenes") {
+		t.Fatalf("指示文 = %q", p.Instructions())
 	}
 	mux := http.NewServeMux()
 	p.RegisterHTTP(mux)

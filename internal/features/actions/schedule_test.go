@@ -38,11 +38,7 @@ func TestScheduledActionRequiresOnlyEventAndRejectsInvalidBindings(t *testing.T)
 	disabled := valid
 	disabled.Kind = "builtin"
 	disabled.AICallable = false
-	if _, err := ScheduledAction([]Action{disabled}, "a"); err != nil {
-		t.Fatal("AI非公開の内蔵アクションを拒否", err)
-	}
-	disabled.NameConflict = true
 	if _, err := ScheduledAction([]Action{disabled}, "a"); err == nil {
-		t.Fatal("重複で実行不可の内蔵アクションを受理")
+		t.Fatal("実行不可の内蔵アクションを受理")
 	}
 }

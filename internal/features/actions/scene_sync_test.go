@@ -29,8 +29,7 @@ type sceneFixture struct {
 	name      string
 }
 
-func (f *sceneFixture) Name() string     { return f.name }
-func (f *sceneFixture) AICallable() bool { return false }
+func (f *sceneFixture) Name() string { return f.name }
 func (f *sceneFixture) Definition() map[string]any {
 	params := map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}
 	if f.name == "switchbot_execute_scene" {
@@ -120,30 +119,20 @@ func TestSceneSyncUsesExistingActionAndScheduleAPI(t *testing.T) {
 	if first.ID == "" || second.ID == "" || first.ShortDescription != "照明" || !first.AICallable || !reflect.DeepEqual(first.Tags, []string{"SwitchBotシーン"}) {
 		t.Fatal(first, second)
 	}
-	// 頭脳AIにはシーンごとのアクションだけが直接公開される。
-	if _, present := reg.AIHandlers()[first.Name]; !present {
-		t.Fatal("生成したシーンがAIに公開されません")
-	}
-	for _, name := range []string{"switchbot_list_scenes", "switchbot_execute_scene"} {
-		if _, ok := reg.AIHandlers()[name]; ok {
-			t.Fatal("下位ツールがAIに公開されています", name)
+	// 頭脳AIには内蔵ツールと生成済みシーンアクションの両方が公開される。
+	for _, name := range []string{first.Name, second.Name, "switchbot_list_scenes", "switchbot_execute_scene"} {
+		if _, present := reg.AIHandlers()[name]; !present {
+			t.Fatal("AIに公開されません", name)
 		}
-		if _, ok := reg.Handlers()[name]; !ok {
-			t.Fatal("下位ツールを通常の経路で実行できません", name)
+		found := false
+		for _, raw := range reg.Definitions() {
+			if raw.(map[string]any)["name"] == name {
+				found = true
+			}
 		}
-	}
-	called := false
-	for _, raw := range reg.Definitions() {
-		name := raw.(map[string]any)["name"]
-		if name == first.Name {
-			called = true
+		if !found {
+			t.Fatal("頭脳AIにツール定義が渡っていません", name)
 		}
-		if name == "switchbot_list_scenes" || name == "switchbot_execute_scene" {
-			t.Fatal("下位定義がAIに公開されています", name)
-		}
-	}
-	if !called {
-		t.Fatal("生成済みシーンの定義がAIに渡っていません")
 	}
 	if got := run(); got.Code != 200 || find(first.Name).ID != first.ID || len(store.List()) != 4 {
 		t.Fatal(got.Code, got.Body.String(), store.List())

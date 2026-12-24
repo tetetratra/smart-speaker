@@ -103,7 +103,7 @@ OAuth が要るリモートの MCP サーバーは、`oauth:` を書いて次の
 
 SwitchBot アプリでトークンとシークレットを発行し、`SWITCHBOT_TOKEN` と `SWITCHBOT_SECRET` を設定します。
 
-シーンは `switchbot_list_scenes` と `switchbot_execute_scene` の実行時に SwitchBot から取得します。シーンを追加・変更してもサーバーの再起動は不要です。頭脳AIに直接公開するのはシーンごとの自作アクションで、2つの内蔵ツールは自作アクション等から呼び出します。
+シーンは `switchbot_list_scenes` と `switchbot_execute_scene` の実行時に SwitchBot から取得します。シーンを追加・変更してもサーバーの再起動は不要です。頭脳AIはシーン名を指定する内蔵ツールと、シーンごとの自作アクションの両方を利用できます。
 
 リモコンの代わりにアクション一覧からシーンを実行する場合は、次の自作アクションとスケジュールを登録します。
 

@@ -125,7 +125,7 @@ export function ActionScreen({ onBack }: { onBack: () => void }) {
                 <span className="action-line-description" title={action.short_description || action.description}>{action.short_description || action.description}</span>
               </span>
               <span className={`action-badge ${action.kind}`} title={action.kind === 'custom' ? '自作ツール' : '内蔵ツール'}>{action.kind === 'custom' ? '自作' : '内蔵'}</span>
-              <span className={`action-badge ${!action.name_conflict && action.ai_callable ? 'callable' : 'restricted'}`} title={action.name_conflict ? '名前の重複により実行できません' : action.ai_callable ? '頭脳AIから直接呼び出し可能' : '画面・スクリプトから呼び出し可能'}>{action.name_conflict ? '重複' : action.ai_callable ? 'AI可' : 'AI不可'}</span>
+              <span className={`action-badge ${action.ai_callable ? 'callable' : 'restricted'}`} title={action.ai_callable ? '頭脳AIから直接呼び出し可能' : action.kind === 'builtin' ? '名前の重複により実行できません' : '画面・スクリプトから呼び出し可能'}>{action.ai_callable ? 'AI可' : action.kind === 'builtin' ? '重複' : 'AI不可'}</span>
             </summary>
             <div className="action-details">
               {action.short_description && <p>{action.short_description}</p>}

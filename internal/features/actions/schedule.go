@@ -7,7 +7,7 @@ import (
 
 // AcceptsScheduleEvent は、スケジュールが渡すeventを唯一の必須引数として受け取れる定義か判断する。
 func (a Action) AcceptsScheduleEvent() bool {
-	if a.NameConflict {
+	if a.Kind == "builtin" && !a.AICallable {
 		return false
 	}
 	var params struct {
