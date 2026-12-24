@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/components/wschat"
+	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
 	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
@@ -26,7 +27,8 @@ func TestWhiteboardToolAndScheduleUseExistingChatConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry := buildToolRegistry(nil, runtimeServices{Whiteboard: board})
+	actionRuntime := fixtureActionRuntime(t, func(context.Context, types.ConversationInput) error { return nil })
+	registry := buildToolRegistry(nil, runtimeServices{Whiteboard: board, Actions: actionRuntime})
 	execute := execution.NewDynamic(registry.Handlers)
 	mux := http.NewServeMux()
 	stage := wschat.NewStage(mux, nil, nil, "fixture", screenupdates.Config{Settings: []screenupdates.Setting{board.ScreenSetting()}})
@@ -67,9 +69,10 @@ func TestWhiteboardToolAndScheduleUseExistingChatConnection(t *testing.T) {
 	if got := read(first); got != "[]" {
 		t.Fatal(got)
 	}
-	// 既存の定期スケジュールと同じ JavaScript の呼び出し口。
-	runner := script.New(execute.Execute, func(context.Context, types.ConversationInput) error { return nil }).WithTitle(execute.Title).WithNames(registry.Names)
-	if err := runner.Run(ctx, "fixture", "朝の予定", `set_whiteboard({content:"定期スケジュールの表示"});`); err != nil {
+	// 定期スケジュールと同じアクションの呼び出し口。
+	runner := script.New(execute.Execute, func(context.Context, types.ConversationInput) error { return nil }).WithTitle(execute.Title).WithActions(func(id string) (actions.Action, error) { return actions.ScheduledAction(actionRuntime.List(), id) })
+	action := scheduledFixture(t, actionRuntime, "board_fixture", "朝の予定", `set_whiteboard({content:"定期スケジュールの表示"});`)
+	if err := runner.Run(ctx, "fixture", action.ID, json.RawMessage(`{"source":"schedule"}`), false); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(first); !strings.Contains(got, "定期スケジュールの表示") {

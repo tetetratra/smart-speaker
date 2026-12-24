@@ -122,7 +122,7 @@ func TestMCPAllowHooksThroughConversationAndSchedule(t *testing.T) {
 	services := runtimeServices{AppContext: ctx, Gateway: gw, Deliver: gw.Deliver, History: history, Participants: peers, Plugins: []plugin.Plugin{p}, TTS: selector,
 		Actions: &actions.Runtime{Store: actionStore, Deliver: gw.Deliver}}
 	services.Schedules, err = schedules.New(filepath.Join(dir, "schedules.json"), func(ctx context.Context, d schedules.Delivery) error {
-		return services.Runner.TestWithEvent(ctx, d.ID, d.Name, d.Script, d.Event)
+		return services.Runner.Run(ctx, d.ID, d.ActionID, d.Event, true)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestMCPAllowHooksThroughConversationAndSchedule(t *testing.T) {
 	services.ScheduleStage = schedule.New(services.Schedules)
 	services.Tools = buildToolRegistry(memories, services)
 	executor := execution.NewDynamic(services.Tools.Handlers)
-	services.Runner = script.New(executor.Execute, services.ScheduleStage.Deliver).WithNames(services.Tools.Names)
+	services.Runner = script.New(executor.Execute, services.ScheduleStage.Deliver).WithActions(services.Schedules.ResolveAction)
 	cfg := app.Config{APIKey: "fixture", RealtimeEndpoint: "ws" + strings.TrimPrefix(ai.URL, "http"), Brain: app.BrainConfig{Endpoint: ai.URL, Model: "fixture"}, Memory: app.MemoryConfig{Model: "fixture"}}
 	server, chat, err := buildHTTPServer(cfg, memories, services)
 	if err != nil {
@@ -197,14 +197,15 @@ func TestMCPAllowHooksThroughConversationAndSchedule(t *testing.T) {
 		assertOneCall()
 	}
 	post("/api/actions", `{"name":"lookup_fixture","description":"検索を確認","parameters":{"type":"object","properties":{"collection":{"type":"string"}}},"script":"return probe__lookup(args);","ai_callable":false}`, 201)
-	for _, tc := range []struct {
+	for i, tc := range []struct {
 		script string
 		status int
 	}{
 		{`probe__lookup({collection:"manuals"});`, 200},
 		{`lookup_fixture({collection:"other"});`, 500},
 	} {
-		raw, _ := json.Marshal(map[string]any{"name": "検証用", "script": tc.script, "trigger": map[string]string{"cron": "0 8 * * *", "timezone": "Asia/Tokyo"}})
+		action := scheduledFixture(t, services.Actions, fmt.Sprintf("scheduled_fixture_%d", i), "検証用", tc.script)
+		raw, _ := json.Marshal(map[string]any{"action_id": action.ID, "trigger": map[string]string{"cron": "0 8 * * *", "timezone": "Asia/Tokyo"}})
 		var created struct{ Schedule schedules.Schedule }
 		if err := json.Unmarshal(post("/api/schedules", string(raw), 201), &created); err != nil {
 			t.Fatal(err)

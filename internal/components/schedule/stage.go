@@ -1,6 +1,6 @@
 // Package schedule は、スケジュールをグラフに載せるコンポーネント。
 // 時刻で動くスケジュールに加えて、Gateway から届いた購読可能なイベントで動くスケジュールを動かす。
-// スケジュールの実行結果（開始・remind・ツールの呼び出しと結果・スクリプトの失敗）は、gateway を通さず記録係（conversationrecorder）へ直接送る。
+// スケジュールの実行結果（開始・remind・ツールの呼び出しと結果・アクションの失敗）は、gateway を通さず記録係（conversationrecorder）へ直接送る。
 package schedule
 
 import (
@@ -16,7 +16,7 @@ import (
 )
 
 // Stage はスケジュールのコンポーネント。
-// スクリプトを動かす Runner はコンポーネントより先に作られるので、Stage を先に作って Deliver を渡す。
+// アクションを動かす Runner はコンポーネントより先に作られるので、Stage を先に作って Deliver を渡す。
 type Stage struct {
 	node    *graph.Stage
 	service *schedules.Service
@@ -46,15 +46,6 @@ func (s *Stage) Deliver(ctx context.Context, input types.ConversationInput) erro
 	return nil
 }
 
-// recordPayload は、記録で動いたスクリプトの event 変数に渡す記録の中身。
-type recordPayload struct {
-	Source    string         `json:"source"`
-	Title     string         `json:"title"`
-	Text      string         `json:"text"`
-	Metadata  map[string]any `json:"metadata"`
-	CreatedAt time.Time      `json:"created_at"`
-}
-
 func (s *Stage) run(ctx context.Context) {
 	defer close(s.node.Downstream)
 	go func() {
@@ -63,7 +54,7 @@ func (s *Stage) run(ctx context.Context) {
 			if !ok {
 				return
 			}
-			// Gateway からは、購読スクリプトの実行に必要なイベントだけが届く。
+			// Gateway からは、購読アクションの実行に必要なイベントだけが届く。
 			if input, ok := e.(types.EventScheduleTrigger); ok {
 				s.records.Push(input)
 			}
@@ -94,7 +85,7 @@ func (s *Stage) run(ctx context.Context) {
 }
 
 func (s *Stage) handle(ctx context.Context, record types.EventScheduleTrigger) {
-	payload, err := json.Marshal(recordPayload{Source: record.Source, Title: record.Title, Text: record.Text, Metadata: record.Metadata, CreatedAt: record.CreatedAt})
+	payload, err := json.Marshal(schedules.Event{Source: record.Source, Title: record.Title, Text: record.Text, Metadata: record.Metadata, CreatedAt: record.CreatedAt})
 	if err != nil {
 		log.Printf("スケジュール: 記録の中身を JSON にできません source=%s: %v", record.Source, err)
 		return

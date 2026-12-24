@@ -145,38 +145,44 @@ func TestStoreRejectsNamesSchemasAndRollsBack(t *testing.T) {
 }
 func TestScheduleCollectsNestedFailuresEvenWhenHandled(t *testing.T) {
 	runtime, reg, _ := setup(t)
-	_, err := runtime.Store.Save("", spec("handles_error", `set_whiteboard({content: ""}); return {handled: true};`, false))
+	action, err := runtime.Store.Save("", actions.Spec{Name: "handles_error", Description: "確認", Parameters: json.RawMessage(`{"type":"object","properties":{"event":{"type":"object"}},"required":["event"],"additionalProperties":false}`), Script: `set_whiteboard({content: ""}); return {handled: true};`})
 	if err != nil {
 		t.Fatal(err)
 	}
 	executor := execution.NewDynamic(reg.Handlers)
-	runner := script.New(executor.Execute, runtime.Deliver).WithNames(reg.Names)
-	if err := runner.Run(context.Background(), "s", "確認", `handles_error({text:"確認"});`); err != nil {
+	runner := script.New(executor.Execute, runtime.Deliver).WithActions(func(id string) (actions.Action, error) { return actions.ScheduledAction(runtime.List(), id) })
+	if err := runner.Run(context.Background(), "s", action.ID, json.RawMessage(`{"source":"schedule"}`), false); err != nil {
 		t.Fatal(err)
 	}
-	if err := runner.TestWithEvent(context.Background(), "s", "確認", `handles_error({text:"確認"});`, nil); err == nil || !strings.Contains(err.Error(), "content is required") {
+	if err := runner.Run(context.Background(), "s", action.ID, json.RawMessage(`{"source":"schedule"}`), true); err == nil || !strings.Contains(err.Error(), "content is required") {
 		t.Fatal(err)
 	}
 }
 
 func TestScheduleRecordsActionsInResultOrder(t *testing.T) {
 	for _, code := range []string{
-		`nested_note(args); return nested_note({text: ""});`,
-		`[args, {text: ""}].map(value => nested_note(value)); return {};`,
+		`nested_note({text: args.event.text}); return nested_note({text: ""});`,
+		`[{text:args.event.text}, {text: ""}].map(value => nested_note(value)); return {};`,
 	} {
 		t.Run(code, func(t *testing.T) {
 			runtime, reg, records := setup(t)
 			for _, action := range []actions.Spec{
 				spec("nested_note", `return set_whiteboard({content: args.text});`, false),
-				spec("parent_note", code, false),
+				{Name: "parent_note", Description: "確認", Parameters: json.RawMessage(`{"type":"object","properties":{"event":{"type":"object"}},"required":["event"],"additionalProperties":false}`), Script: code},
 			} {
 				if _, err := runtime.Store.Save("", action); err != nil {
 					t.Fatal(err)
 				}
 			}
 			executor := execution.NewDynamic(reg.Handlers)
-			runner := script.New(executor.Execute, runtime.Deliver).WithNames(reg.Names)
-			if err := runner.TestWithEvent(context.Background(), "s", "呼び出し順の確認", `parent_note({text:"確認"});`, nil); err == nil {
+			runner := script.New(executor.Execute, runtime.Deliver).WithActions(func(id string) (actions.Action, error) { return actions.ScheduledAction(runtime.List(), id) })
+			var parentID string
+			for _, a := range runtime.List() {
+				if a.Name == "parent_note" {
+					parentID = a.ID
+				}
+			}
+			if err := runner.Run(context.Background(), "s", parentID, json.RawMessage(`{"text":"確認"}`), true); err == nil {
 				t.Fatal("空の書き込みが失敗していません")
 			}
 			var calls []types.ConversationInput
@@ -270,5 +276,26 @@ func TestNestedDeliveryFailureIsNotOverwrittenByParentRecord(t *testing.T) {
 	out := call(t, reg, "parent_calls", map[string]any{"text": "確認"})
 	if out["error"] == nil || !strings.Contains(out["error"].(string), "子の記録") {
 		t.Fatal(out)
+	}
+}
+
+func TestShortDescriptionPersistsAndProvidesCommonTitle(t *testing.T) {
+	runtime, reg, _ := setup(t)
+	input := map[string]any{"name": "test_title", "description": "頭脳AI向けの詳しい説明", "short_description": "短い見出し", "parameters": `{"type":"object","properties":{},"additionalProperties":false}`, "script": "return {};", "ai_callable": true}
+	out := call(t, reg, "register_action", input)
+	if out["error"] != nil {
+		t.Fatal(out)
+	}
+	a := runtime.Store.List()[0]
+	if a.ShortDescription != "短い見出し" || a.Description != "頭脳AI向けの詳しい説明" {
+		t.Fatal(a)
+	}
+	executor := execution.NewDynamic(reg.Handlers)
+	if got := executor.Title(a.Name, json.RawMessage(`{}`)); got != "test_title: 短い見出し" {
+		t.Fatal(got)
+	}
+	shown := call(t, reg, "show_action", map[string]any{"name": "test_title"})
+	if shown["action"].(map[string]any)["short_description"] != "短い見出し" {
+		t.Fatal(shown)
 	}
 }

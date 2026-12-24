@@ -1,4 +1,4 @@
-// Package schedules はスケジュールの機能をまとめる。スケジュールの保存と実行時刻の判定、会話中のツール、画面向けの HTTP API を持つ。スクリプトの実行は script パッケージが受け持つ。
+// Package schedules はスケジュールの機能をまとめる。スケジュールの保存と実行時刻の判定、会話中のツール、画面向けの HTTP API を持つ。アクションの実行は既存のスケジュール実行器が受け持つ。
 package schedules
 
 import (
@@ -14,13 +14,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
+	"github.com/tetetratra/smart-speaker/internal/features/actions"
 )
 
 type Spec struct {
-	Name    string  `json:"name"`
-	Script  string  `json:"script"`
-	Trigger Trigger `json:"trigger"`
+	ActionID string  `json:"action_id"`
+	Trigger  Trigger `json:"trigger"`
 }
 type Schedule struct {
 	ID string `json:"id"`
@@ -31,16 +30,30 @@ type Schedule struct {
 	LastError  string    `json:"last_error,omitempty"`
 }
 type Delivery struct {
-	ID, Name, Script string
-	// Event は記録で動いたときの、記録の中身（JSON）。スクリプトの event 変数に渡す。時刻で動いたときは空。
+	ID, ActionID string
+	// Event は発火元の情報。時刻指定も含め、アクションのevent引数に渡す。
 	Event json.RawMessage
 	// Test は、通常のツール操作を行い、ツールの失敗もテスト結果へ返す。
 	Test bool
 }
 
+// Event は購読記録・時刻による起動の共通のイベント情報。
+type Event struct {
+	Source    string         `json:"source"`
+	Title     string         `json:"title"`
+	Text      string         `json:"text"`
+	Metadata  map[string]any `json:"metadata"`
+	CreatedAt time.Time      `json:"created_at"`
+}
+
+func clockEvent(now time.Time) json.RawMessage {
+	data, _ := json.Marshal(Event{Source: "schedule", Metadata: map[string]any{}, CreatedAt: now})
+	return data
+}
+
 var ErrTestExecution = errors.New("スケジュールのテスト実行に失敗しました")
 
-// Test は保存済みのスクリプトを即時実行する。次回日時・実行状態は変更せず、一度きりのスケジュールも残す。
+// Test は紐付くアクションを即時実行する。次回日時・実行状態は変更せず、一度きりのスケジュールも残す。
 func (s *Service) Test(ctx context.Context, id string, event json.RawMessage) error {
 	s.mu.Lock()
 	schedule, ok := s.schedules[id]
@@ -63,14 +76,25 @@ func (s *Service) Test(ctx context.Context, id string, event json.RawMessage) er
 			}
 			payload["title"] = schedule.Trigger.Title
 		}
+		if _, exists := payload["title"]; !exists {
+			payload["title"] = ""
+		}
+		if _, exists := payload["text"]; !exists {
+			payload["text"] = ""
+		}
+		if _, exists := payload["metadata"]; !exists {
+			payload["metadata"] = map[string]any{}
+		}
 		if _, exists := payload["created_at"]; !exists {
 			payload["created_at"] = time.Now().Format(time.RFC3339Nano)
 		}
 		event, _ = json.Marshal(payload)
 	} else if len(event) > 0 {
 		return fmt.Errorf("時刻で動くスケジュールにはeventを指定できません")
+	} else {
+		event = clockEvent(time.Now())
 	}
-	if err := s.run(ctx, Delivery{ID: schedule.ID, Name: schedule.Name, Script: schedule.Script, Event: event, Test: true}); err != nil {
+	if err := s.run(ctx, Delivery{ID: schedule.ID, ActionID: schedule.ActionID, Event: event, Test: true}); err != nil {
 		return fmt.Errorf("%w: %v", ErrTestExecution, err)
 	}
 	return nil
@@ -82,7 +106,24 @@ type Service struct {
 	schedules map[string]Schedule
 	deliver   func(context.Context, Delivery) error
 	// sources は trigger.source に指定できる記録の Source と説明。main が購読可能な記録を送る側と揃える。
-	sources map[string]string
+	sources    map[string]string
+	actionList func() []actions.Action
+}
+
+// SetActions はアクションの既存一覧を参照する。保存形式にはアクションのIDだけを持つ。
+func (s *Service) SetActions(list func() []actions.Action) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.actionList = list
+}
+func (s *Service) ResolveAction(id string) (actions.Action, error) {
+	s.mu.Lock()
+	list := s.actionList
+	s.mu.Unlock()
+	if list == nil {
+		return actions.Action{}, fmt.Errorf("アクション一覧を利用できません")
+	}
+	return actions.ScheduledAction(list(), id)
 }
 
 // SetSources は trigger.source に指定できる記録の Source を設定する。
@@ -155,13 +196,9 @@ func New(path string, deliver func(context.Context, Delivery) error) (*Service, 
 	return s, nil
 }
 func validate(spec Spec, now time.Time, creating bool) (Spec, error) {
-	spec.Name = strings.TrimSpace(spec.Name)
-	spec.Script = strings.TrimSpace(spec.Script)
-	if spec.Name == "" || len(spec.Name) > 240 || spec.Script == "" || len(spec.Script) > 32768 {
-		return spec, fmt.Errorf("名前は1〜240バイト、スクリプトは1〜32768バイトで指定してください")
-	}
-	if _, err := script.Compile(spec.Script); err != nil {
-		return spec, fmt.Errorf("スクリプトの構文: %w", err)
+	spec.ActionID = strings.TrimSpace(spec.ActionID)
+	if spec.ActionID == "" {
+		return spec, fmt.Errorf("action_idを指定してください")
 	}
 	if spec.Trigger.Timezone == "" {
 		spec.Trigger.Timezone = "Asia/Tokyo"
@@ -227,6 +264,9 @@ func (s *Service) Create(spec Spec, now time.Time) (Schedule, error) {
 	if err := s.checkSource(spec); err != nil {
 		return Schedule{}, err
 	}
+	if _, err := s.ResolveAction(spec.ActionID); err != nil {
+		return Schedule{}, err
+	}
 	next, _ := spec.Trigger.next(now, false)
 	schedule := Schedule{ID: uuid.NewString(), Spec: spec, NextRunAt: next, LastStatus: "scheduled"}
 	s.mu.Lock()
@@ -247,6 +287,9 @@ func (s *Service) Update(id string, spec Spec, now time.Time) (Schedule, error) 
 		return Schedule{}, err
 	}
 	if err := s.checkSource(spec); err != nil {
+		return Schedule{}, err
+	}
+	if _, err := s.ResolveAction(spec.ActionID); err != nil {
 		return Schedule{}, err
 	}
 	next, _ := spec.Trigger.next(now, false)
@@ -329,10 +372,10 @@ func (s *Service) RunDue(ctx context.Context, now time.Time) error {
 	s.mu.Unlock()
 	// 実行済みの状態を先に保存し、再起動で同じ一度きりのスケジュールを繰り返さない。
 	for _, schedule := range due {
-		err := s.run(ctx, Delivery{ID: schedule.ID, Name: schedule.Name, Script: schedule.Script})
+		err := s.run(ctx, Delivery{ID: schedule.ID, ActionID: schedule.ActionID, Event: clockEvent(now)})
 		if err != nil && schedule.Trigger.Cron == "" {
 			// 削除済みの一度きりのスケジュールは一覧に残らないため、実行履歴に加えてログにも出す。
-			fmt.Fprintf(os.Stderr, "スケジュールの実行失敗 id=%s name=%s: %v\n", schedule.ID, schedule.Name, err)
+			fmt.Fprintf(os.Stderr, "スケジュールの実行失敗 id=%s action_id=%s: %v\n", schedule.ID, schedule.ActionID, err)
 		}
 		if saveErr := s.finish(schedule.ID, now, err); saveErr != nil {
 			return saveErr
@@ -364,7 +407,7 @@ func (s *Service) HandleRecord(ctx context.Context, source, title string, payloa
 	}
 	s.mu.Unlock()
 	for _, schedule := range matched {
-		err := s.run(ctx, Delivery{ID: schedule.ID, Name: schedule.Name, Script: schedule.Script, Event: payload})
+		err := s.run(ctx, Delivery{ID: schedule.ID, ActionID: schedule.ActionID, Event: payload})
 		if saveErr := s.finish(schedule.ID, now, err); saveErr != nil {
 			return saveErr
 		}
@@ -374,7 +417,7 @@ func (s *Service) HandleRecord(ctx context.Context, source, title string, payloa
 
 func (s *Service) run(ctx context.Context, delivery Delivery) error {
 	if s.deliver == nil {
-		return fmt.Errorf("スクリプトの実行経路がありません")
+		return fmt.Errorf("アクションの実行経路がありません")
 	}
 	return s.deliver(ctx, delivery)
 }

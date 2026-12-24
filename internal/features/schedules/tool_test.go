@@ -12,60 +12,18 @@ import (
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
-
-	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
-	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-func TestScriptExamplesRunWithDocumentedToolResults(t *testing.T) {
-	for _, tt := range []struct {
-		name, source, event string
-		tools               []string
-		reminders           int
-	}{
-		{"直接実行", directScriptExample, "", []string{"set_whiteboard"}, 0},
-		{"リマインダー", remindScriptExample, "", nil, 1},
-		{"28度以上", temperatureScriptExample, `{"metadata":{"temperature":28}}`, []string{"set_whiteboard"}, 1},
-		{"28度未満", temperatureScriptExample, `{"metadata":{"temperature":27.9}}`, nil, 0},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			for _, operation := range []string{"register_schedule", "update_schedule"} {
-				description := (&Tool{Operation: operation}).Definition()["description"].(string)
-				if !strings.Contains(description, tt.source) {
-					t.Fatal("実行した例がツール説明にありません", operation)
-				}
-			}
-			var called []string
-			reminders := 0
-			runner := script.New(func(_ context.Context, req types.ToolRequest) types.ToolResultRecord {
-				if req.Name == "remind" {
-					reminders++
-					return types.ToolResultRecord{Output: json.RawMessage(`{"accepted":true}`)}
-				}
-				called = append(called, req.Name)
-				var result map[string]any
-				switch req.Name {
-				case "set_whiteboard":
-					result = map[string]any{"updated": true}
-				default:
-					t.Fatal("例が未定義ツールを呼びました", req.Name)
-				}
-				output, _ := json.Marshal(result)
-				return types.ToolResultRecord{Output: output}
-			}, func(_ context.Context, message types.ConversationInput) error {
-				if message.ModelShouldRespond {
-					reminders++
-				}
-				return nil
-			})
-			runner.WithNames(func() []string { return []string{"set_whiteboard", "remind"} })
-			if err := runner.RunWithEvent(context.Background(), "example", "説明例", tt.source, json.RawMessage(tt.event)); err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(called, tt.tools) || reminders != tt.reminders {
-				t.Fatalf("呼出し=%v 通知=%d", called, reminders)
-			}
-		})
+func TestScheduleDefinitionDescribesEventArgument(t *testing.T) {
+	for _, operation := range []string{"register_schedule", "update_schedule"} {
+		def := (&Tool{Operation: operation}).Definition()
+		if !strings.Contains(def["description"].(string), "args.event") {
+			t.Fatal(def)
+		}
+		props := def["parameters"].(map[string]any)["properties"].(map[string]any)
+		if props["action_id"] == nil || props["script"] != nil || props["name"] != nil {
+			t.Fatal(props)
+		}
 	}
 }
 
@@ -97,15 +55,15 @@ func TestToolTriggerSchemaAndPersistence(t *testing.T) {
 			} {
 				t.Run(tt.name, func(t *testing.T) {
 					path := filepath.Join(t.TempDir(), "schedules.json")
-					service, err := New(path, nil)
+					service, err := newTestService(path, nil)
 					if err != nil {
 						t.Fatal(err)
 					}
 					service.SetSources(map[string]string{"user_location": "居場所"})
 					tool := &Tool{Service: service, Operation: operation}
-					args := map[string]any{"name": "変更後", "script": directScriptExample}
+					args := map[string]any{"action_id": "second"}
 					if operation == "update_schedule" {
-						schedule, err := service.Create(Spec{Name: "変更前", Script: remindScriptExample, Trigger: Trigger{AfterSeconds: 120}}, time.Now())
+						schedule, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{AfterSeconds: 120}}, time.Now())
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -148,12 +106,12 @@ func TestToolTriggerSchemaAndPersistence(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					restored, err := New(path, nil)
+					restored, err := newTestService(path, nil)
 					if err != nil {
 						t.Fatal(err)
 					}
 					schedules := restored.List()
-					if len(schedules) != 1 || schedules[0].Name != "変更後" {
+					if len(schedules) != 1 || schedules[0].ActionID != "second" {
 						t.Fatalf("保存結果=%+v", schedules)
 					}
 					want := tt.want
@@ -192,14 +150,14 @@ func TestToolTriggerEventRequiresAvailableSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := map[string]any{"name": "スケジュール", "script": directScriptExample, "trigger": map[string]any{"type": "event", "source": "user_location"}}
+	args := map[string]any{"action_id": "first", "trigger": map[string]any{"type": "event", "source": "user_location"}}
 	if err := resolved.Validate(args); err == nil {
 		t.Fatal("購読元がないのにeventを受理しました")
 	}
 }
 
 func TestScheduleToolsMeetStrictSchemaRequirements(t *testing.T) {
-	service, err := New(filepath.Join(t.TempDir(), "schedules.json"), nil)
+	service, err := newTestService(filepath.Join(t.TempDir(), "schedules.json"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,9 +200,9 @@ func TestScheduleToolsMeetStrictSchemaRequirements(t *testing.T) {
 // test_scheduleが、eventの文字列をスケジュールのテスト実行へ渡し、失敗をエラーとして返すことを確認する。
 func TestTestScheduleTool(t *testing.T) {
 	var delivered []Delivery
-	service, err := New(filepath.Join(t.TempDir(), "schedules.json"), func(_ context.Context, d Delivery) error {
+	service, err := newTestService(filepath.Join(t.TempDir(), "schedules.json"), func(_ context.Context, d Delivery) error {
 		delivered = append(delivered, d)
-		if d.Script == `throw new Error("失敗")` {
+		if d.ActionID == "failed" {
 			return errors.New("実行エラー")
 		}
 		return nil
@@ -253,15 +211,15 @@ func TestTestScheduleTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	service.SetSources(map[string]string{"user_location": "居場所"})
-	timed, err := service.Create(Spec{Name: "消灯", Script: `toolcall("light", {})`, Trigger: Trigger{AfterSeconds: 3600}}, time.Now())
+	timed, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{AfterSeconds: 3600}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	eventSchedule, err := service.Create(Spec{Name: "帰宅", Script: `event.metadata.place`, Trigger: Trigger{Source: "user_location"}}, time.Now())
+	eventSchedule, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{Source: "user_location"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	failed, err := service.Create(Spec{Name: "失敗", Script: `throw new Error("失敗")`, Trigger: Trigger{Cron: "0 9 * * *"}}, time.Now())
+	failed, err := service.Create(Spec{ActionID: "failed", Trigger: Trigger{Cron: "0 9 * * *"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
-func TestRegistryInspectionToolsRequireNames(t *testing.T) {
+func TestRegistryInspectionToolsRequireIdentifiers(t *testing.T) {
 	store, err := actions.New(filepath.Join(t.TempDir(), "actions.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -43,10 +43,14 @@ func TestRegistryInspectionToolsRequireNames(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := resolved.Validate(map[string]any{"name": "対象の名前"}); err != nil {
+			key := "name"
+			if name == "show_schedule" {
+				key = "id"
+			}
+			if err := resolved.Validate(map[string]any{key: "対象の識別子"}); err != nil {
 				t.Fatal(err)
 			}
-			for _, args := range []map[string]any{{}, {"name": 1}, {"name": "対象", "id": "余分な項目"}} {
+			for _, args := range []map[string]any{{}, {key: 1}, {key: "対象", "extra": "余分な項目"}} {
 				if err := resolved.Validate(args); err == nil {
 					t.Fatal("不正な引数をスキーマが受理しました", args)
 				}
@@ -63,7 +67,17 @@ func TestScheduleListAndShowThroughAIExecutor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := New(Config{Schedules: service})
+	store, err := actions.New(filepath.Join(t.TempDir(), "actions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	action, err := store.Save("", actions.Spec{Name: "schedule_fixture", Description: "確認用", ShortDescription: "確認用の予定", Parameters: json.RawMessage(`{"type":"object","properties":{"event":{"type":"object"}},"required":["event"]}`), Script: `throw new Error("参照だけ");`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := &actions.Runtime{Store: store}
+	service.SetActions(runtime.List)
+	reg := New(Config{Schedules: service, Actions: runtime})
 	executor := execution.NewDynamic(reg.AIHandlers)
 	call := func(name string, args map[string]any) map[string]any {
 		t.Helper()
@@ -79,15 +93,16 @@ func TestScheduleListAndShowThroughAIExecutor(t *testing.T) {
 		return out
 	}
 	registered := call("register_schedule", map[string]any{
-		"name": "確認用の予定", "script": "throw new Error('参照だけ');",
-		"trigger": map[string]any{"type": "after", "seconds": 3600},
+		"action_id": action.ID,
+		"trigger":   map[string]any{"type": "after", "seconds": 3600},
 	})["schedule"]
 	listed := call("list_schedules", map[string]any{})
-	if !reflect.DeepEqual(listed["schedules"], []any{"確認用の予定"}) {
+	rows := listed["schedules"].([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["description"] != "確認用の予定" {
 		t.Fatal(listed)
 	}
-	shown := call("show_schedule", map[string]any{"name": listed["schedules"].([]any)[0]})
-	if !reflect.DeepEqual(shown["schedules"], []any{registered}) {
+	shown := call("show_schedule", map[string]any{"id": rows[0].(map[string]any)["id"]})
+	if !reflect.DeepEqual(shown["schedule"], registered) {
 		t.Fatal(shown)
 	}
 }

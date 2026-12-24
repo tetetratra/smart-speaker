@@ -62,6 +62,10 @@ func TestScreenOperationsAreSavedAndBroadcastWithoutStartingAI(t *testing.T) {
 		t.Fatal(err)
 	}
 	gw := gateway.New()
+	fixtureRuntime := fixtureActionRuntime(t, gw.Deliver)
+	firstAction := scheduledFixture(t, fixtureRuntime, "first_fixture", "検証用スケジュール", `1 + 1;`)
+	secondAction := scheduledFixture(t, fixtureRuntime, "second_fixture", "変更後のスケジュール", `1 + 1;`)
+	jobs.SetActions(fixtureRuntime.List)
 	volume, err := playbackvolume.New(plugin.Deps{Deliver: gw.Deliver})
 	if err != nil {
 		t.Fatal(err)
@@ -193,14 +197,14 @@ func TestScreenOperationsAreSavedAndBroadcastWithoutStartingAI(t *testing.T) {
 	expectRecord("メモリ編集", "編集後のメモリ")
 	request("DELETE", "/api/memories/"+item.ID, "", 204)
 	expectRecord("メモリ削除", "編集後のメモリ")
-	spec := `{"name":"検証用スケジュール","script":"1 + 1;","trigger":{"cron":"0 8 * * *","timezone":"Asia/Tokyo"}}`
+	spec := `{"action_id":"` + firstAction.ID + `","trigger":{"cron":"0 8 * * *","timezone":"Asia/Tokyo"}}`
 	result = request("POST", "/api/schedules", spec, 201)
 	if err := json.Unmarshal(result["schedule"], &item); err != nil {
 		t.Fatal(err)
 	}
-	expectRecord("スケジュール追加", "検証用スケジュール")
-	request("PUT", "/api/schedules/"+item.ID, strings.Replace(spec, "検証用スケジュール", "変更後のスケジュール", 1), 200)
-	expectRecord("スケジュール編集", "変更後のスケジュール")
+	expectRecord("スケジュール追加", firstAction.ID)
+	request("PUT", "/api/schedules/"+item.ID, strings.Replace(spec, firstAction.ID, secondAction.ID, 1), 200)
+	expectRecord("スケジュール編集", secondAction.ID)
 	request("POST", "/api/schedules/"+item.ID+"/test", `{}`, 200)
 	expectRecord("スケジュールのテスト", item.ID)
 	request("DELETE", "/api/schedules/"+item.ID, "", 204)

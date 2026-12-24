@@ -238,7 +238,7 @@ flowchart LR
     rtOut["realtime-response<br/>Realtime連携（読み上げ）"]
     toolset["ツール<br/>（下の図）"]
     scheduler["schedule<br/>スケジュール"]
-    runner("script.Runner<br/>スクリプト実行")
+    runner("script.Runner<br/>アクション実行")
     memoryCreator("memory.CreatorHook<br/>古い会話のメモリ化")
     gateway["gateway<br/>グラフの外との境目"]
     userAPI("本人の文字・画像投稿<br/>POST /api/conversation/user")
@@ -293,8 +293,8 @@ flowchart LR
     flow -->|"EventGenerationChanged<br/>割り込みによる中断の記録を依頼<br/>EventResponseRequest<br/>読み上げる本文・読み上げない補足<br/>EventVoiceTurnSettled<br/>音声発話への対応終了"| rtOut
     recorder -->|"EventConversationInput<br/>応答を求めない本人の文字入力だけ参考情報にする"| rtOut
     flow -->|"EventScheduleTrigger<br/>購読条件に使うデータ"| scheduler
-    scheduler -->|"スケジュールのスクリプトを実行"| runner
-    runner -->|"アクションの呼び出しと結果・スクリプトの失敗"| scheduler
+    scheduler -->|"紐付いたアクションをevent引数で実行"| runner
+    runner -->|"アクションの呼び出しと結果・失敗"| scheduler
     scheduler -->|"EventConversationInput<br/>開始・結果・失敗・remind"| recorder
     toolset -->|"Deliver<br/>Claude Code・Codex・シェルの通知<br/>publish_event のイベント<br/>会話からの remind の対応依頼<br/>過去の画像の再添付"| gateway
     externalEventsAPI -->|"Deliver<br/>任意のイベント名・ペイロード（応答不要）"| gateway
@@ -323,7 +323,7 @@ flowchart LR
 flowchart LR
     brain["brain<br/>頭脳AI"]
     scheduler["schedule<br/>スケジュール"]
-    runner("script.Runner<br/>スクリプト実行")
+    runner("script.Runner<br/>アクション実行")
     gateway["gateway<br/>グラフの外との境目"]
 
     claudeCodeTool["【Claude Code】<br/>ask_claude_code<br/>answer_claude_code_permission<br/>cancel_claude_code<br/>list_claude_code_sessions<br/>read_claude_code_session<br/>（agentbridge.Service）"]
@@ -383,7 +383,7 @@ flowchart LR
     executor --> memoryTool & wakeModeTool & ttsTool & themeTool & displayTool & volumeTool
     executor --> scheduleTool & historyQueryTool & historyImageTool & sendTextTool & eventTool & remindTool
     executor --> actionTool & customAction & navigationTool & whiteboardTool
-    scheduler -->|"スケジュールのスクリプトを実行"| runner
+    scheduler -->|"紐付いたアクションをevent引数で実行"| runner
     runner -->|"スクリプトからのツール呼び出し"| executor
 
     claudeCodeTool & codexTool <==>|"HTTP<br/>依頼・承認・取消・参照"| agentBridge
