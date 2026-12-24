@@ -40,3 +40,8 @@ export function keepsArrowKey(tag: string, type: string, editable: boolean, dire
   }
   return true
 }
+
+export function atTextEdge(direction: Direction, start: number | null, end: number | null, length: number): boolean {
+  if (start === null || end === null || start !== end) return false
+  return direction === 'ArrowLeft' ? start === 0 : direction === 'ArrowRight' && end === length
+}
