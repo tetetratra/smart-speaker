@@ -3,7 +3,7 @@ import { executableActions } from './availability.ts'
 
 // スケジュールは全てeventオブジェクトだけを渡す。サーバーでも同じ定義を検証する。
 export function acceptsScheduleEvent(action: Action): boolean {
-  if (action.kind === 'builtin' && !action.ai_callable) return false
+  if (action.name_conflict) return false
   const p = action.parameters
   const fields = p.properties
   if (p.type !== 'object' || !fields || typeof fields !== 'object' || Array.isArray(fields)) return false

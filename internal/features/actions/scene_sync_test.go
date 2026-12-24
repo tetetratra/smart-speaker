@@ -29,7 +29,8 @@ type sceneFixture struct {
 	name      string
 }
 
-func (f *sceneFixture) Name() string { return f.name }
+func (f *sceneFixture) Name() string     { return f.name }
+func (f *sceneFixture) AICallable() bool { return false }
 func (f *sceneFixture) Definition() map[string]any {
 	params := map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}
 	if f.name == "switchbot_execute_scene" {
@@ -116,15 +117,40 @@ func TestSceneSyncUsesExistingActionAndScheduleAPI(t *testing.T) {
 	}
 	first := find("switchbot_scene_1_a")
 	second := find("switchbot_scene_2_b")
-	if first.ID == "" || second.ID == "" || first.ShortDescription != "照明" || first.AICallable || !reflect.DeepEqual(first.Tags, []string{"SwitchBotシーン"}) {
+	if first.ID == "" || second.ID == "" || first.ShortDescription != "照明" || !first.AICallable || !reflect.DeepEqual(first.Tags, []string{"SwitchBotシーン"}) {
 		t.Fatal(first, second)
+	}
+	// 頭脳AIにはシーンごとのアクションだけが直接公開される。
+	if _, present := reg.AIHandlers()[first.Name]; !present {
+		t.Fatal("生成したシーンがAIに公開されません")
+	}
+	for _, name := range []string{"switchbot_list_scenes", "switchbot_execute_scene"} {
+		if _, ok := reg.AIHandlers()[name]; ok {
+			t.Fatal("下位ツールがAIに公開されています", name)
+		}
+		if _, ok := reg.Handlers()[name]; !ok {
+			t.Fatal("下位ツールを通常の経路で実行できません", name)
+		}
+	}
+	called := false
+	for _, raw := range reg.Definitions() {
+		name := raw.(map[string]any)["name"]
+		if name == first.Name {
+			called = true
+		}
+		if name == "switchbot_list_scenes" || name == "switchbot_execute_scene" {
+			t.Fatal("下位定義がAIに公開されています", name)
+		}
+	}
+	if !called {
+		t.Fatal("生成済みシーンの定義がAIに渡っていません")
 	}
 	if got := run(); got.Code != 200 || find(first.Name).ID != first.ID || len(store.List()) != 4 {
 		t.Fatal(got.Code, got.Body.String(), store.List())
 	}
 	// 追加タグや公開設定はシーン名が変わっても保持する。
 	first.Tags = append(first.Tags, "生活")
-	first.AICallable = true
+	first.AICallable = false
 	if _, err := store.Save(first.ID, first.Spec); err != nil {
 		t.Fatal(err)
 	}
@@ -133,12 +159,22 @@ func TestSceneSyncUsesExistingActionAndScheduleAPI(t *testing.T) {
 		t.Fatal(got.Code, got.Body.String())
 	}
 	renamed := find(first.Name)
-	if renamed.ID != first.ID || renamed.ShortDescription != "照明（新）" || !renamed.AICallable || !reflect.DeepEqual(renamed.Tags, []string{"SwitchBotシーン", "生活"}) || find(second.Name).ID != "" || find("switchbot_scene_3_c").ID == "" || find(unrelated.Name).ID != unrelated.ID {
+	if renamed.ID != first.ID || renamed.ShortDescription != "照明（新）" || renamed.AICallable || !reflect.DeepEqual(renamed.Tags, []string{"SwitchBotシーン", "生活"}) || find(second.Name).ID != "" || find("switchbot_scene_3_c").ID == "" || find(unrelated.Name).ID != unrelated.ID {
 		t.Fatal(store.List())
 	}
 	if len(execute.executed) != 0 {
 		t.Fatal("同期が実際のシーンを実行した", execute.executed)
 	}
+	third := find("switchbot_scene_3_c")
+	if !third.AICallable {
+		t.Fatal("新たに同期したシーンがAI非公開です", third)
+	}
+	aiResult := call(t, reg, third.Name, map[string]any{})
+	if aiResult["completed"] != true || !reflect.DeepEqual(execute.executed, []string{"テレビ"}) {
+		t.Fatal("頭脳AIからのシーン実行が失敗", aiResult)
+	}
+	execute.executed = nil
+
 	// 生成後はリモコン専用経路なしで通常の手動実行ができる。
 	if got := req("POST", "/api/actions/"+renamed.ID+"/execute", `{}`); got.Code != 200 {
 		t.Fatal(got.Code, got.Body.String())

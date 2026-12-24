@@ -25,8 +25,9 @@ type Spec struct {
 	AICallable       bool            `json:"ai_callable"`
 }
 type Action struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
+	ID           string `json:"id"`
+	Kind         string `json:"kind"`
+	NameConflict bool   `json:"name_conflict,omitempty"`
 	Spec
 }
 type Store struct {

@@ -36,7 +36,7 @@ function spec(scene, name, previous) {
     parameters: parameters,
     script: sceneScript(scene),
     tags: previous ? [...previous.tags] : [tag],
-    ai_callable: previous ? previous.ai_callable : false,
+    ai_callable: previous ? previous.ai_callable : true,
   };
 }
 
