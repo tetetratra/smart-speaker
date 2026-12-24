@@ -70,6 +70,11 @@ textarea, input, select {
   background: var(--live-panel);
   color: var(--live-text);
 }
+/* リモコンではポインターがないため、方向キーで選んだ部品を常に示す。 */
+.remote-navigation :focus {
+  outline: 3px solid var(--live-toggle-on);
+  outline-offset: 2px;
+}
 .live-control-btn,
 .live-admin-btn {
   border-radius: 999px;
