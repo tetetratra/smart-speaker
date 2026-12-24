@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -23,8 +24,11 @@ func TestSubscribableRecordRunsMatchingSchedule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.SetActions(func() []actions.Action {
+		return []actions.Action{{ID: "test", Kind: "custom", Spec: actions.Spec{Name: "test", Parameters: json.RawMessage(`{"type":"object","properties":{"event":{"type":"object"}},"required":["event"]}`)}}}
+	})
 	service.SetSources(map[string]string{"user_location": "場所が変わった"})
-	if _, err := service.Create(schedules.Spec{Name: "帰宅", Script: `remind("x")`, Trigger: schedules.Trigger{Source: "user_location", Title: "自宅"}}, time.Now()); err != nil {
+	if _, err := service.Create(schedules.Spec{ActionID: "test", Trigger: schedules.Trigger{Source: "user_location", Title: "自宅"}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	s := New(service)

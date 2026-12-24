@@ -23,7 +23,7 @@ test('日時を月日・曜日・時刻にする', () => {
 })
 
 test('実行のきっかけと説明を決める', () => {
-  const schedule = (trigger: Schedule['trigger']): Schedule => ({ id: 'j', name: 'n', script: '', trigger, last_status: '' })
+  const schedule = (trigger: Schedule['trigger']): Schedule => ({ id: 'j', action_id: 'n', trigger, last_status: '' })
   assert.equal(describeTrigger(schedule({ cron: '0 8 * * *' })), '毎日 8:00')
   assert.equal(describeTrigger(schedule({ source: 'temperature' })), '記録: temperature')
   assert.equal(describeTrigger(schedule({ source: 'external_event', title: 'user_location' })), '記録: external_event / user_location')
@@ -34,7 +34,7 @@ test('実行のきっかけと説明を決める', () => {
 })
 
 test('発火条件で分類し、繰り返しは次回日付や曜日を問わず時刻順にする', () => {
-  const schedule = (id: string, trigger: Schedule['trigger'], next_run_at?: string): Schedule => ({ id, name: id, script: '', trigger, next_run_at, last_status: '' })
+  const schedule = (id: string, trigger: Schedule['trigger'], next_run_at?: string): Schedule => ({ id, action_id: id, trigger, next_run_at, last_status: '' })
   const schedules = [
     schedule('場所', { source: 'user_location' }),
     schedule('19時', { cron: '0 19 * * 1-5' }),
@@ -51,7 +51,7 @@ test('発火条件で分類し、繰り返しは次回日付や曜日を問わ�
 })
 
 test('複数時刻・範囲・間隔指定のcronは最初の時刻で比較し、同時刻は発火条件で揃える', () => {
-  const schedule = (cron: string): Schedule => ({ id: cron, name: cron, script: '', trigger: { cron }, last_status: '' })
+  const schedule = (cron: string): Schedule => ({ id: cron, action_id: cron, trigger: { cron }, last_status: '' })
   const schedules = ['30 9,8 * * *', '*/15 9-17 * * *', '0 10 * * *', '0 9 * * 1-5', '0 9 * * *'].map(schedule)
   assert.deepEqual(schedules.sort(compareSchedules).map(j => j.id), ['30 9,8 * * *', '*/15 9-17 * * *', '0 9 * * *', '0 9 * * 1-5', '0 10 * * *'])
 })

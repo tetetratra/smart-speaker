@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react'
 import { PageLayout } from '../../shared/ui/PageLayout'
+import { listActions, type Action } from '../actions/api'
+import { scheduleActions, actionDisplayDescription } from '../actions/schedule'
 import { HTTPError } from '../../shared/backend'
 import { createSchedule, deleteSchedule, listSchedules, testSchedule, updateSchedule, type TriggerSource, type Schedule, type ScheduleSpec } from './api'
-import { compareSchedules, describeTrigger, formatDateTime, triggerKind } from './trigger'
+import { compareSchedules, describeTrigger, triggerKind } from './trigger'
 import './ScheduleScreen.css'
 
 // スケジュールを一覧・追加・編集・削除する画面。開いたときと「更新」を押したときに一覧を取得する。
 export function ScheduleScreen({ onBack }: { onBack: () => void }) {
   const [schedules, setSchedules] = useState<Schedule[]>([])
+  const [actions, setActions] = useState<Action[]>([])
   const [sources, setSources] = useState<TriggerSource[]>([])
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
@@ -16,11 +19,12 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
   const [tester, setTester] = useState<{ schedule: Schedule; eventJSON: string }>()
   useEffect(() => {
     const controller = new AbortController()
-    listSchedules(controller.signal)
-      .then((data) => {
+    Promise.all([listSchedules(controller.signal), listActions(controller.signal)])
+      .then(([data, actionData]) => {
         if (controller.signal.aborted) return
         setSchedules(data.schedules)
         setSources(data.sources)
+        setActions(actionData.actions)
         setError('')
       })
       .catch((err) => {
@@ -46,8 +50,13 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
     const { id, spec } = target
     void mutate(() => id ? updateSchedule(id, spec) : createSchedule(spec))
   }
+  const eligibleActions = scheduleActions(actions)
+  const describeAction = (id: string) => {
+    const action = actions.find(a => a.id === id)
+    return action ? actionDisplayDescription(action) : `未登録のアクション（${id}）`
+  }
   const remove = (schedule: Schedule) => {
-    if (window.confirm(`「${schedule.name}」を削除しますか？`)) void mutate(() => deleteSchedule(schedule.id))
+    if (window.confirm(`「${describeAction(schedule.action_id)}」を削除しますか？`)) void mutate(() => deleteSchedule(schedule.id))
   }
   const runTest = async (schedule: Schedule, event?: Record<string, unknown>) => {
     setPending(true)
@@ -77,10 +86,9 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
         <div className="schedules-header">
           <h1>{editor ? (editor.id ? 'スケジュールを編集' : 'スケジュールを追加') : 'スケジュール'}</h1>
           {!editor && <button className="schedule-btn plain" onClick={() => setRevision(value => value + 1)}>更新</button>}
-          {!editor && <button className="schedule-btn primary" onClick={() => setEditor({ spec: { name: '', script: '', trigger: { cron: '0 8 * * 1-5', timezone: 'Asia/Tokyo' } } })}>追加</button>}
+          {!editor && <button className="schedule-btn primary" onClick={() => setEditor({ spec: { action_id: '', trigger: { cron: '0 8 * * 1-5', timezone: 'Asia/Tokyo' } } })}>追加</button>}
         </div>
-        {!editor && <p className="schedules-hint">AIに「10分後に起こして」「平日8時に処理して。音声通知は不要」などと依頼して登録できます。日時指定のスケジュールは実行後に削除されます。</p>}
-        {editor?.id && <p className="schedules-hint">テストは保存済みのスクリプトを今すぐ実行します。家電操作や音声通知も実行されます。次回の実行日時は変わりません。</p>}
+        {editor?.id && <p className="schedules-hint">テストは紐付けたアクションを今すぐ実行します。家電操作や音声通知も実行されます。次回の実行日時は変わりません。</p>}
         {error && <p role="alert" className="schedule-error">{error}</p>}
         {tester && <form className="schedule-card schedule-editor" onSubmit={event => {
           event.preventDefault()
@@ -92,7 +100,7 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
             setError(err instanceof Error ? err.message : '有効なJSONを入力してください')
           }
         }}>
-          <strong>「{tester.schedule.name}」をテスト</strong>
+          <strong>「{describeAction(tester.schedule.action_id)}」をテスト</strong>
           <label>テスト用イベント（metadataに場所や温度などの条件を入力）<textarea required className="schedule-script-input" rows={8} value={tester.eventJSON} onChange={event => setTester({ ...tester, eventJSON: event.currentTarget.value })} /></label>
           <div className="schedule-actions end">
             <button type="button" className="schedule-btn plain" disabled={pending} onClick={() => setTester(undefined)}>キャンセル</button>
@@ -100,8 +108,6 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
           </div>
         </form>}
         {editor && <form className="schedule-card schedule-editor" onSubmit={event => { event.preventDefault(); save(editor) }}>
-          <label>名前<input required value={editor.spec.name} onChange={event => patchSpec({ name: event.currentTarget.value })} /></label>
-          <label>スクリプト<textarea className="schedule-script-input" required rows={6} value={editor.spec.script} onChange={event => patchSpec({ script: event.currentTarget.value })} /></label>
           <label>実行のきっかけ<select value={triggerKind(editor.spec.trigger)} onChange={event => { const kind = event.currentTarget.value; patchSpec({ trigger: kind === 'cron' ? { cron: '0 8 * * 1-5', timezone: 'Asia/Tokyo' } : kind === 'source' ? { source: sources[0]?.name ?? '' } : { at: '' } }) }}><option value="cron">繰り返し（cron）</option><option value="at">日時指定（1回）</option><option value="source">記録が届いたとき</option></select></label>
           {triggerKind(editor.spec.trigger) === 'source' ? <><label>記録の種類<select required value={editor.spec.trigger.source ?? ''} onChange={event => patchSpec({ trigger: { source: event.currentTarget.value } })}>
             <option value="" disabled>選んでください</option>
@@ -113,13 +119,18 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
             <label>cron（分 時 日 月 曜日）<input required value={editor.spec.trigger.cron} onChange={event => patchSpec({ trigger: { ...editor.spec.trigger, cron: event.currentTarget.value } })} /></label>
             <label>タイムゾーン<input required value={editor.spec.trigger.timezone ?? 'Asia/Tokyo'} onChange={event => patchSpec({ trigger: { ...editor.spec.trigger, timezone: event.currentTarget.value } })} /></label>
           </> : <label>日時（例: 2026-11-10T08:00:00+09:00）<input required value={editor.spec.trigger.at ?? ''} onChange={event => patchSpec({ trigger: { at: event.currentTarget.value } })} /></label>}
+          <label>実行するアクション<select required value={editor.spec.action_id} onChange={event => patchSpec({ action_id: event.currentTarget.value })}>
+            <option value="" disabled>event引数を持つアクションを選んでください</option>
+            {eligibleActions.map(a => <option key={a.id} value={a.id}>{actionDisplayDescription(a)}（{a.name}）</option>)}
+            {editor.spec.action_id && !eligibleActions.some(a => a.id === editor.spec.action_id) && <option value={editor.spec.action_id} disabled>紐付けできないアクション（{describeAction(editor.spec.action_id)}）</option>}
+          </select></label>
           <div className="schedule-actions end">
             {editor.id && <>
               <button type="button" className="schedule-btn plain" disabled={pending} onClick={() => startTest(schedules.find(schedule => schedule.id === editor.id)!)}>テスト</button>
               <button type="button" className="schedule-btn danger" disabled={pending} onClick={() => remove(schedules.find(schedule => schedule.id === editor.id)!)}>削除</button>
             </>}
             <button type="button" className="schedule-btn plain" disabled={pending} onClick={() => { setEditor(undefined); setTester(undefined); setError('') }}>一覧に戻る</button>
-            <button className="schedule-btn primary" disabled={pending}>保存</button>
+            <button className="schedule-btn primary" disabled={pending || !eligibleActions.some(a => a.id === editor.spec.action_id)}>保存</button>
           </div>
         </form>}
         {!editor && schedules.length === 0 && !error && <p className="schedules-hint">登録済みのスケジュールはありません</p>}
@@ -127,17 +138,13 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
           {[...schedules].sort(compareSchedules).map(schedule => <li className="schedule-card" key={schedule.id}>
             <div className="schedule-row">
               <div className="schedule-main">
-                <h2 className="schedule-name">{schedule.name}</h2>
-                <span className="schedule-meta">
-                  {describeTrigger(schedule)}
-                  {schedule.trigger.cron && schedule.next_run_at ? ` · 次回 ${formatDateTime(schedule.next_run_at)}` : ''}
-                </span>
+                <span className="schedule-meta">{describeTrigger(schedule)}</span>
+                <h2 className="schedule-name">{describeAction(schedule.action_id)}</h2>
               </div>
               <div className="schedule-actions">
-                <button className="schedule-btn edit" disabled={pending} onClick={() => setEditor({ id: schedule.id, spec: { name: schedule.name, script: schedule.script, trigger: { ...schedule.trigger } } })}>編集</button>
+                <button className="schedule-btn edit" disabled={pending} onClick={() => setEditor({ id: schedule.id, spec: { action_id: schedule.action_id, trigger: { ...schedule.trigger } } })}>編集</button>
               </div>
             </div>
-            <p className="schedule-script" title={schedule.script}>{schedule.script}</p>
           </li>)}
         </ul>}
       </section>

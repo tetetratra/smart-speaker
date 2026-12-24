@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from 'react'
+import React, { useCallback, useEffect, useRef } from 'react'
 import { useVoiceSession } from '../features/conversation/useVoiceSession'
 import { useWakeMode } from '../features/wakemode/useWakeMode'
 import { useMessageListeners } from '../shared/useMessageListeners'
@@ -21,6 +21,7 @@ import { ShellInspectorScreen } from '../plugins/shell/ShellInspectorScreen'
 // 再生音量を音声接続の音量へ、受信メッセージを画面の切り替えへつなぐ。
 export function App() {
   const [screen, navigate] = useScreen()
+  const menuScrollLeft = useRef(0)
   const { listen, receive } = useMessageListeners()
   const onMessage = useCallback((message: unknown) => {
     receive(message)
@@ -37,7 +38,7 @@ export function App() {
   useEffect(() => setVolume(playbackVolumeGains[playbackVolumeLevel]), [setVolume, playbackVolumeLevel])
   const goLive = useCallback(() => navigate('live'), [navigate])
   return (
-    <PageNavigationContext.Provider value={navigate}>
+    <PageNavigationContext.Provider value={{ navigate, menuScrollLeft }}>
       {/* メイン画面は、ホワイトボードのスクロール位置を保つために常にマウントしておき、ほかの画面を開いている間は隠す。 */}
       <div hidden={screen !== 'live'}>
         <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} theme={theme.mode} />

@@ -1,4 +1,4 @@
-// Package script はスケジュールの開始・失敗を記録し、共通のJavaScript実行器を呼ぶ。
+// Package script はスケジュールの開始・失敗を記録し、共通のアクション実行器を呼ぶ。
 package script
 
 import (
@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/dop251/goja"
 	"github.com/google/uuid"
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
@@ -22,29 +21,33 @@ type Runner struct {
 	execute func(context.Context, types.ToolRequest) types.ToolResultRecord
 	title   func(string, json.RawMessage) string
 	deliver func(context.Context, types.ConversationInput) error
-	names   func() []string
+	resolve func(string) (actions.Action, error)
 	timeout time.Duration
 }
 
 func New(execute func(context.Context, types.ToolRequest) types.ToolResultRecord, deliver func(context.Context, types.ConversationInput) error) *Runner {
-	return &Runner{execute: execute, deliver: deliver, timeout: MaxDuration, names: func() []string { return nil }}
+	return &Runner{execute: execute, deliver: deliver, timeout: MaxDuration}
 }
 func (r *Runner) WithTitle(title func(string, json.RawMessage) string) *Runner {
 	r.title = title
 	return r
 }
-func (r *Runner) WithNames(names func() []string) *Runner { r.names = names; return r }
-func Compile(source string) (*goja.Program, error)        { return javascript.Compile(source) }
-func (r *Runner) Run(ctx context.Context, id, name, source string) error {
-	return r.RunWithEvent(ctx, id, name, source, nil)
+func (r *Runner) WithActions(resolve func(string) (actions.Action, error)) *Runner {
+	r.resolve = resolve
+	return r
 }
-func (r *Runner) RunWithEvent(ctx context.Context, id, name, source string, event json.RawMessage) error {
-	return r.run(ctx, id, name, source, event, false)
-}
-func (r *Runner) TestWithEvent(ctx context.Context, id, name, source string, event json.RawMessage) error {
-	return r.run(ctx, id, name, source, event, true)
-}
-func (r *Runner) run(parent context.Context, id, name, source string, event json.RawMessage, testing bool) (runErr error) {
+func (r *Runner) Run(parent context.Context, id, actionID string, event json.RawMessage, testing bool) (runErr error) {
+	name := actionID
+	var action actions.Action
+	var lookupErr error
+	if r.resolve == nil {
+		lookupErr = fmt.Errorf("アクション一覧を利用できません")
+	} else {
+		action, lookupErr = r.resolve(actionID)
+		if lookupErr == nil {
+			name = action.DisplayDescription()
+		}
+	}
 	runID := uuid.NewString()
 	metadata, _ := json.Marshal(map[string]string{"delivery": "history_only", "schedule_id": id, "schedule_name": name, "run_id": runID})
 	publish := func(ctx context.Context, record types.ConversationInput) error {
@@ -87,15 +90,16 @@ func (r *Runner) run(parent context.Context, id, name, source string, event json
 		return deliveryErr
 	}
 	ctx = execution.WithObserver(ctx, observer)
-	_, err := javascript.Run(ctx, source, false, nil, event, r.names(), func(child context.Context, name string, args map[string]any) (map[string]any, error) {
-		if deliveryErr != nil {
-			return nil, deliveryErr
-		}
-		out := actions.Invoke(child, name, args, r.execute)
-		return out, deliveryErr
-	})
-	if err != nil {
-		failures = append(failures, err)
+	if lookupErr != nil {
+		return lookupErr
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(event, &payload); err != nil || payload == nil {
+		return fmt.Errorf("スケジュールのeventはJSONオブジェクトが必要です")
+	}
+	out := actions.Invoke(ctx, action.Name, map[string]any{"event": payload}, r.execute)
+	if message, ok := out["error"].(string); ok && message != "" {
+		failures = append(failures, errors.New(message))
 	}
 	if deliveryErr != nil {
 		failures = append(failures, deliveryErr)

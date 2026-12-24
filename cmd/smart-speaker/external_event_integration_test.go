@@ -47,7 +47,7 @@ func TestExternalEventThroughHTTP(t *testing.T) {
 	gw := gateway.New()
 	var runner *script.Runner
 	svc, err := schedules.New(filepath.Join(t.TempDir(), "schedules.json"), func(ctx context.Context, d schedules.Delivery) error {
-		return runner.RunWithEvent(ctx, d.ID, d.Name, d.Script, d.Event)
+		return runner.Run(ctx, d.ID, d.ActionID, d.Event, d.Test)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestExternalEventThroughHTTP(t *testing.T) {
 
 	reg := buildToolRegistry(nil, services)
 	executor := execution.NewDynamic(reg.Handlers)
-	runner = script.New(executor.Execute, scheduleStage.Deliver).WithNames(reg.Names).WithTitle(executor.Title)
+	runner = script.New(executor.Execute, scheduleStage.Deliver).WithActions(svc.ResolveAction).WithTitle(executor.Title)
 	gen := generation.NewStore()
 	flow, err := conversationflow.NewStage(conversationflow.Config{Generation: gen, Pause: playbackpause.NewStore()})
 	if err != nil {
@@ -87,19 +87,19 @@ func TestExternalEventThroughHTTP(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- g.Run(ctx) }()
 	defer func() { cancel(); <-done; <-recorderDone; _ = g.Close() }()
-	_, err = svc.Create(schedules.Spec{Name: "端末利用", Trigger: schedules.Trigger{Source: events.ExternalSource, Title: "iphone_activity"}, Script: `if (event.metadata.name === "iphone_activity" && event.metadata.payload.locked === false) { set_whiteboard({content: "端末利用を受信"}); }`}, time.Now())
-	if err != nil {
+	phone := scheduledFixture(t, services.Actions, "phone_fixture", "端末利用", `if (args.event.metadata.name === "iphone_activity" && args.event.metadata.payload.locked === false) { set_whiteboard({content: "端末利用を受信"}); }`)
+	if _, err = svc.Create(schedules.Spec{ActionID: phone.ID, Trigger: schedules.Trigger{Source: events.ExternalSource, Title: "iphone_activity"}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	_, err = svc.Create(schedules.Spec{Name: "場所の変化", Trigger: schedules.Trigger{Source: events.ExternalSource, Title: "user_location"}, Script: `if (event.metadata.name === "user_location") {
-	const old = query_conversation_history({where:{source:"external_event",title:"user_location",created_at:{lt:event.created_at}},limit:1});
+	locationAction := scheduledFixture(t, services.Actions, "location_fixture", "場所の変化", `if (args.event.metadata.name === "user_location") {
+	const old = query_conversation_history({where:{source:"external_event",title:"user_location",created_at:{lt:args.event.created_at}},limit:1});
 	if (old.error) throw new Error(old.error);
 	const previous = old.records[0] ? JSON.parse(old.records[0].text).payload : null;
-	if (previous?.place && previous.place !== event.metadata.payload?.place) {
+	if (previous?.place && previous.place !== args.event.metadata.payload?.place) {
 		set_whiteboard({content: "場所が変わった"});
 	}
-}`}, time.Now())
-	if err != nil {
+}`)
+	if _, err = svc.Create(schedules.Spec{ActionID: locationAction.ID, Trigger: schedules.Trigger{Source: events.ExternalSource, Title: "user_location"}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	server, chat, err := buildHTTPServer(app.Config{WebDistDir: t.TempDir()}, nil, services)

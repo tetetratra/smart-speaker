@@ -30,20 +30,20 @@ func TestCronAndTimezone(t *testing.T) {
 		}
 	}
 }
-func TestPersistedOneShotRunsOnlyOnceAndRetainsScript(t *testing.T) {
+func TestPersistedOneShotRunsOnlyOnceAndRetainsAction(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "schedules.json")
 	var deliveries []Delivery
 	deliver := func(_ context.Context, d Delivery) error { deliveries = append(deliveries, d); return nil }
-	service, err := New(path, deliver)
+	service, err := newTestService(path, deliver)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := stamp("2026-11-06T08:00:00+09:00")
-	schedule, err := service.Create(Spec{Name: "目覚まし", Script: `remind("ユーザーを起こして")`, Trigger: Trigger{AfterSeconds: 600}}, now)
+	schedule, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{AfterSeconds: 600}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	restored, err := New(path, deliver)
+	restored, err := newTestService(path, deliver)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,22 +55,26 @@ func TestPersistedOneShotRunsOnlyOnceAndRetainsScript(t *testing.T) {
 		t.Fatal("実行日時の前に実行しました")
 	}
 	_ = restored.RunDue(context.Background(), now.Add(10*time.Minute))
-	again, err := New(path, deliver)
+	again, err := newTestService(path, deliver)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = again.RunDue(context.Background(), now.Add(time.Hour))
-	if len(deliveries) != 1 || deliveries[0].Script != `remind("ユーザーを起こして")` {
+	if len(deliveries) != 1 || deliveries[0].ActionID != "first" {
 		t.Fatal(deliveries)
+	}
+	var event Event
+	if err := json.Unmarshal(deliveries[0].Event, &event); err != nil || event.Source != "schedule" || !event.CreatedAt.Equal(now.Add(10*time.Minute)) || event.Metadata == nil {
+		t.Fatal(event, err)
 	}
 	if len(again.List()) != 0 {
 		t.Fatal("実行済みの日時指定のスケジュールが残りました", again.List())
 	}
 }
 func TestFailedOneShotIsAlsoDeleted(t *testing.T) {
-	service, _ := New(filepath.Join(t.TempDir(), "schedules.json"), func(context.Context, Delivery) error { return errors.New("受付できません") })
+	service, _ := newTestService(filepath.Join(t.TempDir(), "schedules.json"), func(context.Context, Delivery) error { return errors.New("受付できません") })
 	now := stamp("2026-11-06T08:00:00+09:00")
-	if _, err := service.Create(Spec{Name: "室温", Script: `remind("室温を伝える")`, Trigger: Trigger{AfterSeconds: 60}}, now); err != nil {
+	if _, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{AfterSeconds: 60}}, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.RunDue(context.Background(), now.Add(time.Minute)); err != nil {
@@ -82,12 +86,12 @@ func TestFailedOneShotIsAlsoDeleted(t *testing.T) {
 }
 func TestMissedCronCoalescesAndConcurrentTicksDoNotDuplicate(t *testing.T) {
 	var count atomic.Int32
-	service, _ := New(filepath.Join(t.TempDir(), "schedules.json"), func(context.Context, Delivery) error {
+	service, _ := newTestService(filepath.Join(t.TempDir(), "schedules.json"), func(context.Context, Delivery) error {
 		count.Add(1)
 		return nil
 	})
 	now := stamp("2026-11-02T07:00:00+09:00")
-	_, err := service.Create(Spec{Name: "仕事モード", Script: `toolcall("set_wake_word_required", {required:true})`, Trigger: Trigger{Cron: "0 8 * * 1-5"}}, now)
+	_, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{Cron: "0 8 * * 1-5"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,9 +116,9 @@ func TestFailedPersistenceDoesNotExecuteAndCRUDPersists(t *testing.T) {
 	parent := filepath.Join(dir, "blocked")
 	path := filepath.Join(parent, "schedules.json")
 	var count int
-	service, _ := New(path, func(context.Context, Delivery) error { count++; return errors.New("受付できません") })
+	service, _ := newTestService(path, func(context.Context, Delivery) error { count++; return errors.New("受付できません") })
 	_ = os.WriteFile(parent, []byte("保存を妨げるファイル"), 0600)
-	spec := Spec{Name: "スケジュール", Script: `remind("実行して")`, Trigger: Trigger{AfterSeconds: 1}}
+	spec := Spec{ActionID: "first", Trigger: Trigger{AfterSeconds: 1}}
 	now := time.Now()
 	if _, err := service.Create(spec, now); err == nil || len(service.List()) != 0 {
 		t.Fatal("保存失敗のスケジュールが残りました")
@@ -125,7 +129,7 @@ func TestFailedPersistenceDoesNotExecuteAndCRUDPersists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec.Script = `remind("変更後")`
+	spec.ActionID = "second"
 	if _, err := service.Update(schedule.ID, spec, now); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +142,7 @@ func TestFailedPersistenceDoesNotExecuteAndCRUDPersists(t *testing.T) {
 	if err := service.Delete(schedule.ID); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := New(path, nil)
+	restored, err := newTestService(path, nil)
 	if err != nil || len(restored.List()) != 0 {
 		t.Fatal(err, restored.List())
 	}
@@ -152,19 +156,19 @@ func TestPastAtErrorIncludesCurrentTime(t *testing.T) {
 	}
 }
 
-func TestScriptValidationRejectsSyntaxAndOldFormat(t *testing.T) {
+func TestActionValidationRejectsUnknownAndOldFormat(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "schedules.json")
-	service, err := New(path, nil)
+	service, err := newTestService(path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Create(Spec{Name: "不正", Script: "function (", Trigger: Trigger{AfterSeconds: 10}}, time.Now()); err == nil {
-		t.Fatal("構文エラーを保存しました")
+	if _, err := service.Create(Spec{ActionID: "missing", Trigger: Trigger{AfterSeconds: 10}}, time.Now()); err == nil {
+		t.Fatal("存在しないアクションを保存しました")
 	}
 	if err := os.WriteFile(path, []byte(`[{"id":"old","name":"旧スケジュール","instruction":"古い指示","trigger":{"cron":"* * * * *"}}]`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(path, nil); err == nil {
+	if _, err := newTestService(path, nil); err == nil {
 		t.Fatal("旧形式を受け付けました")
 	}
 }
@@ -172,20 +176,20 @@ func TestScriptValidationRejectsSyntaxAndOldFormat(t *testing.T) {
 func TestSourceScheduleRunsOnMatchingRecordAndRemains(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "schedules.json")
 	var deliveries []Delivery
-	service, err := New(path, func(_ context.Context, d Delivery) error { deliveries = append(deliveries, d); return nil })
+	service, err := newTestService(path, func(_ context.Context, d Delivery) error { deliveries = append(deliveries, d); return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := stamp("2026-11-06T08:00:00+09:00")
-	if _, err := service.Create(Spec{Name: "帰宅したら", Script: `remind("x")`, Trigger: Trigger{Source: "user_location"}}, now); err == nil {
+	if _, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{Source: "user_location"}}, now); err == nil {
 		t.Fatal("購読できないsourceを受理しました")
 	}
 	service.SetSources(map[string]string{"user_location": "場所が変わった"})
-	schedule, err := service.Create(Spec{Name: "帰宅したら", Script: `remind("x")`, Trigger: Trigger{Source: "user_location"}}, now)
+	schedule, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{Source: "user_location"}}, now)
 	if err != nil || !schedule.NextRunAt.IsZero() {
 		t.Fatal(schedule, err)
 	}
-	if _, err := service.Create(Spec{Name: "二重指定", Script: `remind("x")`, Trigger: Trigger{Source: "user_location", Cron: "0 8 * * *"}}, now); err == nil {
+	if _, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{Source: "user_location", Cron: "0 8 * * *"}}, now); err == nil {
 		t.Fatal("sourceとcronの二重指定を受理しました")
 	}
 	// 時刻では動かない。
@@ -205,7 +209,7 @@ func TestSourceScheduleRunsOnMatchingRecordAndRemains(t *testing.T) {
 		t.Fatal(deliveries)
 	}
 	// 動いたあとも消えず、結果が記録される。再起動後も読み込める。
-	reloaded, err := New(path, nil)
+	reloaded, err := newTestService(path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,21 +222,21 @@ func TestSourceScheduleRunsOnMatchingRecordAndRemains(t *testing.T) {
 func TestSourceAndTitleScheduleMatchesBeforeRunning(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "schedules.json")
 	var deliveries []Delivery
-	service, err := New(path, func(_ context.Context, d Delivery) error { deliveries = append(deliveries, d); return nil })
+	service, err := newTestService(path, func(_ context.Context, d Delivery) error { deliveries = append(deliveries, d); return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	service.SetSources(map[string]string{"external_event": "外部イベント"})
 	now := stamp("2026-12-24T17:40:00+09:00")
-	schedule, err := service.Create(Spec{Name: "帰宅", Script: `remind("x")`, Trigger: Trigger{Source: "external_event", Title: "user_location"}}, now)
+	schedule, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{Source: "external_event", Title: "user_location"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	all, err := service.Create(Spec{Name: "全イベント", Script: `remind("x")`, Trigger: Trigger{Source: "external_event"}}, now)
+	all, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{Source: "external_event"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Create(Spec{Name: "不正", Script: `remind("x")`, Trigger: Trigger{Cron: "0 8 * * *", Title: "user_location"}}, now); err == nil {
+	if _, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{Cron: "0 8 * * *", Title: "user_location"}}, now); err == nil {
 		t.Fatal("時刻指定のtitleを受理しました")
 	}
 	if err := service.HandleRecord(context.Background(), "external_event", "iphone_in_use", []byte(`{"title":"iphone_in_use"}`), now); err != nil {
@@ -247,7 +251,7 @@ func TestSourceAndTitleScheduleMatchesBeforeRunning(t *testing.T) {
 		}
 	}
 	// 保存・再読込しても同じ条件で判定する。
-	service, err = New(path, func(_ context.Context, d Delivery) error { deliveries = append(deliveries, d); return nil })
+	service, err = newTestService(path, func(_ context.Context, d Delivery) error { deliveries = append(deliveries, d); return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

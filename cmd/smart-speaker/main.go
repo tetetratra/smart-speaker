@@ -100,10 +100,7 @@ func main() {
 		log.Fatalf("config: config.yaml の plugins に、組み込まれていないプラグインの名前があります: %s", strings.Join(unknown, ", "))
 	}
 	services.Schedules, err = schedules.New(cfg.ScheduleStorePath, func(ctx context.Context, delivery schedules.Delivery) error {
-		if delivery.Test {
-			return services.Runner.TestWithEvent(ctx, delivery.ID, delivery.Name, delivery.Script, delivery.Event)
-		}
-		return services.Runner.RunWithEvent(ctx, delivery.ID, delivery.Name, delivery.Script, delivery.Event)
+		return services.Runner.Run(ctx, delivery.ID, delivery.ActionID, delivery.Event, delivery.Test)
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -135,7 +132,7 @@ func main() {
 	services.Actions = &actions.Runtime{Store: actionStore, Deliver: services.Deliver}
 	services.Tools = buildToolRegistry(memoryStore, services)
 	executor := execution.NewDynamic(services.Tools.Handlers)
-	services.Runner = script.New(executor.Execute, services.ScheduleStage.Deliver).WithTitle(executor.Title).WithNames(services.Tools.Names)
+	services.Runner = script.New(executor.Execute, services.ScheduleStage.Deliver).WithTitle(executor.Title).WithActions(services.Schedules.ResolveAction)
 	server, chatStage, err := buildHTTPServer(cfg, memoryStore, services)
 	if err != nil {
 		log.Fatal(err)
@@ -335,6 +332,9 @@ func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *reg
 		services.Actions.Store.Builtins = reg.BuiltinNames
 		exec := execution.NewDynamic(reg.Handlers)
 		services.Actions.Execute, services.Actions.Title = exec.Execute, exec.Title
+		if services.Schedules != nil {
+			services.Schedules.SetActions(services.Actions.List)
+		}
 	}
 	return reg
 }

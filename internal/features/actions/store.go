@@ -16,11 +16,12 @@ import (
 )
 
 type Spec struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Parameters  json.RawMessage `json:"parameters"`
-	Script      string          `json:"script"`
-	AICallable  bool            `json:"ai_callable"`
+	Name             string          `json:"name"`
+	Description      string          `json:"description"`
+	ShortDescription string          `json:"short_description"`
+	Parameters       json.RawMessage `json:"parameters"`
+	Script           string          `json:"script"`
+	AICallable       bool            `json:"ai_callable"`
 }
 type Action struct {
 	ID   string `json:"id"`

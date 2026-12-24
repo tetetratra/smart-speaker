@@ -204,9 +204,10 @@ func TestScheduleReminderFollowsPriorToolHistory(t *testing.T) {
 		}
 	}
 	gw := gateway.New()
-	registry := buildToolRegistry(nil, runtimeServices{Deliver: gw.Deliver})
+	actionRuntime := fixtureActionRuntime(t, gw.Deliver)
+	registry := buildToolRegistry(nil, runtimeServices{Deliver: gw.Deliver, Actions: actionRuntime, Schedules: service})
 	executor := execution.NewDynamic(registry.Handlers)
-	runner := script.New(executor.Execute, scheduleStage.Deliver).WithNames(registry.Names)
+	runner := script.New(executor.Execute, scheduleStage.Deliver).WithActions(service.ResolveAction)
 	gen := generation.NewStore()
 	flow, err := conversationflow.NewStage(conversationflow.Config{Generation: gen, Pause: playbackpause.NewStore()})
 	if err != nil {
@@ -221,7 +222,8 @@ func TestScheduleReminderFollowsPriorToolHistory(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- g.Run(ctx) }()
 	defer func() { cancel(); <-done; _ = g.Close() }()
-	if err := runner.Run(ctx, "order", "順序確認", `set_whiteboard({content:"順序確認の固有本文"}); remind({text:"今ホワイトボードに書いた内容を読み上げて"});`); err != nil {
+	action := scheduledFixture(t, actionRuntime, "order_fixture", "順序確認", `set_whiteboard({content:"順序確認の固有本文"}); remind({text:"今ホワイトボードに書いた内容を読み上げて"});`)
+	if err := runner.Run(ctx, "order", action.ID, json.RawMessage(`{"source":"schedule"}`), false); err != nil {
 		t.Fatal(err)
 	}
 	select {

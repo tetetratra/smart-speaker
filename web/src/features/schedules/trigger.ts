@@ -34,10 +34,10 @@ export function compareSchedules(a: Schedule, b: Schedule): number {
     const difference = Date.parse(a.trigger.at ?? a.next_run_at ?? '') - Date.parse(b.trigger.at ?? b.next_run_at ?? '')
     if (difference && !Number.isNaN(difference)) return difference
   }
-  const condition = (schedule: Schedule) => schedule.trigger.cron ?? schedule.trigger.source ?? ''
+  const condition = (schedule: Schedule) => schedule.trigger.cron ?? (schedule.trigger.source ? schedule.trigger.source + '/' + (schedule.trigger.title ?? '') : '')
   return condition(a).localeCompare(condition(b), 'ja', { numeric: true }) ||
     (a.trigger.timezone ?? 'Asia/Tokyo').localeCompare(b.trigger.timezone ?? 'Asia/Tokyo') ||
-    a.name.localeCompare(b.name, 'ja') || a.id.localeCompare(b.id)
+    a.action_id.localeCompare(b.action_id, 'ja') || a.id.localeCompare(b.id)
 }
 
 // formatDateTime は日時を「11/23(日) 8:05」の形にする。読めなければそのまま返す。

@@ -27,6 +27,9 @@ type handler struct {
 }
 
 func (h *handler) Name() string { return h.action.Name }
+
+// Title は共通のツール見出しに、一覧と同じ簡潔な説明を添える。
+func (h *handler) Title(_ map[string]any) string { return h.action.ShortDescription }
 func (h *handler) Definition() map[string]any {
 	var parameters map[string]any
 	_ = json.Unmarshal(h.action.Parameters, &parameters)

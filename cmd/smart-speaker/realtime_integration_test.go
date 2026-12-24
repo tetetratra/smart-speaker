@@ -158,15 +158,16 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		}
 		services.Deliver = services.Gateway.Deliver
 		services.Schedules, err = schedules.New(filepath.Join(t.TempDir(), "schedules.json"), func(ctx context.Context, delivery schedules.Delivery) error {
-			return services.Runner.TestWithEvent(ctx, delivery.ID, delivery.Name, delivery.Script, delivery.Event)
+			return services.Runner.Run(ctx, delivery.ID, delivery.ActionID, delivery.Event, true)
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		services.ScheduleStage = schedule.New(services.Schedules)
+		services.Actions = fixtureActionRuntime(t, services.Deliver)
 		services.Tools = buildToolRegistry(memoryStore, services)
 		executor := execution.NewDynamic(services.Tools.Handlers)
-		services.Runner = script.New(executor.Execute, services.ScheduleStage.Deliver).WithNames(services.Tools.Names)
+		services.Runner = script.New(executor.Execute, services.ScheduleStage.Deliver).WithActions(services.Schedules.ResolveAction)
 		schedules.RegisterHTTP(mux, services.Schedules, nil)
 		wakemode.RegisterHTTP(mux, services.WakeMode)
 		screens.Settings = append(screens.Settings, services.WakeMode.ScreenSetting(nil))
@@ -373,7 +374,8 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		t.Fatal("WebRTC接続が成立しなかった")
 	}
 	if reminder {
-		resp := postJSON(http.MethodPost, "/api/schedules", `{"name":"半覚醒の確認","script":"remind({text:'休憩の時間だと伝えて'});","trigger":{"after_seconds":3600}}`, http.StatusCreated)
+		action := scheduledFixture(t, services.Actions, "reminder_fixture", "半覚醒の確認", `remind({text:'休憩の時間だと伝えて'});`)
+		resp := postJSON(http.MethodPost, "/api/schedules", `{"action_id":"`+action.ID+`","trigger":{"after_seconds":3600}}`, http.StatusCreated)
 		var created struct{ Schedule schedules.Schedule }
 		if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
 			t.Fatal(err)

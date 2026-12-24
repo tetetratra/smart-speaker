@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react'
 import { PageLayout } from '../../shared/ui/PageLayout'
 import { deleteAction, listActions, saveAction, type Action } from './api'
+import { filterActions, type ActionKindFilter } from './filter'
 import './ActionScreen.css'
 
-type Editor = { id?: string; name: string; description: string; parameters: string; script: string; ai_callable: boolean }
-const newEditor = (): Editor => ({ name: '', description: '', parameters: '{\n  "type": "object",\n  "properties": {},\n  "additionalProperties": false\n}', script: 'return {};', ai_callable: false })
+type Editor = { id?: string; name: string; description: string; short_description: string; parameters: string; script: string; ai_callable: boolean }
+const newEditor = (): Editor => ({ name: '', description: '', short_description: '', parameters: '{\n  "type": "object",\n  "properties": {},\n  "additionalProperties": false\n}', script: 'return {};', ai_callable: false })
 
 // 開いたときと「更新」を押したときに、内蔵と自作のアクションを取得する。
 export function ActionScreen({ onBack }: { onBack: () => void }) {
@@ -13,6 +14,9 @@ export function ActionScreen({ onBack }: { onBack: () => void }) {
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [editor, setEditor] = useState<Editor>()
+  const [query, setQuery] = useState('')
+  const [kind, setKind] = useState<ActionKindFilter>('all')
+  const visibleActions = filterActions(actions, query, kind)
   useEffect(() => {
     const controller = new AbortController()
     listActions(controller.signal).then(data => {
@@ -34,17 +38,25 @@ export function ActionScreen({ onBack }: { onBack: () => void }) {
         {!editor && <button disabled={pending} onClick={() => setRevision(value => value + 1)}>更新</button>}
         {!editor && <button disabled={pending} onClick={() => setEditor(newEditor())}>追加</button>}
       </div>
-      {!editor && <p>スケジュールやほかのアクションから、名前を指定して呼び出せます。自作アクションは編集と削除ができます。</p>}
+      {!editor && <div className="actions-filters">
+        <input type="search" aria-label="名前・説明で絞り込み" placeholder="名前・説明で絞り込み" value={query} onChange={event => setQuery(event.currentTarget.value)} />
+        <select aria-label="種類で絞り込み" value={kind} onChange={event => setKind(event.currentTarget.value as ActionKindFilter)}>
+          <option value="all">すべて</option>
+          <option value="custom">自作</option>
+          <option value="builtin">内蔵</option>
+        </select>
+      </div>}
       {error && <p role="alert" className="actions-error">{error}</p>}
       {editor && <form className="action-card action-editor" onSubmit={event => {
         event.preventDefault()
         try {
           const parameters: unknown = JSON.parse(editor.parameters)
           if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) throw new Error('引数定義はJSONオブジェクトで指定してください')
-          void mutate(() => saveAction({ name: editor.name, description: editor.description, parameters: parameters as Record<string, unknown>, script: editor.script, ai_callable: editor.ai_callable }, editor.id))
+          void mutate(() => saveAction({ name: editor.name, description: editor.description, short_description: editor.short_description, parameters: parameters as Record<string, unknown>, script: editor.script, ai_callable: editor.ai_callable }, editor.id))
         } catch (err) { setError(err instanceof Error ? err.message : '引数定義のJSONを確認してください') }
       }}>
         <label>関数名<input required maxLength={64} value={editor.name} onChange={event => patch({ name: event.currentTarget.value })} /></label>
+        <label>簡潔な説明<input value={editor.short_description} onChange={event => patch({ short_description: event.currentTarget.value })} placeholder="例：帰宅時の照明・暖房を調整する" /></label>
         <label>説明<textarea required rows={3} value={editor.description} onChange={event => patch({ description: event.currentTarget.value })} /></label>
         <label>引数定義（JSON Schema）<textarea required className="action-code" rows={8} value={editor.parameters} onChange={event => patch({ parameters: event.currentTarget.value })} /></label>
         <label>処理（JavaScript）<textarea required className="action-code" rows={8} value={editor.script} onChange={event => patch({ script: event.currentTarget.value })} /></label>
@@ -59,20 +71,25 @@ export function ActionScreen({ onBack }: { onBack: () => void }) {
           <button disabled={pending}>{pending ? '保存中…' : '保存'}</button>
         </div>
       </form>}
+      {!editor && visibleActions.length === 0 && actions.length > 0 && <p>該当するアクションはありません</p>}
       {!editor && <ul className="actions-list">
-        {[...actions].sort((a, b) => Number(a.kind === 'custom') - Number(b.kind === 'custom') || a.name.localeCompare(b.name, 'ja')).map(action => <li className="action-card" key={action.id}>
-          <div className="action-title"><h2>{action.name}</h2>
-            <span className={`action-badge ${action.kind}`}>{action.kind === 'custom' ? '自作ツール' : '内蔵ツール'}</span>
-            <span className={`action-badge ${action.ai_callable ? 'callable' : 'restricted'}`}>{action.ai_callable ? '頭脳AIから直接呼び出し可能' : action.kind === 'builtin' ? '名前の重複により実行できません' : 'スクリプトからのみ呼び出し可能'}</span>
-          </div>
-          <details><summary>説明と引数定義{action.kind === 'custom' ? '、処理' : ''}</summary>
-            <p className="action-description">{action.description}</p>
-            <pre>{JSON.stringify(action.parameters, null, 2)}</pre>
-            {action.kind === 'custom' && <pre>{action.script}</pre>}
+        {visibleActions.map(action => <li className="action-card action-list-card" key={action.id}>
+          <details>
+            <summary className="action-title">
+              <span className="action-name" title={action.name}>{action.name}</span>
+              <span className={`action-badge ${action.kind}`} title={action.kind === 'custom' ? '自作ツール' : '内蔵ツール'}>{action.kind === 'custom' ? '自作' : '内蔵'}</span>
+              <span className={`action-badge ${action.ai_callable ? 'callable' : 'restricted'}`} title={action.ai_callable ? '頭脳AIから直接呼び出し可能' : action.kind === 'builtin' ? '名前の重複により実行できません' : 'スクリプトからのみ呼び出し可能'}>{action.ai_callable ? 'AI可' : action.kind === 'builtin' ? '重複' : 'スクリプトのみ'}</span>
+            </summary>
+            <div className="action-details">
+              {action.short_description && <p>{action.short_description}</p>}
+              <p className="action-description">{action.description}</p>
+              <pre>{JSON.stringify(action.parameters, null, 2)}</pre>
+              {action.kind === 'custom' && <pre>{action.script}</pre>}
+              {action.kind === 'custom' && <div className="action-buttons">
+                <button disabled={pending} onClick={() => setEditor({ ...action, short_description: action.short_description ?? '', parameters: JSON.stringify(action.parameters, null, 2) })}>編集</button>
+              </div>}
+            </div>
           </details>
-          {action.kind === 'custom' && <div className="action-buttons">
-            <button disabled={pending} onClick={() => setEditor({ ...action, parameters: JSON.stringify(action.parameters, null, 2) })}>編集</button>
-          </div>}
         </li>)}
       </ul>}
     </section>

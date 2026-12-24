@@ -14,7 +14,7 @@ import (
 )
 
 func TestSchedulesAPIRegistersUpdatesAndDeletes(t *testing.T) {
-	service, _ := New(filepath.Join(t.TempDir(), "schedules.json"), nil)
+	service, _ := newTestService(filepath.Join(t.TempDir(), "schedules.json"), nil)
 	mux := http.NewServeMux()
 	RegisterHTTP(mux, service, nil)
 	request := func(method, path, body string) *httptest.ResponseRecorder {
@@ -22,7 +22,7 @@ func TestSchedulesAPIRegistersUpdatesAndDeletes(t *testing.T) {
 		mux.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
 		return rec
 	}
-	rec := request("POST", "/api/schedules", `{"name":"仕事","script":"toolcall(\"set_wake_word_required\", {\"required\":true})","trigger":{"cron":"0 8 * * 1-5","timezone":"Asia/Tokyo"}}`)
+	rec := request("POST", "/api/schedules", `{"action_id":"first","trigger":{"cron":"0 8 * * 1-5","timezone":"Asia/Tokyo"}}`)
 	if rec.Code != 201 {
 		t.Fatal(rec.Code, rec.Body)
 	}
@@ -39,11 +39,11 @@ func TestSchedulesAPIRegistersUpdatesAndDeletes(t *testing.T) {
 	if rec = request("PATCH", "/api/schedules/"+id, `{"enabled":false}`); rec.Code != 405 {
 		t.Fatal("停止・再開は提供しません", rec.Code)
 	}
-	if rec = request("PUT", "/api/schedules/"+id, `{"name":"変更","script":"remind(\"変更後の指示\")","trigger":{"after_seconds":600}}`); rec.Code != 200 || service.List()[0].Script != `remind("変更後の指示")` {
+	if rec = request("PUT", "/api/schedules/"+id, `{"action_id":"second","trigger":{"after_seconds":600}}`); rec.Code != 200 || service.List()[0].ActionID != "second" {
 		t.Fatal(rec.Code, rec.Body)
 	}
 	if rec = request("POST", "/api/schedules", `{"name":"不正な構文","script":"function (","trigger":{"after_seconds":10}}`); rec.Code != 400 {
-		t.Fatal("構文不正のJSを受理しました", rec.Code)
+		t.Fatal("古いスクリプト指定を受理しました", rec.Code)
 	}
 	if rec = request("DELETE", "/api/schedules/"+id, ""); rec.Code != 204 {
 		t.Fatal(rec.Code)
@@ -54,7 +54,7 @@ func TestSchedulesAPIRegistersUpdatesAndDeletes(t *testing.T) {
 }
 
 func TestSchedulesAPIListsSources(t *testing.T) {
-	service, _ := New(filepath.Join(t.TempDir(), "schedules.json"), nil)
+	service, _ := newTestService(filepath.Join(t.TempDir(), "schedules.json"), nil)
 	service.SetSources(map[string]string{"source_b": "Bの説明", "source_a": "Aの説明"})
 	mux := http.NewServeMux()
 	RegisterHTTP(mux, service, nil)
@@ -75,9 +75,9 @@ func TestSchedulesAPIListsSources(t *testing.T) {
 // テスト実行が、一度きりのスケジュールや次回実行日時を消費しないことを確認する。
 func TestSchedulesAPITestRunsSavedScriptWithoutChangingTrigger(t *testing.T) {
 	var delivered []Delivery
-	service, err := New(filepath.Join(t.TempDir(), "schedules.json"), func(_ context.Context, d Delivery) error {
+	service, err := newTestService(filepath.Join(t.TempDir(), "schedules.json"), func(_ context.Context, d Delivery) error {
 		delivered = append(delivered, d)
-		if d.Script == `throw new Error("失敗")` {
+		if d.ActionID == "failed" {
 			return errors.New("実行エラー")
 		}
 		return nil
@@ -93,15 +93,15 @@ func TestSchedulesAPITestRunsSavedScriptWithoutChangingTrigger(t *testing.T) {
 		mux.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
 		return rec
 	}
-	timed, err := service.Create(Spec{Name: "消灯", Script: `toolcall("light", {})`, Trigger: Trigger{AfterSeconds: 3600}}, time.Now())
+	timed, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{AfterSeconds: 3600}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	eventSchedule, err := service.Create(Spec{Name: "帰宅", Script: `event.metadata.place`, Trigger: Trigger{Source: "user_location"}}, time.Now())
+	eventSchedule, err := service.Create(Spec{ActionID: "first", Trigger: Trigger{Source: "user_location"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	failed, err := service.Create(Spec{Name: "失敗", Script: `throw new Error("失敗")`, Trigger: Trigger{Cron: "0 9 * * *"}}, time.Now())
+	failed, err := service.Create(Spec{ActionID: "failed", Trigger: Trigger{Cron: "0 9 * * *"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestSchedulesAPITestRunsSavedScriptWithoutChangingTrigger(t *testing.T) {
 	if !reflect.DeepEqual(before, service.List()) {
 		t.Fatal("テストでスケジュールの日時・実行状態が変わりました")
 	}
-	if len(delivered) != 3 || !delivered[0].Test || delivered[0].Script != timed.Script || !delivered[1].Test {
+	if len(delivered) != 3 || !delivered[0].Test || delivered[0].ActionID != timed.ActionID || !delivered[1].Test {
 		t.Fatalf("テスト経路が不正です: %+v", delivered)
 	}
 	var payload map[string]any
@@ -142,7 +142,7 @@ func TestSchedulesAPITestRunsSavedScriptWithoutChangingTrigger(t *testing.T) {
 	if payload["source"] != "user_location" || payload["created_at"] == nil || payload["metadata"].(map[string]any)["place"] != "自宅" {
 		t.Fatal(payload)
 	}
-	reloaded, err := New(service.path, nil)
+	reloaded, err := newTestService(service.path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

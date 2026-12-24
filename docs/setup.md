@@ -152,7 +152,7 @@ curl -X POST http://<サーバー>:8081/api/events \
 
 `name` は空でない文字列、`payload` は任意のJSON値（オブジェクト・配列・文字列・数値・真偽値・null）です。
 受け付けると HTTP 202 を返し、会話に情報を追加します。受信だけでは頭脳AIに応答を依頼しません。
-スケジュールは `trigger.source=external_event` を購読し、特定のイベント名だけで動かす場合は `trigger.title` にその名前を指定します。スクリプトで `event.metadata.name` と `event.metadata.payload` を参照できます。
+スケジュールは `trigger.source=external_event` を購読し、特定のイベント名だけで動かす場合は `trigger.title` にその名前を指定します。紐付けるアクションは `event` という object 型の唯一の必須引数を定義し、スクリプトで `args.event.metadata.name` と `args.event.metadata.payload` を参照できます。時刻で動くスケジュールも `args.event.created_at` に実行時刻が入ります。
 
 頭脳 AI やアクションは汎用の会話履歴検索ツール `query_conversation_history` で最後に記録されたイベントを取得できます。
 
@@ -193,21 +193,22 @@ return {
 };
 ```
 
-場所の変化で動かすスケジュールの購読条件は `source: external_event, title: user_location` とし、現在のペイロードと同名の直前イベントを比較します。
+場所の変化で動かすスケジュールの購読条件は `source: external_event, title: user_location` とし、event引数を持つアクションを紐付けます。アクション内で現在のペイロードと同名の直前イベントを比較します。
 
 ```js
-if (event.metadata.name === "user_location") {
+if (args.event.metadata.name === "user_location") {
   const previous = query_conversation_history({
-    where: {source:"external_event", title:"user_location", created_at:{lt:event.created_at}}, limit:1
+    where: {source:"external_event", title:"user_location", created_at:{lt:args.event.created_at}}, limit:1
   });
   if (previous.error) throw new Error(previous.error);
-  const place = event.metadata.payload?.place;
+  const place = args.event.metadata.payload?.place;
   const oldRecord = previous.records[0];
   const oldPlace = oldRecord ? JSON.parse(oldRecord.text).payload?.place : undefined;
   if (typeof place === "string" && typeof oldPlace === "string" && place && oldPlace && place !== oldPlace) {
     // 帰宅・外出の処理を実行する。
   }
 }
+return {};
 ```
 
 旧APIの状態ファイルは新機能への自動移行を行いません。
