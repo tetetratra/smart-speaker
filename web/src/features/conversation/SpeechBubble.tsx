@@ -16,7 +16,7 @@ export function SpeechBubble({ bubble, speaking }: { bubble: Bubble; speaking: b
     <div className="live-bubble-slot">
       {bubble.visible && (
         <div className={`live-bubble${speaking ? ' live-bubble-ai-speaking' : ''}`}>
-          <div className="live-bubble-content" ref={contentRef}>
+          <div className="live-bubble-content" ref={contentRef} aria-label="会話の吹き出し" tabIndex={0} data-remote-scroll>
             {bubble.user && <div className="live-bubble-user">{bubble.user}</div>}
             {bubble.assistant && <div className="live-bubble-agent">{bubble.assistant}</div>}
           </div>
