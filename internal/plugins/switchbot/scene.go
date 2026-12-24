@@ -27,9 +27,6 @@ func NewScene(client *Client) *SceneTool {
 
 func (t *SceneTool) Name() string { return sceneToolName }
 
-// シーンの自作アクションがAI向けの入口となる。
-func (t *SceneTool) AICallable() bool { return false }
-
 func (t *SceneTool) Run(ctx context.Context, args map[string]any) (map[string]any, error) {
 	if t.client == nil {
 		return nil, errNotConfigured
@@ -83,8 +80,6 @@ type SceneListTool struct {
 }
 
 func (t *SceneListTool) Name() string { return sceneListToolName }
-
-func (t *SceneListTool) AICallable() bool { return false }
 
 func (t *SceneListTool) Run(ctx context.Context, args map[string]any) (map[string]any, error) {
 	if t.client == nil {

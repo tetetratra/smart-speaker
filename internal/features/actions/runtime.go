@@ -112,14 +112,6 @@ func (r *Runtime) List() []Action {
 	if r.Builtins != nil {
 		list = append(list, r.Builtins()...)
 	}
-	// 内蔵ツールが後から増えた場合の自作との重複も一覧上で区別する。
-	counts := map[string]int{}
-	for _, a := range list {
-		counts[a.Name]++
-	}
-	for i := range list {
-		list[i].NameConflict = list[i].NameConflict || counts[list[i].Name] > 1
-	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	return list
 }
@@ -136,7 +128,7 @@ func ResolveAction(list []Action, id string) (Action, error) {
 				count++
 			}
 		}
-		if count != 1 || a.NameConflict {
+		if count != 1 || (a.Kind == "builtin" && !a.AICallable) {
 			return Action{}, fmt.Errorf("アクション名が重複しているため実行できません: %s", a.Name)
 		}
 		return a, nil

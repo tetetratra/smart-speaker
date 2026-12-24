@@ -162,9 +162,12 @@ func (p *Plugin) SubscribableSources() map[string]string {
 	return sources
 }
 
-// Instructions は、有効なセンサー監視について、利用方法を伝える。
+// Instructions は、有効なシーン操作とセンサー監視について、利用方法を伝える。
 func (p *Plugin) Instructions() string {
 	var sections []string
+	if p.client != nil {
+		sections = append(sections, "## SwitchBotの操作\n- SwitchBotのscene_nameはswitchbot_list_scenesで取得した名前と完全一致させ、機器名だけに省略しないでください。例：「エアコン消して」には、候補にある「【エアコン】オフ」を使います。")
+	}
 	if p.watching {
 		sections = append(sections, sensorInstructions)
 	}

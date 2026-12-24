@@ -1,7 +1,7 @@
 import { requestJSON } from '../../shared/backend'
 
 export type ActionSpec = { name: string; description: string; short_description: string; tags: string[]; parameters: Record<string, unknown>; script: string; ai_callable: boolean }
-export type Action = ActionSpec & { id: string; kind: 'builtin' | 'custom'; name_conflict?: boolean }
+export type Action = ActionSpec & { id: string; kind: 'builtin' | 'custom' }
 export function listActions(signal?: AbortSignal): Promise<{ actions: Action[] }> {
   return requestJSON('/api/actions', 'アクションを取得できませんでした', { signal })
 }

@@ -37,7 +37,7 @@ export function filterActions(actions: readonly Action[], query: string, kind: A
   return actions
     .filter(action => (kind === 'all' || action.kind === kind)
       && (!tag || (action.tags ?? []).includes(tag))
-      && (ai === 'all' || (!action.name_conflict && action.ai_callable) === (ai === 'callable'))
+      && (ai === 'all' || action.ai_callable === (ai === 'callable'))
       && (!needle || action.name.toLocaleLowerCase().includes(needle) || action.description.toLocaleLowerCase().includes(needle) || (action.short_description ?? '').toLocaleLowerCase().includes(needle)))
     .sort((a, b) => Number(a.kind === 'custom') - Number(b.kind === 'custom') || a.name.localeCompare(b.name, 'ja'))
 }
