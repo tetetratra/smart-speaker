@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { acceptsScheduleEvent, actionDisplayDescription, scheduleActions } from './schedule.ts'
 import type { Action } from './api.ts'
 const valid: Action = {
- id: 'a', kind: 'custom', name: 'run', description: '詳しい説明', short_description: '短い説明', script: '', ai_callable: false,
+ id: 'a', kind: 'custom', name: 'run', description: '詳しい説明', short_description: '短い説明', tags: [], script: '', ai_callable: false,
  parameters: { type: 'object', properties: { event: { type: 'object' } }, required: ['event'] },
 }
 test('eventだけが必須のアクションを選択できる', () => {

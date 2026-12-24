@@ -19,6 +19,7 @@ type Spec struct {
 	Name             string          `json:"name"`
 	Description      string          `json:"description"`
 	ShortDescription string          `json:"short_description"`
+	Tags             []string        `json:"tags"`
 	Parameters       json.RawMessage `json:"parameters"`
 	Script           string          `json:"script"`
 	AICallable       bool            `json:"ai_callable"`
@@ -65,6 +66,7 @@ func New(path string) (*Store, error) {
 			}
 		}
 		a.Kind = "custom"
+		a.Tags = normalizeTags(a.Tags)
 		s.actions[a.ID] = a
 	}
 	return s, nil
@@ -98,6 +100,21 @@ func validate(spec Spec) error {
 	}
 	return nil
 }
+
+// normalizeTags は空白だけのタグと重複を取り除き、未設定も空配列にそろえる。
+func normalizeTags(tags []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, tag := range tags {
+		tag = strings.TrimSpace(tag)
+		if tag != "" && !seen[tag] {
+			seen[tag] = true
+			out = append(out, tag)
+		}
+	}
+	return out
+}
+
 func (s *Store) List() []Action {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -107,6 +124,7 @@ func (s *Store) listLocked() []Action {
 	list := make([]Action, 0, len(s.actions))
 	for _, a := range s.actions {
 		a.Parameters = append(json.RawMessage(nil), a.Parameters...)
+		a.Tags = append([]string{}, a.Tags...)
 		list = append(list, a)
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
@@ -139,6 +157,11 @@ func (s *Store) Save(id string, spec Spec) (Action, error) {
 		id = uuid.NewString()
 	}
 	old, exists := s.actions[id]
+	// 旧クライアントがタグを省略した更新では既存のタグを保持する。空配列はタグを消す。
+	if spec.Tags == nil && exists {
+		spec.Tags = old.Tags
+	}
+	spec.Tags = normalizeTags(spec.Tags)
 	spec.Parameters = append(json.RawMessage(nil), spec.Parameters...)
 	a := Action{ID: id, Kind: "custom", Spec: spec}
 	s.actions[id] = a
@@ -150,6 +173,7 @@ func (s *Store) Save(id string, spec Spec) (Action, error) {
 		}
 		return Action{}, err
 	}
+	a.Tags = append([]string{}, a.Tags...)
 	return a, nil
 }
 func (s *Store) Delete(id string) error {

@@ -31,3 +31,36 @@
 .action-card pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .action-buttons { justify-content: flex-end; margin-top: .75rem; }
 .actions-error { color: var(--ui-danger-text); }
+.action-tag-filters { display: flex; gap: .35rem; overflow-x: auto; margin-top: .8rem; padding: 0 0 .2rem; }
+.action-tag-filters button { flex: none; white-space: nowrap; padding: .3rem .55rem; font-size: .82rem; }
+.action-tag-filters button[aria-pressed=true] { color: var(--live-panel); background: var(--live-text); border-color: var(--live-text); }
+.action-tag-filters + .actions-filters { margin-top: .35rem; }
+.actions-filters select { flex: none; max-width: 30%; }
+.action-list-card { position: relative; }
+.action-title { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .15rem .4rem; padding-right: 4.1rem; }
+.action-title::before { grid-row: 1 / 3; grid-column: 1; }
+.action-label { display: contents; }
+.action-label .action-name { display: block; grid-column: 2; grid-row: 1; }
+.action-title .action-badge { grid-row: 1; }
+.action-title .action-badge:nth-of-type(2) { grid-column: 3; }
+.action-title .action-badge:nth-of-type(3) { grid-column: 4; }
+.action-line-description { grid-row: 2; grid-column: 2 / -1; display: block; color: var(--live-muted); font-size: .78rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actions-view .action-run-button { position: absolute; right: .4rem; top: .5rem; font-size: .8rem; padding: .4rem .55rem; }
+.actions-view button:disabled { opacity: .5; cursor: default; }
+.action-tags { display: flex; flex-wrap: wrap; gap: .3rem; }
+.action-tag { border-radius: 5px; padding: .15rem .35rem; font-size: .78rem; background: var(--live-panel-soft); color: var(--live-text); border: 1px solid var(--live-line); }
+.action-run-dialog { box-sizing: border-box; width: min(calc(100% - 2rem), 480px); max-height: calc(100dvh - 2rem); overflow-y: auto; border: 1px solid var(--live-line-strong); border-radius: .75rem; padding: 1rem; color: var(--live-text); background: var(--live-panel); }
+.action-run-dialog::backdrop { background: rgb(0 0 0 / 40%); }
+.action-run-dialog h2 { font-size: 1.1rem; margin: 0; }
+.action-run-name { overflow-wrap: anywhere; font-weight: 600; }
+.action-run-form { display: grid; gap: .75rem; }
+.action-argument-field { display: grid; gap: .35rem; min-width: 0; }
+.action-argument-field small { color: var(--live-muted); overflow-wrap: anywhere; }
+.action-argument-heading { display: flex; gap: .5rem; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.action-argument-heading > label:first-child { overflow-wrap: anywhere; font-weight: 600; }
+.action-argument-option { display: flex; gap: .3rem; align-items: center; font-size: .85rem; }
+.action-run-form input:not([type=checkbox]), .action-run-form textarea, .action-run-form select { box-sizing: border-box; width: 100%; min-width: 0; border: 1px solid var(--live-line-strong); border-radius: 8px; background: var(--live-panel); color: var(--live-text); padding: .55rem; font: inherit; }
+.action-run-form input:disabled, .action-run-form textarea:disabled, .action-run-form select:disabled { opacity: .5; }
+.action-run-form .action-code, .action-run-dialog pre { font-family: monospace; }
+.action-run-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .5rem; background: var(--live-panel-soft); }
+.action-run-dialog .action-primary { color: var(--live-panel); background: var(--live-text); }

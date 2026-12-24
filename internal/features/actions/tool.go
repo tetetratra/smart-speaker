@@ -32,11 +32,13 @@ func (t *Tool) Definition() map[string]any {
 		add("name", "string", "64文字以内の関数名。英数字とアンダースコアを使い、数字開始、予約語、登録済みの名前を避ける。")
 		add("description", "string", "用途と、どのようなときに呼ぶかの説明。")
 		add("short_description", "string", "一覧に表示する、行うことを表す簡潔な説明。時刻は含めない。")
+		properties["tags"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "一覧の絞り込みに使うタグ。不要なら空配列を指定する。編集時は既存のタグも含める。"}
+		required = append(required, "tags")
 		add("parameters", "string", "引数のJSON Schemaを表すJSON文字列。typeはobject。例: {\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}")
 		add("script", "string", "同期JavaScriptの関数本体。引数はargsで受け取り、JSONオブジェクトをreturnする。他のアクションは名前で直接呼ぶ。例: return set_whiteboard({blocks: [{type: \"markdown\", text: args.text}]}); Promiseは使えない。")
 		add("ai_callable", "boolean", "頭脳AIの直接呼び出し候補に公開するならtrue。falseでも他のアクションやスケジュールから呼べる。")
 	}
-	descriptions := map[string]string{"list_actions": "内蔵ツールと自作アクションの名前だけを一覧します。引数や具体的な中身はshow_actionで確認してください。", "show_action": "指定した名前の内蔵ツールまたは自作アクションの詳細を取得します。ID、説明、簡潔な説明、引数定義、スクリプト、AIから直接呼べるかを確認できます。内蔵ツールのスクリプトは空です。自作の編集・削除前にはこのツールでIDと定義を確認してください。アクションの実行はしません。", "register_action": "再利用するJavaScriptのアクションを追加します。スケジュールに紐付ける場合はeventというobject型の唯一の必須引数を定義し、register_scheduleにアクションIDを指定します。", "update_action": "自作アクションの定義全体を更新します。名前を変えると、その名前で呼んでいたスクリプトは動かなくなるので、呼び出し元も更新してください。", "delete_action": "自作アクションを削除します。呼び出し元のスクリプトは自動では変更されません。内蔵ツールは削除できません。"}
+	descriptions := map[string]string{"list_actions": "内蔵ツールと自作アクションの名前だけを一覧します。引数や具体的な中身はshow_actionで確認してください。", "show_action": "指定した名前の内蔵ツールまたは自作アクションの詳細を取得します。ID、説明、簡潔な説明、タグ、引数定義、スクリプト、AIから直接呼べるかを確認できます。内蔵ツールのスクリプトは空です。自作の編集・削除前にはこのツールでIDと定義を確認してください。アクションの実行はしません。", "register_action": "再利用するJavaScriptのアクションを追加します。スケジュールに紐付ける場合はeventというobject型の唯一の必須引数を定義し、register_scheduleにアクションIDを指定します。", "update_action": "自作アクションの定義全体を更新します。名前を変えると、その名前で呼んでいたスクリプトは動かなくなるので、呼び出し元も更新してください。", "delete_action": "自作アクションを削除します。呼び出し元のスクリプトは自動では変更されません。内蔵ツールは削除できません。"}
 	return map[string]any{"type": "function", "name": t.Name(), "description": descriptions[t.Operation], "parameters": map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}, "strict": true}
 }
 func (t *Tool) Run(_ context.Context, args map[string]any) (map[string]any, error) {
@@ -45,13 +47,14 @@ func (t *Tool) Run(_ context.Context, args map[string]any) (map[string]any, erro
 		return nil, err
 	}
 	var input struct {
-		ID               string `json:"id"`
-		Name             string `json:"name"`
-		Description      string `json:"description"`
-		ShortDescription string `json:"short_description"`
-		Parameters       string `json:"parameters"`
-		Script           string `json:"script"`
-		AICallable       bool   `json:"ai_callable"`
+		ID               string   `json:"id"`
+		Name             string   `json:"name"`
+		Description      string   `json:"description"`
+		ShortDescription string   `json:"short_description"`
+		Tags             []string `json:"tags"`
+		Parameters       string   `json:"parameters"`
+		Script           string   `json:"script"`
+		AICallable       bool     `json:"ai_callable"`
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
@@ -83,7 +86,7 @@ func (t *Tool) Run(_ context.Context, args map[string]any) (map[string]any, erro
 		if t.Operation == "register_action" && input.ID != "" {
 			return nil, fmt.Errorf("追加時にidは指定できません")
 		}
-		a, err := t.Runtime.Store.Save(input.ID, Spec{Name: input.Name, Description: input.Description, ShortDescription: input.ShortDescription, Parameters: json.RawMessage(input.Parameters), Script: input.Script, AICallable: input.AICallable})
+		a, err := t.Runtime.Store.Save(input.ID, Spec{Name: input.Name, Description: input.Description, ShortDescription: input.ShortDescription, Tags: input.Tags, Parameters: json.RawMessage(input.Parameters), Script: input.Script, AICallable: input.AICallable})
 		if err != nil {
 			return nil, err
 		}
