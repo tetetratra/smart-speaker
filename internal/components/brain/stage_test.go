@@ -13,7 +13,7 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
-	"github.com/tetetratra/smart-speaker/internal/features/sendtext"
+	"github.com/tetetratra/smart-speaker/internal/features/progressspeech"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools"
@@ -398,47 +398,52 @@ func TestThinkExplicitNoReply(t *testing.T) {
 	}
 }
 
-func TestSendTextUsesConversationReplyRecipient(t *testing.T) {
-	const body = " **原文**。\nhttps://example.invalid/ "
-	const participant = "検証AI"
-	shellResult := types.ConversationInput{Role: types.RoleBackground, Source: "shell", Record: types.ConversationRecord{}}
-	unnamedCompletion := types.ExternalInput(shellResult, nil)
-	namedCompletion := types.ExternalInput(shellResult, json.RawMessage(`{"reply_to":"検証AI"}`))
+func TestProgressContinuesSameRequest(t *testing.T) {
+	const progress = "もう少し調べているよ。"
+	const answer = "調査が終わったよ。"
+	call := func(id, name, args string) map[string]string {
+		return map[string]string{"type": "function_call", "call_id": id, "name": name, "arguments": args}
+	}
+	args, _ := json.Marshal(map[string]string{"text": progress})
+	first, _ := json.Marshal(map[string]any{"id": "r1", "output": []any{call("progress", progressspeech.Name, string(args)), call("other", "switchbot_execute_scene", "{}"), call("second", progressspeech.Name, string(args))}})
+	final, _ := json.Marshal(map[string]any{"output": []any{map[string]any{"type": "message", "content": []any{map[string]string{"type": "output_text", "text": `{"recipient":null,"text":"` + answer + `","follow_up_on_silence":true}`}}}}})
 	for _, tc := range []struct {
-		name      string
-		input     types.ConversationInput
-		recipient string
+		name  string
+		input types.ConversationInput
+		allow bool
 	}{
-		{"音声", types.ConversationInput{Role: types.RoleUser, Source: types.RealtimeSource, Record: types.ConversationRecord{}}, ""},
-		{"画面から続きの依頼", types.ConversationInput{Role: types.RoleUserPost, Source: types.TextInputSource, Record: types.ConversationRecord{Text: "続けて"}}, ""},
-		{"シェルの後続通知", unnamedCompletion, ""},
-		{"名前付きの相手", types.ConversationInput{Role: types.RoleUserPost, Source: "http", Sender: participant, External: true, Record: types.ConversationRecord{}}, participant},
-		{"名前付きの相手への後続通知", namedCompletion, participant},
+		{"音声", types.ConversationInput{Role: types.RoleUser, Source: types.RealtimeSource}, true},
+		{"文字", types.ConversationInput{Role: types.RoleUserPost, Source: types.TextInputSource}, true},
+		{"外部AI", types.ConversationInput{Role: types.RoleUserPost, Source: "http", Sender: "検証AI"}, false},
+		{"通知", types.ConversationInput{Role: types.RoleBackground, Source: "shell"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args, _ := json.Marshal(map[string]any{"text": body, "follow_up_on_silence": true})
-			call := func(id string) map[string]string {
-				return map[string]string{"type": "function_call", "call_id": id, "name": sendtext.Name, "arguments": string(args)}
-			}
-			out, _ := json.Marshal(map[string]any{"output": []map[string]string{call("first"), call("duplicate")}})
-			api := &fakeAPI{replies: []string{string(out)}}
-			tool := sendtext.Tool{}
-			s := testStage(t, api, tool)
-			s.cfg.Tools = func() []any { return []any{tool.Definition()} }
-			s.cfg.Executor = execution.New(map[string]tools.Handler{sendtext.Name: tool})
-			s.think(t.Context(), types.BrainRequest{RequestID: "literal-reply", Input: &tc.input, DeliveryReplyTo: tc.recipient})
+			api := &fakeAPI{replies: []string{string(first), string(final)}}
+			light := &lightTool{}
+			s := testStage(t, api, light)
+			s.cfg.Executor = execution.New(map[string]tools.Handler{progressspeech.Name: progressspeech.Tool{}, light.Name(): light})
+			s.think(t.Context(), types.BrainRequest{RequestID: "progress", Input: &tc.input})
 			got := records(s)
-			if len(api.payloads) != 1 || len(got) != 2 {
-				t.Fatalf("モデル呼び出し %d件、記録 %d件。本文を受け取ったらモデルを再度呼び出さないこと", len(api.payloads), len(got))
+			var interim int
+			for _, r := range got {
+				if r.decision.Interim {
+					interim++
+					if r.TextRecord().Text != progress || r.decision.FollowUpOnSilence || r.Recipient != "" {
+						t.Fatal(r)
+					}
+				}
 			}
-			if r := got[0]; r.Role != types.RoleTool || !strings.HasSuffix(r.ID, "/first") || r.TextRecord().Text != `send_text:  → {"accepted":true}` {
-				t.Fatalf("音読ツールを1回だけ実行し、本文を記録に重複させないこと: %+v", r)
+			want := 0
+			if tc.allow {
+				want = 1
 			}
-			if (got[1].decision.FollowUpOnSilence) != (tc.recipient == "") {
-				t.Fatal(got[1].decision)
+			if interim != want || len(light.calls) != 1 || len(api.payloads) != 2 || got[len(got)-1].TextRecord().Text != answer || got[len(got)-1].decision.Interim {
+				t.Fatal(got)
 			}
-			if r := got[1]; r.TextRecord().Text != body || r.Recipient != tc.recipient || r.Source != types.BrainSource {
-				t.Fatalf("本文を変えず、通常の依頼元へ1回だけ返すこと: %+v", r)
+			second := api.payloads[1]
+			outputs := second["input"].([]any)
+			if second["previous_response_id"] != "r1" || len(outputs) != 3 || outputs[2].(map[string]any)["call_id"] != "second" || !strings.Contains(outputs[2].(map[string]any)["output"].(string), "error") {
+				t.Fatal(second)
 			}
 		})
 	}
@@ -490,26 +495,9 @@ func TestSilenceDoesNotRepeatPreviousText(t *testing.T) {
 	ordinary, _ := json.Marshal(map[string]any{"output": []any{map[string]any{"type": "message", "content": []any{map[string]string{
 		"type": "output_text", "text": `{"recipient":null,"text":"前と同じ本文。","no_reply":false}`,
 	}}}}})
-	args, _ := json.Marshal(map[string]string{"text": " " + body + "\n"})
-	reading, _ := json.Marshal(map[string]any{"output": []any{map[string]string{
-		"type": "function_call", "call_id": "test-repeat", "name": sendtext.Name, "arguments": string(args),
-	}}})
-	for _, tc := range []struct {
-		name        string
-		reply       []byte
-		wantRecords int
-	}{{"通常", ordinary, 0}, {"音読", reading, 1}} {
-		t.Run(tc.name, func(t *testing.T) {
-			tool := sendtext.Tool{}
-			s := testStage(t, &fakeAPI{replies: []string{string(tc.reply)}}, tool)
-			s.cfg.Tools = func() []any { return []any{tool.Definition()} }
-			s.cfg.Executor = execution.New(map[string]tools.Handler{sendtext.Name: tool})
-			s.think(t.Context(), types.BrainRequest{RequestID: "silence", GenerationID: s.cfg.Generation.Current(),
-				Silence: &types.SilenceFollowup{Reply: types.ConversationInput{Record: types.ConversationRecord{Text: body}}, Context: t.Context()}})
-			got := records(s)
-			if len(got) != tc.wantRecords || (len(got) > 0 && got[0].Role != types.RoleTool) {
-				t.Fatal(got)
-			}
-		})
+	s := testStage(t, &fakeAPI{replies: []string{string(ordinary)}}, &lightTool{})
+	s.think(t.Context(), types.BrainRequest{RequestID: "silence", GenerationID: s.cfg.Generation.Current(), Silence: &types.SilenceFollowup{Reply: types.ConversationInput{Record: types.ConversationRecord{Text: body}}, Context: t.Context()}})
+	if got := records(s); len(got) != 0 {
+		t.Fatal(got)
 	}
 }

@@ -95,7 +95,7 @@ docker compose up --build
 │   │   ├── schedules/             # スケジュールの設定と発火判定
 │   │   ├── screenoperation/       # 画面操作の会話記録
 │   │   ├── screenupdates/         # 会話 WebSocket で画面に設定と更新通知を配信
-│   │   ├── sendtext/              # 指定された本文の音読
+│   │   ├── progressspeech/        # 作業途中の短い返答
 │   │   ├── theme/                 # 画面の配色設定
 │   │   ├── ttsselection/          # 読み上げ音声の選択
 │   │   ├── wakemode/              # まどろみ状態の管理
@@ -340,7 +340,7 @@ flowchart LR
     scheduleTool["register_schedule<br/>list_schedules<br/>show_schedule<br/>update_schedule<br/>delete_schedule<br/>test_schedule<br/>スケジュール"]
     historyQueryTool["query_conversation_history<br/>保存済み会話履歴の検索"]
     historyImageTool["read_conversation_image<br/>履歴にある画像を会話へ再添付"]
-    sendTextTool["send_text<br/>指定された本文をそのまま音読"]
+    progressSpeechTool["speak_progress<br/>長い作業の途中に一言"]
     eventTool["publish_event<br/>会話へのイベント発行"]
     remindTool["remind<br/>頭脳AIへ対応を依頼<br/>スケジュールでは先行記録と同じ待機列"]
     actionTool["list_actions<br/>show_action<br/>register_action<br/>update_action<br/>delete_action<br/>自作アクションの管理"]
@@ -374,14 +374,14 @@ flowchart LR
     historyImageTool -->|"Deliver<br/>画像を添付して、元の質問への回答を依頼"| gateway
     historyStore -.->|"退避済みも含む会話履歴"| historyQueryTool
     historyStore -.->|"添付画像IDの参照"| historyImageTool
-    sendTextTool -->|"本文を返答として渡す"| brain
+    progressSpeechTool -->|"途中の返答を渡す"| brain
     remindTool -->|"Deliver（会話からの実行時）<br/>頭脳AIへの対応依頼"| gateway
 
     executor("execution.Executor<br/>ツールの共通実行器")
     brain -->|"公開されたツールの実行"| executor
     executor --> claudeCodeTool & codexTool & shellTool & mcpTool & switchBotTool
     executor --> memoryTool & wakeModeTool & ttsTool & themeTool & displayTool & volumeTool
-    executor --> scheduleTool & historyQueryTool & historyImageTool & sendTextTool & eventTool & remindTool
+    executor --> scheduleTool & historyQueryTool & historyImageTool & progressSpeechTool & eventTool & remindTool
     executor --> actionTool & customAction & navigationTool & whiteboardTool
     scheduler -->|"紐付いたアクションをevent引数で実行"| runner
     runner -->|"スクリプトからのツール呼び出し"| executor
@@ -490,7 +490,7 @@ flowchart LR
 1. ユーザーが「明日の予定を教えて」と話しかけます。
 2. Realtimeの文字起こしモデルが「明日の予定を教えて」を確定します。判断AIは頭脳AIへの委譲と、一次応答の定型文IDを選びます。
 3. システムは、一次応答の読み上げを先に頼み、再生が終わるのを待たずに頭脳AIに依頼を渡します。
-4. 頭脳AIが、予定を伝える話し言葉の本文と、読み上げない補足を分けて作ります。
+4. 頭脳AIは作業が長引くと判断した場合、途中の一言を同じ読み上げ経路へ渡し、作業を続けます。頭脳AIが、予定を伝える話し言葉の本文と、読み上げない補足を分けて作ります。
 5. 本文は Realtime で言い換えずに、一次応答と同じ分割・音声合成・再生の処理でユーザーに伝えます。判断AIに渡す履歴は、発話・読み上げ済みの返答・補足などの発行元が指定するフラグで選びます。
 
 ```mermaid

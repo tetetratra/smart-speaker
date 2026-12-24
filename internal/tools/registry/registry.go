@@ -14,9 +14,9 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/historyimage"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/navigation"
+	"github.com/tetetratra/smart-speaker/internal/features/progressspeech"
 	"github.com/tetetratra/smart-speaker/internal/features/reminders"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
-	"github.com/tetetratra/smart-speaker/internal/features/sendtext"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/ttsselection"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
@@ -67,10 +67,10 @@ func New(cfg Config) *Registry {
 		board, _ = whiteboard.NewStore("")
 	}
 	whiteboardTool := &whiteboard.Tool{Store: board}
-	sendText := sendtext.Tool{}
+	progressSpeech := progressspeech.Tool{}
 	toolEntries := []entry{
 		{def: whiteboardTool.Definition(), handler: whiteboardTool},
-		{def: sendText.Definition(), handler: sendText},
+		{def: progressSpeech.Definition(), handler: progressSpeech},
 	}
 	if cfg.Navigate != nil {
 		t := &navigation.Tool{Send: cfg.Navigate}

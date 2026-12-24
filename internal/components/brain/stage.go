@@ -22,7 +22,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
-	"github.com/tetetratra/smart-speaker/internal/features/sendtext"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/openaiapi"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
@@ -162,6 +161,31 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		raw, _ := json.Marshal(map[string]string{"reply_to": sender})
 		ctx = execution.WithDeliveryContext(ctx, raw)
 	}
+	// 本人への応答中だけ、ツールからも途中の返答を既存の応答経路へ送れる。
+	// 予定・外部AI・無音への追い発話など、依頼元が異なる場合は送らない。
+	if req.Silence == nil && sender == "" && req.Input != nil &&
+		(req.Input.Role == types.RoleUser && req.Input.Source == types.RealtimeSource ||
+			req.Input.Role == types.RoleUserPost && req.Input.Source == types.TextInputSource) {
+		sent := false
+		ctx = execution.WithInterimReply(ctx, func(text string) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if s.stale(req) {
+				return fmt.Errorf("依頼が中断されました")
+			}
+			if sent {
+				return fmt.Errorf("途中の返答は1回までです。作業を続けてください")
+			}
+			text = speakable(text)
+			if text == "" {
+				return fmt.Errorf("読み上げる本文がありません")
+			}
+			sent = true
+			s.emitReply(ctx, req, text, "", "", "", false, true)
+			return nil
+		})
+	}
 	previous := ""
 	for step := 0; step < maxSteps; step++ {
 		if ctx.Err() != nil {
@@ -247,19 +271,10 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			if ctx.Err() != nil {
 				return
 			}
-			toolCtx := ctx
-			var readAloud string
-			var followUp bool
-			if c.Name == sendtext.Name {
-				toolCtx = sendtext.WithDelivery(ctx, func(text string, follow bool) { readAloud, followUp = text, follow })
-			}
-			result := s.cfg.Executor.Execute(toolCtx, types.ToolRequest{ToolCallID: c.CallID, Name: c.Name, Arguments: json.RawMessage(c.Arguments), GenerationID: req.GenerationID})
+			result := s.cfg.Executor.Execute(ctx, types.ToolRequest{ToolCallID: c.CallID, Name: c.Name, Arguments: json.RawMessage(c.Arguments), GenerationID: req.GenerationID})
 			output := string(result.Output)
 			arguments := c.Arguments
-			if c.Name == sendtext.Name {
-				// 音読本文は応答の記録に残る。ツール記録にも重複して保存しない。
-				arguments = ""
-			} else if strings.Contains(strings.ToLower(arguments), "data:image/") {
+			if strings.Contains(strings.ToLower(arguments), "data:image/") {
 				// 無効な引数をそのまま記録せず、入力画像のデータURLなどを誤って残さない。
 				arguments = ""
 			}
@@ -269,11 +284,6 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)),
 				Error: types.OutputError(output), Record: types.ConversationRecord{Text: c.Name + ": " + arguments + " → " + output},
 				ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true}}})
-			if readAloud != "" && types.OutputError(output) == "" {
-				// すでに音読する本文があるので、モデルに答えを作らせ直さない。
-				s.reply(ctx, req, readAloud, "", sender, "", followUp)
-				return
-			}
 			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": output})
 			input = append(input, item)
 		}
@@ -305,6 +315,11 @@ func (s *stage) say(ctx context.Context, req types.BrainRequest, text, recipient
 }
 
 func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, reference, recipient, responseError string, followUp bool) {
+	s.emitReply(ctx, req, text, reference, recipient, responseError, followUp, false)
+}
+
+// emitReply は途中・最終の返答を同じ記録・発話経路へ渡す。
+func (s *stage) emitReply(ctx context.Context, req types.BrainRequest, text, reference, recipient, responseError string, followUp, interim bool) {
 	if req.Silence != nil && responseError == "" && text != "" && strings.TrimSpace(req.Silence.Reply.TextRecord().Text) == strings.TrimSpace(text) {
 		return
 	}
@@ -341,7 +356,7 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 		}})
 	}
 	s.emit(ctx, types.EventBrainDecision{RequestID: req.RequestID, GenerationID: req.GenerationID,
-		Reference: reference, FollowUpOnSilence: followUp && recipient == "" && text != "" && responseError == "",
+		Reference: reference, Interim: interim, FollowUpOnSilence: !interim && followUp && recipient == "" && text != "" && responseError == "",
 		Wake: req.Wake, UsageInputID: origin, UsageSource: source,
 		Record: types.ConversationInput{ID: id, Role: types.RoleAgentReply, Title: title,
 			Sender: types.BrainSource, Recipient: recipient, Source: types.BrainSource, CreatedAt: now, Error: responseError,

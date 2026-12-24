@@ -263,3 +263,32 @@ func TestAnswerOfInterruptedBrainTurnIsDropped(t *testing.T) {
 	s.brainSaid(ctx, types.EventBrainDecision{RequestID: req.RequestID, GenerationID: gen, Record: types.ConversationInput{Record: types.ConversationRecord{Text: "古い答え"}}})
 	s.none(t)
 }
+
+func TestInterimReplyDoesNotSettleVoiceOrConsumeSilenceExpectation(t *testing.T) {
+	s := testStage()
+	ctx := t.Context()
+	s.recordVoice(t, ctx, spokenInput(ctx, "u", "長い調査して", "", s.cfg.Generation.Current(), true))
+	gen := s.takeVoiceResponse(t)
+	req := s.next(t).(types.EventBrainRequest)
+	s.silence.expected = req.RequestID
+	interim := types.EventBrainDecision{RequestID: req.RequestID, GenerationID: gen, Interim: true, Record: types.ConversationInput{ID: "progress", Record: types.ConversationRecord{Text: "確認中だよ。"}}}
+	s.brainSaid(ctx, interim)
+	got := s.next(t).(types.EventResponseRequest)
+	if got.Text != "確認中だよ。" || got.GenerationID != gen || got.PlaybackReplyID != "" || s.turn == nil || s.silence.expected != req.RequestID {
+		t.Fatal(got, s.turn, s.silence)
+	}
+	s.none(t)
+	s.brainSaid(ctx, types.EventBrainDecision{RequestID: req.RequestID, GenerationID: gen, Record: types.ConversationInput{ID: "final", Record: types.ConversationRecord{Text: "調査完了。"}}})
+	got = s.next(t).(types.EventResponseRequest)
+	if got.Text != "調査完了。" || got.GenerationID != gen {
+		t.Fatal(got)
+	}
+	s.settledVoice(t, "u")
+	s.none(t)
+	if s.turn != nil || s.silence.expected != "" {
+		t.Fatal(s.turn, s.silence)
+	}
+	// 元の世代の途中返答は割り込み後に話さない。
+	s.brainSaid(ctx, interim)
+	s.none(t)
+}

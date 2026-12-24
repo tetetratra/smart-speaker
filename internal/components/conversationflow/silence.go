@@ -39,7 +39,7 @@ func (s *stage) expectBrainReply(id string) {
 
 func (s *stage) trackPlayback(decision types.EventBrainDecision) string {
 	requestID, record := decision.RequestID, decision.Record
-	if requestID == "" || requestID != s.silence.expected {
+	if decision.Interim || requestID == "" || requestID != s.silence.expected {
 		return ""
 	}
 	s.silence.expected = ""
