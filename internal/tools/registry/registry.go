@@ -169,6 +169,13 @@ func (r *Registry) Names() []string {
 	sort.Strings(names)
 	return names
 }
+
+// aiCallable は内蔵・自作を区別せず、既存のAI公開可否のインターフェースで判断する。
+func aiCallable(handler tools.Handler) bool {
+	visible, ok := handler.(interface{ AICallable() bool })
+	return !ok || visible.AICallable()
+}
+
 func (r *Registry) Builtins() []actions.Action {
 	entries := r.builtinEntries()
 	counts := map[string]int{}
@@ -185,11 +192,11 @@ func (r *Registry) Builtins() []actions.Action {
 		seen[name] = true
 		raw, _ := json.Marshal(e.def["parameters"])
 		description, _ := e.def["description"].(string)
-		callable := counts[name] == 1
-		if !callable {
+		conflict := counts[name] != 1
+		if conflict {
 			description = "名前が重複しているため実行できません。MCPのallowed_toolsやサーバー名を変更して重複を解消してください。"
 		}
-		list = append(list, actions.Action{ID: "builtin:" + name, Kind: "builtin", Spec: actions.Spec{Name: name, Description: description, Tags: []string{}, Parameters: raw, AICallable: callable}})
+		list = append(list, actions.Action{ID: "builtin:" + name, Kind: "builtin", NameConflict: conflict, Spec: actions.Spec{Name: name, Description: description, Tags: []string{}, Parameters: raw, AICallable: !conflict && aiCallable(e.handler)}})
 	}
 	return list
 }
@@ -245,7 +252,7 @@ func (r *Registry) Definitions() []any {
 				continue
 			}
 			seen[name] = true
-			if visible, ok := e.handler.(interface{ AICallable() bool }); ok && !visible.AICallable() {
+			if !aiCallable(e.handler) {
 				continue
 			}
 		}
@@ -267,7 +274,7 @@ func (r *Registry) Definitions() []any {
 func (r *Registry) AIHandlers() map[string]tools.Handler {
 	handlers := r.Handlers()
 	for _, e := range r.all() {
-		if visible, ok := e.handler.(interface{ AICallable() bool }); ok && !visible.AICallable() {
+		if !aiCallable(e.handler) {
 			delete(handlers, e.handler.Name())
 		}
 	}

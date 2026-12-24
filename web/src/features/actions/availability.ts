@@ -4,5 +4,5 @@ import type { Action } from './api.ts'
 export function executableActions(actions: readonly Action[]): Action[] {
   const counts = new Map<string, number>()
   for (const action of actions) counts.set(action.name, (counts.get(action.name) ?? 0) + 1)
-  return actions.filter(action => counts.get(action.name) === 1 && (action.kind === 'custom' || action.ai_callable))
+  return actions.filter(action => counts.get(action.name) === 1 && !action.name_conflict)
 }
