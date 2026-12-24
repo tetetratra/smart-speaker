@@ -24,7 +24,7 @@ func TestSubscribableRecordRunsMatchingSchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	service.SetSources(map[string]string{"user_location": "場所が変わった"})
-	if _, err := service.Create(schedules.Spec{Name: "帰宅", Script: `remind("x")`, Trigger: schedules.Trigger{Source: "user_location"}}, time.Now()); err != nil {
+	if _, err := service.Create(schedules.Spec{Name: "帰宅", Script: `remind("x")`, Trigger: schedules.Trigger{Source: "user_location", Title: "自宅"}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	s := New(service)
@@ -34,6 +34,9 @@ func TestSubscribableRecordRunsMatchingSchedule(t *testing.T) {
 	s.Stage().Upstream <- types.EventConversationInput{}
 	other := record
 	other.Source = "web_search"
+	s.Stage().Upstream <- other
+	other = record
+	other.Title = "外出中"
 	s.Stage().Upstream <- other
 	s.Stage().Upstream <- record
 	select {

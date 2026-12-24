@@ -64,7 +64,7 @@ export function describeCron(cron: string): string {
 // describeTrigger は一覧に出すスケジュールの説明を返す。
 export function describeTrigger(schedule: Schedule): string {
   if (schedule.trigger.cron) return describeCron(schedule.trigger.cron)
-  if (schedule.trigger.source) return `記録: ${schedule.trigger.source}`
+  if (schedule.trigger.source) return `記録: ${schedule.trigger.source}${schedule.trigger.title ? " / " + schedule.trigger.title : ""}`
   if (schedule.trigger.at) return formatDateTime(schedule.trigger.at)
   return ''
 }

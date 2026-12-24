@@ -65,7 +65,7 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
   }
   const startTest = (schedule: Schedule) => {
     if (schedule.trigger.source) {
-      setTester({ schedule, eventJSON: JSON.stringify({ source: schedule.trigger.source, metadata: {} }, null, 2) })
+      setTester({ schedule, eventJSON: JSON.stringify({ source: schedule.trigger.source, ...(schedule.trigger.title ? { title: schedule.trigger.title } : {}), metadata: {} }, null, 2) })
     } else {
       void runTest(schedule)
     }
@@ -103,11 +103,13 @@ export function ScheduleScreen({ onBack }: { onBack: () => void }) {
           <label>名前<input required value={editor.spec.name} onChange={event => patchSpec({ name: event.currentTarget.value })} /></label>
           <label>スクリプト<textarea className="schedule-script-input" required rows={6} value={editor.spec.script} onChange={event => patchSpec({ script: event.currentTarget.value })} /></label>
           <label>実行のきっかけ<select value={triggerKind(editor.spec.trigger)} onChange={event => { const kind = event.currentTarget.value; patchSpec({ trigger: kind === 'cron' ? { cron: '0 8 * * 1-5', timezone: 'Asia/Tokyo' } : kind === 'source' ? { source: sources[0]?.name ?? '' } : { at: '' } }) }}><option value="cron">繰り返し（cron）</option><option value="at">日時指定（1回）</option><option value="source">記録が届いたとき</option></select></label>
-          {triggerKind(editor.spec.trigger) === 'source' ? <label>記録の種類<select required value={editor.spec.trigger.source ?? ''} onChange={event => patchSpec({ trigger: { source: event.currentTarget.value } })}>
+          {triggerKind(editor.spec.trigger) === 'source' ? <><label>記録の種類<select required value={editor.spec.trigger.source ?? ''} onChange={event => patchSpec({ trigger: { source: event.currentTarget.value } })}>
             <option value="" disabled>選んでください</option>
             {sources.map(e => <option key={e.name} value={e.name}>{e.description}（{e.name}）</option>)}
             {editor.spec.trigger.source && !sources.some(e => e.name === editor.spec.trigger.source) && <option value={editor.spec.trigger.source}>使えない記録の種類（{editor.spec.trigger.source}）</option>}
-          </select></label> : editor.spec.trigger.cron !== undefined ? <>
+          </select></label>
+            <label>記録の見出し（任意・完全一致）<input value={editor.spec.trigger.title ?? ''} placeholder="空欄ならすべての見出し" onChange={event => patchSpec({ trigger: { ...editor.spec.trigger, title: event.currentTarget.value } })} /></label>
+          </> : editor.spec.trigger.cron !== undefined ? <>
             <label>cron（分 時 日 月 曜日）<input required value={editor.spec.trigger.cron} onChange={event => patchSpec({ trigger: { ...editor.spec.trigger, cron: event.currentTarget.value } })} /></label>
             <label>タイムゾーン<input required value={editor.spec.trigger.timezone ?? 'Asia/Tokyo'} onChange={event => patchSpec({ trigger: { ...editor.spec.trigger, timezone: event.currentTarget.value } })} /></label>
           </> : <label>日時（例: 2026-11-10T08:00:00+09:00）<input required value={editor.spec.trigger.at ?? ''} onChange={event => patchSpec({ trigger: { at: event.currentTarget.value } })} /></label>}

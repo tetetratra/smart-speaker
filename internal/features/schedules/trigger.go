@@ -13,7 +13,9 @@ type Trigger struct {
 	At           time.Time `json:"at,omitzero"`
 	Cron         string    `json:"cron,omitempty"`
 	// Source は、この Source（例: external_event）の購読可能な記録が会話に届くたびに動かす。時刻では動かさない。
-	Source   string `json:"source,omitempty"`
+	Source string `json:"source,omitempty"`
+	// Title を指定すると Source に加え、記録の Title が完全一致する場合だけ動かす。
+	Title    string `json:"title,omitempty"`
 	Timezone string `json:"timezone,omitempty"`
 }
 
@@ -36,6 +38,9 @@ func (s Trigger) next(now time.Time, creating bool) (time.Time, error) {
 	}
 	if s.Source != "" {
 		count++
+	}
+	if s.Title != "" && s.Source == "" {
+		return time.Time{}, fmt.Errorf("titleはsourceと一緒に指定してください")
 	}
 	if count != 1 {
 		return time.Time{}, fmt.Errorf("after_seconds・at・cron・sourceのいずれか1つを指定してください")
