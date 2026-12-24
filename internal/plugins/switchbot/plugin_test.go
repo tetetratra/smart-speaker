@@ -22,7 +22,7 @@ func toolNames(p *Plugin) []string {
 	return names
 }
 
-// トークンとシークレットがなければツールも指示文も出さず、リモコンの API は 503 を返す。
+// トークンとシークレットがなければツールも指示文も出さず、旧リモコンの API を公開しない。
 func TestPluginWithoutCredentials(t *testing.T) {
 	t.Setenv("SWITCHBOT_TOKEN", "")
 	t.Setenv("SWITCHBOT_SECRET", "")
@@ -40,27 +40,36 @@ func TestPluginWithoutCredentials(t *testing.T) {
 	p.RegisterHTTP(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/switchbot/scenes", nil))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d、期待値 = %d", rec.Code, http.StatusServiceUnavailable)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d、期待値 = %d", rec.Code, http.StatusNotFound)
 	}
 }
 
-// シーンがあればシーンのツールと指示文を出し、なければツールを出さない。
+// シーンの一覧を取得できたかにかかわらず、認証設定があればツールを使える。
 func TestPluginTools(t *testing.T) {
-	client := NewSwitchbotClient("token", "secret")
-	withScenes := &Plugin{client: client, scenes: []Scene{{SceneID: "scene-1", SceneName: "換気扇をつける"}}}
-	if got := strings.Join(toolNames(withScenes), ","); got != "switchbot_execute_scene" {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("起動時にリクエストしています: %s", r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	p := newPlugin(plugin.Deps{}, newTestClient(server), "")
+	if got := strings.Join(toolNames(p), ","); got != "switchbot_execute_scene,switchbot_list_scenes" {
 		t.Fatalf("ツール = %s", got)
 	}
-	if !strings.Contains(withScenes.Instructions(), "scene_name") {
-		t.Fatalf("指示文 = %q", withScenes.Instructions())
+	if !strings.Contains(p.Instructions(), "switchbot_list_scenes") {
+		t.Fatalf("指示文 = %q", p.Instructions())
 	}
-	withoutScenes := &Plugin{client: client}
-	if got := strings.Join(toolNames(withoutScenes), ","); got != "" {
-		t.Fatalf("ツール = %s", got)
-	}
-	if withoutScenes.Instructions() != "" {
-		t.Fatalf("シーンがないのに指示文が出ています: %q", withoutScenes.Instructions())
+	mux := http.NewServeMux()
+	p.RegisterHTTP(mux)
+	for _, req := range []*http.Request{
+		httptest.NewRequest(http.MethodGet, "/api/switchbot/scenes", nil),
+		httptest.NewRequest(http.MethodPost, "/api/switchbot/scenes/scene-1/execute", nil),
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("旧リモコンAPIが残っています: status = %d", rec.Code)
+		}
 	}
 }
 
@@ -122,7 +131,8 @@ func TestPluginWatchesHub2(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/v1.1/scenes":
-					_ = json.NewEncoder(w).Encode(map[string]any{"statusCode": 100, "body": []map[string]string{{"sceneId": "scene", "sceneName": "照明"}}})
+					t.Error("起動時にシーン一覧取得を行っています")
+					w.WriteHeader(http.StatusInternalServerError)
 				case "/v1.1/devices":
 					if tt.noDeliver {
 						t.Error("届け先なしでデバイス一覧を取得しています")
@@ -155,7 +165,7 @@ func TestPluginWatchesHub2(t *testing.T) {
 			if got := strings.Contains(p.Instructions(), sensorInstructions); got != (tt.wantID != "") {
 				t.Fatalf("センサーの指示文の有無 = %v、監視対象 = %q", got, tt.wantID)
 			}
-			if got := strings.Join(toolNames(p), ","); got != "switchbot_execute_scene" {
+			if got := strings.Join(toolNames(p), ","); got != "switchbot_execute_scene,switchbot_list_scenes" {
 				t.Fatalf("監視の有無にかかわらずシーンを使えるはずです: %s", got)
 			}
 			sources := p.SubscribableSources()

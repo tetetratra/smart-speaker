@@ -10,38 +10,19 @@ import (
 )
 
 const sceneToolName = "switchbot_execute_scene"
+const sceneListToolName = "switchbot_list_scenes"
 
 var errNotConfigured = errors.New("SwitchBot が設定されていません")
 
 type SceneTool struct {
-	client       *Client
-	scenesByName map[string]Scene
-	sceneNames   []string
+	client *Client
 }
 
-func NewScene(client *Client, scenes []Scene) *SceneTool {
-	if client == nil || len(scenes) == 0 {
+func NewScene(client *Client) *SceneTool {
+	if client == nil {
 		return nil
 	}
-	scenesByName := make(map[string]Scene, len(scenes))
-	sceneNames := make([]string, 0, len(scenes))
-	for _, scene := range scenes {
-		sceneName := strings.TrimSpace(scene.SceneName)
-		sceneID := strings.TrimSpace(scene.SceneID)
-		if sceneName == "" || sceneID == "" {
-			continue
-		}
-		scenesByName[sceneName] = Scene{SceneID: sceneID, SceneName: sceneName}
-		sceneNames = append(sceneNames, sceneName)
-	}
-	if len(scenesByName) == 0 {
-		return nil
-	}
-	return &SceneTool{
-		client:       client,
-		scenesByName: scenesByName,
-		sceneNames:   sceneNames,
-	}
+	return &SceneTool{client: client}
 }
 
 func (t *SceneTool) Name() string { return sceneToolName }
@@ -50,29 +31,42 @@ func (t *SceneTool) Run(ctx context.Context, args map[string]any) (map[string]an
 	if t.client == nil {
 		return nil, errNotConfigured
 	}
-	sceneName := strings.TrimSpace(asString(args["scene_name"]))
+	sceneName, _ := args["scene_name"].(string)
+	sceneName = strings.TrimSpace(sceneName)
 	if sceneName == "" {
-		return nil, fmt.Errorf("scene_name を指定してください。引数の検証で中止し、外部操作は実行していません。利用可能なシーン: %s", strings.Join(t.sceneNames, ", "))
+		return nil, fmt.Errorf("scene_name を文字列で指定してください。引数の検証で中止し、外部操作は実行していません")
 	}
-	scene, ok := t.scenesByName[sceneName]
-	if !ok {
-		return nil, fmt.Errorf("未登録のシーン名です: %s。引数の検証で中止し、外部操作は実行していません。登録済みの候補から依頼に一致する名前を選んでください。利用可能なシーン: %s", sceneName, strings.Join(t.sceneNames, ", "))
+	scenes, err := t.client.ListScenes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("シーン一覧の取得に失敗しました。外部操作は実行していません: %w", err)
 	}
-	return t.client.ExecuteScene(ctx, scene.SceneID)
+	var sceneID string
+	for _, scene := range scenes {
+		if scene.SceneName != sceneName {
+			continue
+		}
+		if sceneID != "" {
+			return nil, fmt.Errorf("同じ名前のシーンが複数あります: %s。外部操作は実行していません", sceneName)
+		}
+		sceneID = scene.SceneID
+	}
+	if sceneID == "" {
+		return nil, fmt.Errorf("未登録のシーン名です: %s。外部操作は実行していません。switchbot_list_scenes で最新の名前を確認してください", sceneName)
+	}
+	return t.client.ExecuteScene(ctx, sceneID)
 }
 
 func (t *SceneTool) Definition() map[string]any {
 	return map[string]any{
 		"type":        "function",
 		"name":        sceneToolName,
-		"description": fmt.Sprintf("SwitchBotに登録済みのシーンを実行します。scene_name は次のいずれかを完全一致で指定します: %s", strings.Join(t.sceneNames, ", ")),
+		"description": "SwitchBotに登録済みのシーンを、最新の名前との完全一致で実行します。シーン名はswitchbot_list_scenesで確認できます。",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"scene_name": map[string]any{
 					"type":        "string",
-					"description": "起動時に取得したSwitchBotシーン名",
-					"enum":        append([]string(nil), t.sceneNames...),
+					"description": "SwitchBotに登録されたシーン名",
 				},
 			},
 			"required":             []string{"scene_name"},
@@ -81,7 +75,42 @@ func (t *SceneTool) Definition() map[string]any {
 	}
 }
 
+type SceneListTool struct {
+	client *Client
+}
+
+func (t *SceneListTool) Name() string { return sceneListToolName }
+
+func (t *SceneListTool) Run(ctx context.Context, args map[string]any) (map[string]any, error) {
+	if t.client == nil {
+		return nil, errNotConfigured
+	}
+	if len(args) != 0 {
+		return nil, fmt.Errorf("引数は指定できません")
+	}
+	scenes, err := t.client.ListScenes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"scenes": scenes}, nil
+}
+
+func (t *SceneListTool) Definition() map[string]any {
+	return map[string]any{
+		"type":        "function",
+		"name":        sceneListToolName,
+		"description": "SwitchBotに登録済みの最新のシーン一覧を取得します。結果のscenesは{id,name}の配列です。シーンの実行はしません。",
+		"parameters": map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{},
+			"additionalProperties": false,
+		},
+	}
+}
+
 var _ tools.Handler = (*SceneTool)(nil)
 var _ tools.DefinitionProvider = (*SceneTool)(nil)
+var _ tools.Handler = (*SceneListTool)(nil)
+var _ tools.DefinitionProvider = (*SceneListTool)(nil)
 
 func (t *SceneTool) Title(args map[string]any) string { return asString(args["scene_name"]) }

@@ -1,9 +1,8 @@
 // Package switchbot は、SwitchBot の機器を扱うプラグイン。
 //
-// 登録済みのシーンを実行する AI ツールを持つ。
+// 登録済みのシーンを取得・実行するツールを持つ。
 // Hub 2 の温度・湿度・明るさは1分おきに取得し、段階が変わったら計測値ごとに購読できる記録として会話へ入れる。
 // 人感センサーは SwitchBot の Webhook で受け、人を検知したら購読できる記録として会話へ入れる（webhook.go）。
-// 画面のリモコン（web/src/plugins/switchbot）向けに、シーンの一覧・実行の HTTP API も持つ。
 //
 // トークンとシークレットは環境変数 SWITCHBOT_TOKEN・SWITCHBOT_SECRET で渡す。
 // Hub 2 と人感センサーは起動時にデバイス一覧から自動で見つける。
@@ -20,7 +19,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -31,7 +29,6 @@ const name = "switchbot"
 // Plugin は SwitchBot のプラグイン。トークンかシークレットがなければ、ツールを出さない。
 type Plugin struct {
 	client *Client
-	scenes []Scene
 	// watching は Hub 2 の計測値を監視しているか。
 	watching bool
 	// webhookPath は人感センサーの Webhook を受けるパス。監視しないときは空。
@@ -41,7 +38,7 @@ type Plugin struct {
 	deliver     func(context.Context, types.ConversationInput) error
 }
 
-// New は SwitchBot のプラグインを作る。有効なら、起動時にシーンの一覧を取得する。
+// New は SwitchBot のプラグインを作る。シーンの一覧はツールの実行時に取得する。
 // デバイス一覧に Hub 2 があれば、計測値の監視を始める（deps.Deliver がなければ始めない）。
 // 人感センサーがあり webhook_url が設定されていれば、Webhook の送信先を登録して受け口を開く。
 func New(deps plugin.Deps) (*Plugin, error) {
@@ -72,7 +69,7 @@ func newPlugin(deps plugin.Deps, client *Client, webhookURL string) *Plugin {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	p := &Plugin{client: client, scenes: loadScenes(ctx, client), deliver: deps.Deliver}
+	p := &Plugin{client: client, deliver: deps.Deliver}
 	if deps.Deliver == nil {
 		return p
 	}
@@ -137,37 +134,16 @@ func findHub2(devices []Device) string {
 	return selected.DeviceID
 }
 
-func loadScenes(parent context.Context, client *Client) []Scene {
-	if parent == nil {
-		parent = context.Background()
-	}
-	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
-	defer cancel()
-	scenes, err := client.ListScenes(ctx)
-	if err != nil {
-		log.Printf("switchbot: failed to list scenes; switchbot_execute_scene disabled: %v", err)
-		return nil
-	}
-	return scenes
-}
-
 func (p *Plugin) Name() string { return name }
 
 func (p *Plugin) Tools() []tools.Handler {
-	var handlers []tools.Handler
-	if scene := NewScene(p.client, p.scenes); scene != nil {
-		handlers = append(handlers, scene)
+	if p.client == nil {
+		return nil
 	}
-	return handlers
+	return []tools.Handler{NewScene(p.client), &SceneListTool{client: p.client}}
 }
 
 func (p *Plugin) RegisterHTTP(mux *http.ServeMux) {
-	// client が nil のときは、型付きの nil ではなく nil の interface を渡し、API が 503 を返すようにする。
-	var client switchBotSceneClient
-	if p.client != nil {
-		client = p.client
-	}
-	registerSwitchBotSceneAPI(mux, client, p.scenes, screenoperation.New(p.deliver))
 	if p.webhookPath != "" {
 		mux.Handle(p.webhookPath, motionWebhookHandler(p.deliver, p.motionNames, time.Now))
 	}
@@ -189,8 +165,8 @@ func (p *Plugin) SubscribableSources() map[string]string {
 // Instructions は、有効なシーン操作とセンサー監視について、利用方法を伝える。
 func (p *Plugin) Instructions() string {
 	var sections []string
-	if NewScene(p.client, p.scenes) != nil {
-		sections = append(sections, "## SwitchBotの操作\n- SwitchBotのscene_nameは登録済み候補から完全一致で選び、機器名だけに省略しないでください。例：「エアコン消して」には、候補にある「【エアコン】オフ」を使います。")
+	if p.client != nil {
+		sections = append(sections, "## SwitchBotの操作\n- SwitchBotのscene_nameはswitchbot_list_scenesで取得した名前と完全一致させ、機器名だけに省略しないでください。例：「エアコン消して」には、候補にある「【エアコン】オフ」を使います。")
 	}
 	if p.watching {
 		sections = append(sections, sensorInstructions)

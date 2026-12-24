@@ -44,8 +44,8 @@ type Device struct {
 }
 
 type Scene struct {
-	SceneID   string
-	SceneName string
+	SceneID   string `json:"id"`
+	SceneName string `json:"name"`
 }
 
 type apiResponse[T any] struct {
@@ -153,13 +153,22 @@ func (c *Client) ListScenes(ctx context.Context) ([]Scene, error) {
 		return nil, err
 	}
 
+	// 一覧を同期に使うため、不完全なレスポンスを正常な空・部分一覧として扱わない。
+	if out.Body == nil {
+		return nil, errors.New("シーン一覧がありません")
+	}
 	scenes := make([]Scene, 0, len(out.Body))
+	ids := make(map[string]bool, len(out.Body))
 	for _, item := range out.Body {
 		sceneID := strings.TrimSpace(item.SceneID)
 		sceneName := strings.TrimSpace(item.SceneName)
 		if sceneID == "" || sceneName == "" {
-			continue
+			return nil, errors.New("シーン一覧にIDまたは名前が空のシーンが含まれています")
 		}
+		if ids[sceneID] {
+			return nil, fmt.Errorf("シーン一覧に同じIDが複数あります: %s", sceneID)
+		}
+		ids[sceneID] = true
 		scenes = append(scenes, Scene{SceneID: sceneID, SceneName: sceneName})
 	}
 	return scenes, nil

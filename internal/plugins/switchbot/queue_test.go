@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strconv"
 	"strings"
@@ -153,29 +152,28 @@ func TestSceneQueueAuthRetryAndReads(t *testing.T) {
 	})
 }
 
-// 利用者向け HTTP API と会話用ツールが同じキューを通ることを確認する。
-func TestSceneQueueSharedByHTTPAndTool(t *testing.T) {
-	var starts []time.Time
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		starts = append(starts, time.Now())
-		_, _ = io.WriteString(w, `{"statusCode":100,"body":{}}`)
-	}))
-	defer server.Close()
-	client := newTestClient(server)
-	tool := NewScene(client, []Scene{{SceneID: "tool", SceneName: "照明"}})
-	mux := http.NewServeMux()
-	registerSwitchBotSceneAPI(mux, client, nil, nil)
-	first := httptest.NewRecorder()
-	mux.ServeHTTP(first, httptest.NewRequest(http.MethodPost, "/api/switchbot/scenes/http/execute", nil))
-	if first.Code != http.StatusOK {
-		t.Fatalf("HTTP結果 = %d: %s", first.Code, first.Body.String())
-	}
-	if _, err := tool.Run(context.Background(), map[string]any{"scene_name": "照明"}); err != nil {
-		t.Fatal(err)
-	}
-	if len(starts) != 2 || starts[1].Sub(starts[0]) < 4990*time.Millisecond {
-		t.Fatalf("送信時刻 = %v", starts)
-	}
+// シーン名からの実行も既存のシーンIDによる実行と同じキューを通り、一覧取得は待機しない。
+func TestSceneQueueSharedByClientAndTool(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := NewSwitchbotClient("token", "secret")
+		var starts []time.Time
+		client.http.Transport = sceneTransport(func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodGet {
+				return sceneResponse(200, `{"statusCode":100,"body":[{"sceneId":"tool","sceneName":"照明"}]}`), nil
+			}
+			starts = append(starts, time.Now())
+			return sceneResponse(200, `{"statusCode":100,"body":{}}`), nil
+		})
+		if _, err := client.ExecuteScene(context.Background(), "direct"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := NewScene(client).Run(context.Background(), map[string]any{"scene_name": "照明"}); err != nil {
+			t.Fatal(err)
+		}
+		if len(starts) != 2 || starts[1].Sub(starts[0]) != 5*time.Second {
+			t.Fatalf("送信時刻 = %v", starts)
+		}
+	})
 }
 
 func TestSceneQueueSkipsExpiredWaitingJob(t *testing.T) {

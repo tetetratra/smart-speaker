@@ -10,7 +10,6 @@ import { MemoryScreen } from '../features/memory/MemoryScreen'
 import { ActionScreen } from '../features/actions/ActionScreen'
 import { ScheduleScreen } from '../features/schedules/ScheduleScreen'
 import { defaultPlaybackVolumeLevel, playbackVolumeGains, usePlaybackVolume } from '../plugins/playbackvolume/usePlaybackVolume'
-import { SceneScreen } from '../plugins/switchbot/SceneScreen'
 import { screenFromMessage, useScreen } from './routes'
 import { LiveScreen } from './LiveScreen'
 import { ConversationHistoryScreen } from '../features/conversation/ConversationHistoryScreen'
@@ -49,7 +48,6 @@ export function App() {
       {screen === 'memory' && <MemoryScreen onBack={goLive} />}
       {screen === 'actions' && <ActionScreen onBack={goLive} />}
       {screen === 'schedules' && <ScheduleScreen onBack={goLive} />}
-      {screen === 'scenes' && <SceneScreen onBack={goLive} />}
       {screen === 'settings' && (
         <SettingsScreen
           connection={voice.state.connection}

@@ -93,7 +93,8 @@ func TestPluginMotionWebhook(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/v1.1/scenes":
-					_ = json.NewEncoder(w).Encode(map[string]any{"statusCode": 100, "body": []any{}})
+					t.Error("起動時にシーン一覧取得を行っています")
+					w.WriteHeader(http.StatusInternalServerError)
 				case "/v1.1/devices":
 					_ = json.NewEncoder(w).Encode(map[string]any{"statusCode": 100, "body": map[string]any{"deviceList": tt.devices}})
 				case "/v1.1/webhook/queryWebhook":
