@@ -87,11 +87,11 @@ func TestExternalEventThroughHTTP(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- g.Run(ctx) }()
 	defer func() { cancel(); <-done; <-recorderDone; _ = g.Close() }()
-	_, err = svc.Create(schedules.Spec{Name: "端末利用", Trigger: schedules.Trigger{Source: events.ExternalSource}, Script: `if (event.metadata.name === "iphone_activity" && event.metadata.payload.locked === false) { set_whiteboard({content: "端末利用を受信"}); }`}, time.Now())
+	_, err = svc.Create(schedules.Spec{Name: "端末利用", Trigger: schedules.Trigger{Source: events.ExternalSource, Title: "iphone_activity"}, Script: `if (event.metadata.name === "iphone_activity" && event.metadata.payload.locked === false) { set_whiteboard({content: "端末利用を受信"}); }`}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = svc.Create(schedules.Spec{Name: "場所の変化", Trigger: schedules.Trigger{Source: events.ExternalSource}, Script: `if (event.metadata.name === "user_location") {
+	_, err = svc.Create(schedules.Spec{Name: "場所の変化", Trigger: schedules.Trigger{Source: events.ExternalSource, Title: "user_location"}, Script: `if (event.metadata.name === "user_location") {
 	const old = query_conversation_history({where:{source:"external_event",title:"user_location",created_at:{lt:event.created_at}},limit:1});
 	if (old.error) throw new Error(old.error);
 	const previous = old.records[0] ? JSON.parse(old.records[0].text).payload : null;
@@ -143,6 +143,7 @@ return {location: typeof place === "string" && place ? {place:place,updated_at:r
 		`{"name":"user_location","payload":{"place":"外出中"}}`,
 		`{"name":"user_location","payload":{"place":"外出中"}}`,
 		`{"name":"iphone_activity","payload":{"locked":false}}`,
+		`{"name":"iphone_in_use","payload":{}}`,
 		`{"name":"user_location","payload":{"place":"自宅"}}`,
 	} {
 		resp, err := local.Client().Post(local.URL+"/api/events", "application/json", strings.NewReader(body))
@@ -192,10 +193,22 @@ return {location: typeof place === "string" && place ? {place:place,updated_at:r
 	}
 	records, _, _ := history.ConversationSnapshot()
 	changes := 0
+	locationStarts, phoneStarts := 0, 0
 	for _, record := range records {
+		if record.Source == "schedule" {
+			switch record.Title {
+			case "スケジュール開始：場所の変化":
+				locationStarts++
+			case "スケジュール開始：端末利用":
+				phoneStarts++
+			}
+		}
 		if record.Source == "set_whiteboard" && strings.Contains(record.TextRecord().Text, "場所が変わった") {
 			changes++
 		}
+	}
+	if locationStarts != 3 || phoneStarts != 1 {
+		t.Fatalf("購読条件に一致した開始回数: 場所=%d 端末=%d", locationStarts, phoneStarts)
 	}
 	if changes != 1 {
 		t.Fatalf("初回・同一場所・別イベントを除いた発火回数=%d", changes)

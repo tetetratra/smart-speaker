@@ -99,7 +99,7 @@ func (s *Stage) handle(ctx context.Context, record types.EventScheduleTrigger) {
 		log.Printf("スケジュール: 記録の中身を JSON にできません source=%s: %v", record.Source, err)
 		return
 	}
-	if err := s.service.HandleRecord(ctx, record.Source, payload, time.Now()); err != nil {
+	if err := s.service.HandleRecord(ctx, record.Source, record.Title, payload, time.Now()); err != nil {
 		log.Printf("スケジュール: 記録で動くスケジュールの実行 source=%s: %v", record.Source, err)
 	}
 }

@@ -2,6 +2,7 @@ package schedules
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -192,11 +193,11 @@ func TestSourceScheduleRunsOnMatchingRecordAndRemains(t *testing.T) {
 		t.Fatal(deliveries, err)
 	}
 	// 別の Source の記録では動かない。
-	if err := service.HandleRecord(context.Background(), "web_search", nil, now); err != nil || len(deliveries) != 0 {
+	if err := service.HandleRecord(context.Background(), "web_search", "", nil, now); err != nil || len(deliveries) != 0 {
 		t.Fatal(deliveries, err)
 	}
 	for i := range 2 {
-		if err := service.HandleRecord(context.Background(), "user_location", []byte(`{"n":1}`), now.Add(time.Duration(i)*time.Minute)); err != nil {
+		if err := service.HandleRecord(context.Background(), "user_location", "", []byte(`{"n":1}`), now.Add(time.Duration(i)*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -211,5 +212,68 @@ func TestSourceScheduleRunsOnMatchingRecordAndRemains(t *testing.T) {
 	schedules := reloaded.List()
 	if len(schedules) != 1 || schedules[0].LastStatus != "succeeded" || schedules[0].Trigger.Source != "user_location" {
 		t.Fatal(schedules)
+	}
+}
+
+func TestSourceAndTitleScheduleMatchesBeforeRunning(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	var deliveries []Delivery
+	service, err := New(path, func(_ context.Context, d Delivery) error { deliveries = append(deliveries, d); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SetSources(map[string]string{"external_event": "外部イベント"})
+	now := stamp("2026-12-24T17:40:00+09:00")
+	schedule, err := service.Create(Spec{Name: "帰宅", Script: `remind("x")`, Trigger: Trigger{Source: "external_event", Title: "user_location"}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := service.Create(Spec{Name: "全イベント", Script: `remind("x")`, Trigger: Trigger{Source: "external_event"}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Create(Spec{Name: "不正", Script: `remind("x")`, Trigger: Trigger{Cron: "0 8 * * *", Title: "user_location"}}, now); err == nil {
+		t.Fatal("時刻指定のtitleを受理しました")
+	}
+	if err := service.HandleRecord(context.Background(), "external_event", "iphone_in_use", []byte(`{"title":"iphone_in_use"}`), now); err != nil {
+		t.Fatal(err)
+	}
+	if len(deliveries) != 1 || deliveries[0].ID != all.ID {
+		t.Fatalf("別のイベントで帰宅スケジュールが動きました: %v", deliveries)
+	}
+	for _, s := range service.List() {
+		if s.ID == schedule.ID && (!s.LastRunAt.IsZero() || s.LastStatus != "scheduled") {
+			t.Fatalf("未一致なのに実行状態が変わりました: %v", s)
+		}
+	}
+	// 保存・再読込しても同じ条件で判定する。
+	service, err = New(path, func(_ context.Context, d Delivery) error { deliveries = append(deliveries, d); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.HandleRecord(context.Background(), "external_event", "user_location", []byte(`{"title":"user_location"}`), now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if len(deliveries) != 3 {
+		t.Fatalf("一致したときの実行数が不正: %v", deliveries)
+	}
+	found := false
+	for _, d := range deliveries[1:] {
+		if d.ID == schedule.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("一致した帰宅スケジュールが動きません")
+	}
+	if err := service.Test(context.Background(), schedule.ID, []byte(`{"title":"iphone_in_use"}`)); err == nil {
+		t.Fatal("異なるtitleのテストを受理しました")
+	}
+	if err := service.Test(context.Background(), schedule.ID, []byte(`{"metadata":{}}`)); err != nil {
+		t.Fatal(err)
+	}
+	var event map[string]any
+	if err := json.Unmarshal(deliveries[len(deliveries)-1].Event, &event); err != nil || event["title"] != "user_location" || event["source"] != "external_event" {
+		t.Fatal(event, err)
 	}
 }

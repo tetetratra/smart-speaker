@@ -57,6 +57,12 @@ func (s *Service) Test(ctx context.Context, id string, event json.RawMessage) er
 			return fmt.Errorf("event.sourceはスケジュールの記録の種類と一致させてください")
 		}
 		payload["source"] = schedule.Trigger.Source
+		if schedule.Trigger.Title != "" {
+			if title, exists := payload["title"]; exists && title != schedule.Trigger.Title {
+				return fmt.Errorf("event.titleはスケジュールの見出しと一致させてください")
+			}
+			payload["title"] = schedule.Trigger.Title
+		}
 		if _, exists := payload["created_at"]; !exists {
 			payload["created_at"] = time.Now().Format(time.RFC3339Nano)
 		}
@@ -335,13 +341,13 @@ func (s *Service) RunDue(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// HandleRecord は、届いた購読可能な記録で動くスケジュール（trigger.source が source のもの）を順に動かす。
+// HandleRecord は、届いた購読可能な記録で動くスケジュール（source と、指定されていれば title が一致するもの）を順に動かす。
 // payload はスクリプトの event 変数に渡す記録の中身。
-func (s *Service) HandleRecord(ctx context.Context, source string, payload json.RawMessage, now time.Time) error {
+func (s *Service) HandleRecord(ctx context.Context, source, title string, payload json.RawMessage, now time.Time) error {
 	s.mu.Lock()
 	var matched []Schedule
 	for _, schedule := range s.listLocked() {
-		if schedule.Trigger.Source != source {
+		if schedule.Trigger.Source != source || (schedule.Trigger.Title != "" && schedule.Trigger.Title != title) {
 			continue
 		}
 		schedule.LastRunAt = now

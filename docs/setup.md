@@ -152,7 +152,7 @@ curl -X POST http://<サーバー>:8081/api/events \
 
 `name` は空でない文字列、`payload` は任意のJSON値（オブジェクト・配列・文字列・数値・真偽値・null）です。
 受け付けると HTTP 202 を返し、会話に情報を追加します。受信だけでは頭脳AIに応答を依頼しません。
-スケジュールは `trigger.source=external_event` を購読し、スクリプトで `event.metadata.name` と `event.metadata.payload` を参照できます。
+スケジュールは `trigger.source=external_event` を購読し、特定のイベント名だけで動かす場合は `trigger.title` にその名前を指定します。スクリプトで `event.metadata.name` と `event.metadata.payload` を参照できます。
 
 頭脳 AI やアクションは汎用の会話履歴検索ツール `query_conversation_history` で最後に記録されたイベントを取得できます。
 
@@ -193,7 +193,7 @@ return {
 };
 ```
 
-場所の変化で動かすスケジュールの購読元は `external_event` に変更し、イベント名を確認してから、現在のペイロードと同名の直前イベントを比較します。
+場所の変化で動かすスケジュールの購読条件は `source: external_event, title: user_location` とし、現在のペイロードと同名の直前イベントを比較します。
 
 ```js
 if (event.metadata.name === "user_location") {

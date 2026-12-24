@@ -1,6 +1,6 @@
 import { requestJSON } from '../../shared/backend'
 
-export type Trigger = { cron?: string; at?: string; after_seconds?: number; source?: string; timezone?: string }
+export type Trigger = { cron?: string; at?: string; after_seconds?: number; source?: string; title?: string; timezone?: string }
 export type ScheduleSpec = { name: string; script: string; trigger: Trigger }
 // TriggerSource は「記録が届いたとき」のスケジュールで選べる記録の種類。
 export type TriggerSource = { name: string; description: string }

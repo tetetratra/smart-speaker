@@ -26,6 +26,7 @@ test('実行のきっかけと説明を決める', () => {
   const schedule = (trigger: Schedule['trigger']): Schedule => ({ id: 'j', name: 'n', script: '', trigger, last_status: '' })
   assert.equal(describeTrigger(schedule({ cron: '0 8 * * *' })), '毎日 8:00')
   assert.equal(describeTrigger(schedule({ source: 'temperature' })), '記録: temperature')
+  assert.equal(describeTrigger(schedule({ source: 'external_event', title: 'user_location' })), '記録: external_event / user_location')
   assert.equal(triggerKind({ cron: '' }), 'cron')
   assert.equal(triggerKind({ source: '' }), 'source')
   assert.equal(triggerKind({ at: '' }), 'at')

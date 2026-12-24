@@ -82,6 +82,8 @@ func TestToolTriggerSchemaAndPersistence(t *testing.T) {
 				{"指定日時", `{"type":"at","datetime":"2099-12-02T08:00:00+09:00"}`, Trigger{At: stamp("2099-12-02T08:00:00+09:00")}, true},
 				{"繰り返し", `{"type":"cron","expression":"0 8 * * *","timezone":"Asia/Tokyo"}`, Trigger{Cron: "0 8 * * *", Timezone: "Asia/Tokyo"}, true},
 				{"記録受信", `{"type":"event","source":"user_location"}`, Trigger{Source: "user_location"}, true},
+				{"見出し指定", `{"type":"event","source":"user_location","title":"自宅"}`, Trigger{Source: "user_location", Title: "自宅"}, true},
+				{"時刻に見出し指定", `{"type":"after","seconds":60,"title":"自宅"}`, Trigger{}, false},
 				{"日時の混在", `{"type":"cron","expression":"0 8 * * *","timezone":"Asia/Tokyo","datetime":""}`, Trigger{}, false},
 				{"秒数の混在", `{"type":"cron","expression":"0 8 * * *","timezone":"Asia/Tokyo","seconds":1}`, Trigger{}, false},
 				{"記録の混在", `{"type":"cron","expression":"0 8 * * *","timezone":"Asia/Tokyo","source":"user_location"}`, Trigger{}, false},

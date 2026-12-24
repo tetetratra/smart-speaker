@@ -49,6 +49,9 @@ func (s *toolTrigger) UnmarshalJSON(data []byte) error {
 		mapping = map[string]string{"expression": "cron", "timezone": "timezone"}
 	case "event":
 		mapping = map[string]string{"source": "source"}
+		if _, exists := fields["title"]; exists {
+			mapping["title"] = "title"
+		}
 	default:
 		return fmt.Errorf("未対応のtrigger.type: %s", kind)
 	}
@@ -165,8 +168,11 @@ func (t *Tool) Definition() map[string]any {
 			for _, name := range names {
 				lines = append(lines, name+": "+sources[name])
 			}
-			variants = append(variants, triggerVariant("event", map[string]any{"source": map[string]any{"type": "string", "enum": names}}))
-			description += "\n\ntriggerのtypeにeventとsourceを指定すると、時刻ではなくその種類の記録が会話に届くたびに実行され、実行後も削除されません。スクリプトではevent変数で届いた記録（source・title・text・metadata・created_atを持つオブジェクト）を読めるので、条件の絞り込みはスクリプトの中で書きます。指定できるsource:\n" + strings.Join(lines, "\n")
+			variants = append(variants,
+				triggerVariant("event", map[string]any{"source": map[string]any{"type": "string", "enum": names}}),
+				triggerVariant("event", map[string]any{"source": map[string]any{"type": "string", "enum": names}, "title": map[string]any{"type": "string", "description": "完全一致する記録の見出し。外部イベントではイベント名。例: user_location"}}),
+			)
+			description += "\n\ntriggerのtypeにeventとsourceを指定すると、時刻ではなくその種類の記録が会話に届くたびに実行され、実行後も削除されません。スクリプトではevent変数で届いた記録（source・title・text・metadata・created_atを持つオブジェクト）を読めるので、trigger.titleも指定すると、同じsourceの中で見出しが完全一致する記録だけで実行します。特定の外部イベント名に反応する場合は必ずtitleを指定してください。それ以外の条件はスクリプトで絞り込みます。指定できるsource:\n" + strings.Join(lines, "\n")
 		}
 		props = map[string]any{"name": map[string]any{"type": "string", "description": "スケジュールの内容を表す短い名前。例: 室温を知らせる"}, "script": map[string]any{"type": "string", "description": "実行するJavaScript。ツール説明の3例を参考にアクション名を直接関数として呼ぶ。時刻や頻度はtriggerに指定する。"}, "trigger": map[string]any{"anyOf": variants}}
 		required = []string{"name", "script", "trigger"}
@@ -188,7 +194,7 @@ func (t *Tool) Definition() map[string]any {
 		description = "保存済みのスケジュールを今すぐ1回実行して、動くかを確かめます。ユーザーがテストや試しの実行を依頼したときだけ使い、登録や更新のついでに自分の判断で使わないでください。家電の操作やremindによる通知も実際に行われます。次回日時は変わらず、日時指定のスケジュールも削除されません。スクリプトの例外とツールの失敗はエラーとして返ります。"
 		props = map[string]any{
 			"id":    map[string]any{"type": "string", "description": "対象のスケジュールのID。show_scheduleで確認する。"},
-			"event": map[string]any{"type": "string", "description": "triggerのtypeがeventのスケジュールに渡す記録をJSONオブジェクトの文字列で指定する。例: {\"metadata\":{\"temperature\":29}}。sourceはスケジュールから補われる。時刻で動くスケジュールでは空文字列にする。"},
+			"event": map[string]any{"type": "string", "description": "triggerのtypeがeventのスケジュールに渡す記録をJSONオブジェクトの文字列で指定する。例: {\"metadata\":{\"temperature\":29}}。sourceと、設定されている場合はtitleがスケジュールから補われる。時刻で動くスケジュールでは空文字列にする。"},
 		}
 		required = []string{"id", "event"}
 	}
