@@ -2,12 +2,24 @@ import type { WebRTCSignalMessage } from './protocol.ts'
 
 // WebRTC の接続。マイクを取ってサーバーへ送り、サーバーからの読み上げ音声を受け取る。
 // offer・answer・ICE の候補は、/ws/chat のソケットを通してやり取りする。
+export type PeerAudioStatus = {
+  connection: string
+  ice: string
+  track: string
+  packetsSent?: number
+  microphoneEnergy?: number
+  packetsReceived?: number
+  totalSamplesReceived?: number
+  totalAudioEnergy?: number
+}
+
 export type Peer = {
   // マイクを取り、offer を送る。始められたら true を返す。途中で stop されたら false を返す。
   start(): Promise<boolean>
   // サーバーから届いた answer と ICE の候補を反映する。
   handleSignal(message: WebRTCSignalMessage): Promise<void>
   hasPlaybackFrame(ssrc: number, timestamp: number): boolean
+  audioStatus(): Promise<PeerAudioStatus>
   stop(): void
 }
 
@@ -98,6 +110,35 @@ export function createPeer(send: (message: unknown) => void, onTrack: (stream: M
         // 反映の途中で stop された場合は、閉じた接続への操作で失敗するだけなので出さない。
         if (!stopped) console.error(`WebRTC の ${message.type} を反映できませんでした`, err)
       }
+    },
+    async audioStatus() {
+      const track = receiver?.track
+      const status: PeerAudioStatus = {
+        connection: connection.connectionState ?? 'unknown',
+        ice: connection.iceConnectionState ?? 'unknown',
+        track: track ? (track.muted ? 'muted' : track.readyState) : 'none',
+      }
+      try {
+        const reports = await connection.getStats()
+        reports?.forEach(report => {
+          if ((report.kind ?? report.mediaType) !== 'audio') return
+          if (report.type === 'outbound-rtp' && Number.isFinite(report.packetsSent)) {
+            status.packetsSent = (status.packetsSent ?? 0) + report.packetsSent
+          }
+          if (report.type === 'media-source' && Number.isFinite(report.totalAudioEnergy)) {
+            status.microphoneEnergy = (status.microphoneEnergy ?? 0) + report.totalAudioEnergy
+          }
+          if (report.type !== 'inbound-rtp') return
+          for (const key of ['packetsReceived', 'totalSamplesReceived', 'totalAudioEnergy'] as const) {
+            if (typeof report[key] === 'number' && Number.isFinite(report[key])) {
+              status[key] = (status[key] ?? 0) + report[key]
+            }
+          }
+        })
+      } catch {
+        // 未対応・切断後の統計は未知。0で補わない。
+      }
+      return status
     },
     hasPlaybackFrame(ssrc, timestamp) {
       if (stopped || connection.connectionState !== 'connected' || typeof receiver?.getSynchronizationSources !== 'function') return false

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
-import { createVoiceSession, type VoiceSession } from './voiceSession'
+import { createVoiceSession, type VoiceSession, type AudioDiagnostics } from './voiceSession'
 import { bubbleTimeoutMs, initialSessionState, sessionReducer, type SessionState } from './sessionReducer'
+import type { AudioPlaybackMode } from './audioPlayer'
 import { refreshDisplayNameCookie } from '../display/displayName'
 
 declare const __FRONTEND_VERSION__: string
@@ -12,6 +13,8 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   connect: () => void
   send: (message: unknown) => void
   setVolume: (gain: number) => void
+  audioDiagnostics: () => Promise<AudioDiagnostics>
+  setAudioMode: (mode: AudioPlaybackMode) => void
   disconnect: () => void
   selectDisplay: (name: string) => void
   setDisplayName: (name: string) => void
@@ -56,9 +59,11 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
     return () => window.clearTimeout(timer)
   }, [utterance, speech, waitingForResponse, speaking, mic])
 
+  const audioDiagnostics = useCallback(async () => (await sessionRef.current?.audioDiagnostics()) ?? {}, [])
+  const setAudioMode = useCallback((mode: AudioPlaybackMode) => sessionRef.current?.setAudioMode(mode), [])
   const connect = useCallback(() => sessionRef.current?.connect(), [])
   const disconnect = useCallback(() => sessionRef.current?.disconnect(), [])
   const selectDisplay = useCallback((name: string) => sessionRef.current?.selectDisplay(name), [])
   const setDisplayName = useCallback((name: string) => sessionRef.current?.setDisplayName(name), [])
-  return { state, connect, disconnect, send, setVolume, selectDisplay, setDisplayName }
+  return { state, connect, disconnect, send, setVolume, audioDiagnostics, setAudioMode, selectDisplay, setDisplayName }
 }
