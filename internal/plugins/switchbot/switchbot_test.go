@@ -34,8 +34,6 @@ func TestClientListScenes(t *testing.T) {
 			"message":    "success",
 			"body": []map[string]string{
 				{"sceneId": "scene-1", "sceneName": "換気扇をつける"},
-				{"sceneId": "", "sceneName": "IDなし"},
-				{"sceneId": "scene-2", "sceneName": ""},
 				{"sceneId": "scene-3", "sceneName": "照明を消す"},
 			},
 		})
@@ -54,6 +52,27 @@ func TestClientListScenes(t *testing.T) {
 	}
 	if scenes[1] != (Scene{SceneID: "scene-3", SceneName: "照明を消す"}) {
 		t.Fatalf("scenes[1] = %#v", scenes[1])
+	}
+}
+
+// 同期用に、不完全な一覧を成功とみなさない。真正な空配列はSceneListToolで確認する。
+func TestClientListScenesRejectsIncompleteList(t *testing.T) {
+	for _, body := range []string{
+		`{"statusCode":100}`,
+		`{"statusCode":100,"body":null}`,
+		`{"statusCode":100,"body":[{"sceneId":"","sceneName":"欠損"}]}`,
+		`{"statusCode":100,"body":[{"sceneId":"scene","sceneName":""}]}`,
+		`{"statusCode":100,"body":[{"sceneId":"scene","sceneName":"照明"},{"sceneId":"scene","sceneName":"換気"}]}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(body))
+			}))
+			defer server.Close()
+			if scenes, err := newTestClient(server).ListScenes(context.Background()); err == nil || scenes != nil {
+				t.Fatalf("不完全な一覧 = %#v, %v", scenes, err)
+			}
+		})
 	}
 }
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { screenFromLocation, screenFromMessage, screenURL } from './routes.ts'
 
 test('画面切替は既存WebSocketのメッセージで受け付ける', () => {
-  for (const screen of ['live', 'scenes', 'memory', 'schedules', 'actions', 'settings']) {
+  for (const screen of ['live', 'memory', 'schedules', 'actions', 'settings']) {
     assert.equal(screenFromMessage({ type: 'screen_navigation', screen }), screen)
   }
 })
@@ -11,14 +11,15 @@ test('画面切替は既存WebSocketのメッセージで受け付ける', () =>
 test('履歴・不正な切替先は画面を切り替えない', () => {
   const records = [{ role: 'tool', source: 'navigate_screen', output: '{"screen":"scenes","requested":true}' }]
   for (const message of [null, '', {}, { type: 'conversation_records', records },
-    { type: 'screen_navigation', screen: 'https://example.com' }, { type: 'screen_navigation' }]) {
+    { type: 'screen_navigation', screen: 'https://example.com' }, { type: 'screen_navigation', screen: 'scenes' }, { type: 'screen_navigation' }]) {
     assert.equal(screenFromMessage(message), undefined)
   }
 })
 
 test('?ui= の値から画面を決める', () => {
   assert.equal(screenFromLocation('?ui=memory', '/'), 'memory')
-  assert.equal(screenFromLocation('?ui=scenes', '/'), 'scenes')
+  assert.equal(screenFromLocation('?ui=scenes', '/'), 'live')
+  assert.equal(screenFromLocation('', '/scenes'), 'live')
   assert.equal(screenFromLocation('?ui=schedules', '/'), 'schedules')
   assert.equal(screenFromLocation('?ui=settings', '/'), 'settings')
   assert.equal(screenFromLocation('?ui=history', '/'), 'history')
