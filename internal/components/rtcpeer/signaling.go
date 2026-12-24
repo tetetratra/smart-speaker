@@ -78,12 +78,7 @@ func (s *stage) handleOffer(sig types.RTCSignal) {
 	})
 	peer.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		log.Printf("rtcpeer: connection state=%s client_id=%s", state.String(), clientID)
-		if state == webrtc.PeerConnectionStateClosed || state == webrtc.PeerConnectionStateFailed {
-			peerState.mu.Lock()
-			peerState.connected = false
-			peerState.mu.Unlock()
-			s.emitPeerOutputSink(clientID, nil, opusChannels, false)
-		}
+		s.handleConnectionState(peerState, peer, state)
 	})
 	peer.OnTrack(func(trackRemote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
 		go s.handleIncomingTrack(clientID, trackRemote)
@@ -291,34 +286,41 @@ func (s *stage) getOrCreatePeer(id string) *peerState {
 	return peer
 }
 
+// 同じWebSocketで音声接続を張り直すと、閉じたPeerの通知が新しいPeerの後から届く。
+// 旧Peerからの失敗で新しい出力先を削除しないよう、現在のPeerに対する通知だけを反映する。
+func (s *stage) handleConnectionState(peer *peerState, connection *webrtc.PeerConnection, state webrtc.PeerConnectionState) {
+	if state != webrtc.PeerConnectionStateClosed && state != webrtc.PeerConnectionStateFailed {
+		return
+	}
+	peer.mu.Lock()
+	defer peer.mu.Unlock()
+	if peer.peer != connection || !peer.connected {
+		return
+	}
+	peer.connected = false
+	s.emitPeerOutputSink(peer.id, nil, peer.opusChannels, false)
+}
+
 func (s *stage) resetPeer(peer *peerState) {
 	if peer == nil {
 		return
 	}
-	s.emitPeerOutputSink(peer.id, nil, peer.opusChannels, false)
 	peer.mu.Lock()
-	if peer.peer != nil {
-		_ = peer.peer.Close()
-		peer.peer = nil
-	}
+	old := peer.peer
+	peer.peer = nil
 	peer.track = nil
 	peer.pendingICE = nil
 	peer.connected = false
+	s.emitPeerOutputSink(peer.id, nil, peer.opusChannels, false)
 	peer.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
 }
 
 func (s *stage) resetAllPeersLocked() {
 	for _, peer := range s.peers {
-		s.emitPeerOutputSink(peer.id, nil, peer.opusChannels, false)
-		peer.mu.Lock()
-		if peer.peer != nil {
-			_ = peer.peer.Close()
-			peer.peer = nil
-		}
-		peer.track = nil
-		peer.pendingICE = nil
-		peer.connected = false
-		peer.mu.Unlock()
+		s.resetPeer(peer)
 	}
 	s.peers = nil
 }

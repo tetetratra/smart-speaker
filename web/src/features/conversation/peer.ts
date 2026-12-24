@@ -11,7 +11,7 @@ export type Peer = {
   stop(): void
 }
 
-export function createPeer(send: (message: unknown) => void, onTrack: (stream: MediaStream) => void): Peer {
+export function createPeer(send: (message: unknown) => void, onTrack: (stream: MediaStream) => void, onState: (state: RTCPeerConnectionState) => void = () => {}): Peer {
   const connection = new RTCPeerConnection()
   let microphone: MediaStream | null = null
   let receiver: RTCRtpReceiver | undefined
@@ -19,6 +19,13 @@ export function createPeer(send: (message: unknown) => void, onTrack: (stream: M
   let pendingICE: RTCIceCandidateInit[] = []
   let stopped = false
 
+  connection.onconnectionstatechange = () => {
+    if (!stopped) onState(connection.connectionState)
+  }
+  // 古いWebViewでもICEの最終失敗を検知する。短い disconnected はそのまま回復を待つ。
+  connection.oniceconnectionstatechange = () => {
+    if (!stopped && connection.iceConnectionState === 'failed') onState('failed')
+  }
   connection.onicecandidate = (event) => {
     if (event.candidate) send({ type: 'webrtc.ice', candidate: event.candidate.toJSON() })
   }
@@ -33,6 +40,8 @@ export function createPeer(send: (message: unknown) => void, onTrack: (stream: M
     stopped = true
     connection.onicecandidate = null
     connection.ontrack = null
+    connection.onconnectionstatechange = null
+    connection.oniceconnectionstatechange = null
     connection.close()
     microphone?.getTracks().forEach((track) => track.stop())
     microphone = null

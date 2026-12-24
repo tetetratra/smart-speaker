@@ -190,3 +190,24 @@ func TestResetPeerClearsConnectionState(t *testing.T) {
 		t.Fatalf("expected peer connection and track to be cleared")
 	}
 }
+
+// 同じクライアントの再offer後、旧Peerの遅延した切断通知は新しい音声送信先に触れない。
+func TestOldPeerFailureDoesNotRemoveReplacement(t *testing.T) {
+	s := &stage{ctx: t.Context(), downstream: make(chan types.Event, 3)}
+	old := &webrtc.PeerConnection{}
+	current := &webrtc.PeerConnection{}
+	p := &peerState{id: "client-a", peer: current, connected: true, opusChannels: 2}
+	s.handleConnectionState(p, old, webrtc.PeerConnectionStateFailed)
+	s.handleConnectionState(p, old, webrtc.PeerConnectionStateClosed)
+	if !p.connected || len(s.downstream) != 0 {
+		t.Fatal("古い接続が新しい送信先を削除した")
+	}
+	s.handleConnectionState(p, current, webrtc.PeerConnectionStateFailed)
+	if p.connected || len(s.downstream) != 1 {
+		t.Fatal("現在の接続の失敗が反映されていません")
+	}
+	event := (<-s.downstream).(types.EventRTCPeerOutputSink)
+	if event.Connected || event.PeerID != "client-a" {
+		t.Fatal(event)
+	}
+}

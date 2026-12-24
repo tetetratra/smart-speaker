@@ -7,6 +7,7 @@ import { bubbleOf, initialSessionState, sessionReducer, type SessionEvent } from
 function setup(audioSession?: { type: string }) {
   const saved = { window: (globalThis as any).window, WebSocket: (globalThis as any).WebSocket, RTCPeerConnection: (globalThis as any).RTCPeerConnection, navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator') }
   const sockets: FakeSocket[] = []
+  const peers: FakePeer[] = []
   const timers: { fn: () => void; delay: number }[] = []
   const microphones: { resolve: (stream: any) => void }[] = []
   const stoppedTracks: number[] = []
@@ -28,6 +29,12 @@ function setup(audioSession?: { type: string }) {
   class FakePeer {
     onicecandidate: unknown = null
     ontrack: unknown = null
+    onconnectionstatechange: (() => void) | null = null
+    oniceconnectionstatechange: (() => void) | null = null
+    connectionState: RTCPeerConnectionState = 'new'
+    iceConnectionState: RTCIceConnectionState = 'new'
+    constructor() { peers.push(this) }
+    state(next: RTCPeerConnectionState) { this.connectionState = next; this.onconnectionstatechange?.() }
     closed = false
     addTrack() {}
     async createOffer() { return { type: 'offer', sdp: 'offer-sdp' } }
@@ -47,7 +54,7 @@ function setup(audioSession?: { type: string }) {
   })
   const stream = (id: number) => ({ getTracks: () => [{ stop: () => stoppedTracks.push(id) }], getAudioTracks: () => [{}] })
   return {
-    sockets, timers, microphones, stoppedTracks, stream, microphoneSessionTypes,
+    sockets, peers, timers, microphones, stoppedTracks, stream, microphoneSessionTypes,
     restore() {
       ;(globalThis as any).window = saved.window
       ;(globalThis as any).WebSocket = saved.WebSocket
@@ -294,4 +301,70 @@ test('画面の操作は会話のソケットで送り、切断中の操作は�
     session.disconnect()
     env.restore()
   }
+})
+
+test('画面接続が生きたまま音声接続だけ失敗したら、同じソケットで音声を再接続する', async () => {
+  const env = setup()
+  try {
+    const events: string[] = []
+    const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {}, onEvent: (event) => events.push(event.type), onRawMessage: () => {} })
+    session.connect()
+    const socket = env.sockets[0]
+    socket.open()
+    env.microphones[0].resolve(env.stream(1))
+    await flush()
+    env.peers[0].state('connected')
+    env.peers[0].state('disconnected')
+    assert.equal(env.timers.length, 0, '一時的な切断ではすぐやり直さない')
+    env.peers[0].state('failed')
+    assert.equal(env.timers.length, 1, '音声接続の失敗を検知する')
+    assert.equal(env.timers[0].delay, 1000)
+    assert.equal(env.peers[0].closed, true)
+    assert.deepEqual(env.stoppedTracks, [1])
+    assert.equal(env.sockets.length, 1)
+    assert.equal(socket.readyState, 1)
+    assert.equal(events.at(-1), 'mic_failed')
+    env.timers[0].fn()
+    env.microphones[1].resolve(env.stream(2))
+    await flush()
+    assert.equal(env.peers.length, 2)
+    assert.equal(socket.sent.filter((m:any) => m.type === 'webrtc.offer').length, 2)
+    assert.equal(env.sockets.length, 1)
+    env.peers[1].state('connected')
+    env.peers[1].state('failed')
+    assert.equal(env.timers[1].delay, 1000, '成功後は試行回数をリセット')
+    session.disconnect()
+    env.timers[1].fn()
+    assert.equal(env.peers.length, 2, '手動切断後は再接続しない')
+  } finally { env.restore() }
+})
+
+test('音声再接続にも上限があり、画面ソケットが閉じたら予約を破棄する', async () => {
+  const env = setup()
+  try {
+    const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {}, onEvent: () => {}, onRawMessage: () => {} })
+    session.connect()
+    env.sockets[0].open()
+    for (let i = 0; i <= 10; i++) {
+      env.microphones[i].resolve(env.stream(i))
+      await flush()
+      env.peers[i].state('failed')
+      if (i < 10) env.timers[i].fn()
+    }
+    assert.deepEqual(env.timers.map(t => t.delay), [1000, 2000, 4000, 8000, 16000, 32000, 64000, 128000, 256000, 512000])
+    assert.equal(env.sockets.length, 1)
+    assert.equal(env.peers.length, 11)
+    session.disconnect()
+    session.connect()
+    env.sockets[1].open()
+    env.microphones[11].resolve(env.stream(11))
+    await flush()
+    env.peers[11].iceConnectionState = 'failed'
+    env.peers[11].oniceconnectionstatechange?.()
+    assert.equal(env.timers[10].delay, 1000)
+    env.sockets[1].close()
+    env.timers[10].fn()
+    assert.equal(env.peers.length, 12, '古い画面接続で音声を再開しない')
+    session.disconnect()
+  } finally { env.restore() }
 })

@@ -41,6 +41,9 @@ export function createVoiceSession(options: {
   let socket: Socket | null = null
   let peer: Peer | null = null
   let player: AudioPlayer | null = null
+  let peerRetryTimer: number | undefined
+  let peerRetryAttempt = 0
+  let peerRetryToken = 0
   let stopPlaybackObservation: (() => void) | undefined
   const stopObservingPlayback = () => {
     stopPlaybackObservation?.()
@@ -48,6 +51,9 @@ export function createVoiceSession(options: {
   }
 
   const stopPeer = () => {
+    peerRetryToken += 1
+    window.clearTimeout(peerRetryTimer)
+    peerRetryTimer = undefined
     stopObservingPlayback()
     peer?.stop()
     peer = null
@@ -57,7 +63,27 @@ export function createVoiceSession(options: {
   // マイクの取得に失敗しても、ソケットは開いたままにする。閉じると、自動再接続のたびにマイクの許可を求め直すことになるため。
   const startPeer = (current: Socket) => {
     const currentPlayer = createAudioPlayer(volume, (message) => console.error(message))
-    const currentPeer = createPeer((message) => current.send(message), (stream) => currentPlayer.attach(stream))
+    const currentPeer = createPeer((message) => current.send(message), (stream) => currentPlayer.attach(stream), (state) => {
+      if (peer !== currentPeer || socket !== current) return
+      if (state === 'connected') {
+        peerRetryAttempt = 0
+        return
+      }
+      if (state !== 'failed') return
+      // WebSocketと画面は正常な場合がある。音声接続だけを同じソケットで作り直す。
+      // 端末選択をやり直さず、既存の再接続と同じ上限・間隔を使う。
+      stopPeer()
+      onEvent({ type: 'mic_failed' })
+      peerRetryAttempt += 1
+      if (peerRetryAttempt > reconnectMaxAttempts) return
+      const delay = reconnectInitialDelayMs * 2 ** (peerRetryAttempt - 1)
+      const token = peerRetryToken
+      peerRetryTimer = window.setTimeout(() => {
+        if (socket !== current || peerRetryToken !== token) return
+        peerRetryTimer = undefined
+        startPeer(current)
+      }, delay)
+    })
     player = currentPlayer
     peer = currentPeer
     void currentPeer.start().then((ok) => {
@@ -82,6 +108,7 @@ export function createVoiceSession(options: {
         onConnecting: () => {
           selectSelf = true
           versionChecked = false
+          peerRetryAttempt = 0
           beforeConnect?.()
           onEvent({ type: 'connecting' })
         },
