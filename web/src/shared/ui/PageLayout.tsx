@@ -26,7 +26,7 @@ export function PageLayout({ onBack, children }: { onBack: () => void; children:
           <button key={screen} className="page-layout-back" onClick={() => go(() => navigate(screen))}>{label}</button>
         ))}
       </nav>
-      <div className="page-layout-body">{children}</div>
+      <div className="page-layout-body" aria-label="画面の内容" tabIndex={0} data-remote-scroll>{children}</div>
     </div>
   )
 }
