@@ -69,3 +69,45 @@ func TestDefinitionExampleUsesSupportedBlocks(t *testing.T) {
 		t.Fatal("JSON 例には対応する3種類のブロックが必要です")
 	}
 }
+
+// HTMLは従来のブロックと同じ配信・保存形式で保持される。
+func TestHTMLBoardKeepsOriginalAndReplacesExistingBlocks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "whiteboard.json")
+	store, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := &Tool{Store: store}
+	html := `<style>.card{color:teal}</style><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg><p class="card">図</p>`
+	input := map[string]any{"blocks": []any{map[string]any{"type": "markdown", "text": "見出し"}, map[string]any{"type": "html", "html": html}}}
+	if _, err := tool.Run(t.Context(), input); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []block
+	if err := json.Unmarshal(reopened.ScreenSetting().Snapshot()["blocks"].(json.RawMessage), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[1].Type != "html" || got[1].HTML == nil || *got[1].HTML != html {
+		t.Fatal("保存したHTMLを元のまま復元できません", got)
+	}
+	want := string(store.ScreenSetting().Snapshot()["blocks"].(json.RawMessage))
+	for _, invalid := range []string{`{"blocks":[{"type":"html"}]}`, `{"blocks":[{"type":"html","html":""}]}`, `{"blocks":[{"type":"html","html":12}]}`} {
+		var args map[string]any
+		if err := json.Unmarshal([]byte(invalid), &args); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tool.Run(t.Context(), args); err == nil || string(store.ScreenSetting().Snapshot()["blocks"].(json.RawMessage)) != want {
+			t.Fatal("無効な入力でボードを更新しました", invalid, err)
+		}
+	}
+	if _, err := tool.Run(t.Context(), map[string]any{"content": "既存アクションの表示"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(store.ScreenSetting().Snapshot()["blocks"].(json.RawMessage)); strings.Contains(got, "html") || !strings.Contains(got, "既存アクションの表示") {
+		t.Fatal(got)
+	}
+}

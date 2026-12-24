@@ -91,4 +91,25 @@ func TestWhiteboardToolAndScheduleUseExistingChatConnection(t *testing.T) {
 	if got := read(second); got != want {
 		t.Fatal(got)
 	}
+	// HTMLブロックも別の配信経路を作らず、接続中の画面と後から接続した画面に届く。
+	result = execute.Execute(ctx, types.ToolRequest{Name: "set_whiteboard", Arguments: json.RawMessage(`{"blocks":[{"type":"html","html":"<h2>図の見出し</h2><svg viewBox=\"0 0 10 10\"></svg>"}]}`)})
+	if types.OutputError(string(result.Output)) != "" {
+		t.Fatal(string(result.Output))
+	}
+	html := "<h2>図の見出し</h2><svg viewBox=\"0 0 10 10\"></svg>"
+	verifyHTML := func(c *websocket.Conn) {
+		t.Helper()
+		var blocks []struct {
+			Type string
+			HTML string
+		}
+		if err := json.Unmarshal([]byte(read(c)), &blocks); err != nil || len(blocks) != 1 || blocks[0].Type != "html" || blocks[0].HTML != html {
+			t.Fatal("HTMLが既存WebSocket経由で復元されません", blocks, err)
+		}
+	}
+	verifyHTML(first)
+	verifyHTML(second)
+	third := connect()
+	defer third.CloseNow()
+	verifyHTML(third)
 }
