@@ -1,7 +1,7 @@
 import { wsURL } from '../../shared/backend.ts'
 import { createSocket, type Socket } from '../../shared/socket.ts'
-import { createAudioPlayer, type AudioPlayer } from './audioPlayer.ts'
-import { createPeer, type Peer } from './peer.ts'
+import { createAudioPlayer, type AudioPlayer, type AudioOutputStatus, type AudioPlaybackMode } from './audioPlayer.ts'
+import { createPeer, type Peer, type PeerAudioStatus } from './peer.ts'
 import { observePlaybackEnd } from './playbackCompletion.ts'
 import { isWebRTCSignal, type Display } from './protocol.ts'
 import type { SessionEvent } from './sessionReducer.ts'
@@ -10,6 +10,7 @@ import type { SessionEvent } from './sessionReducer.ts'
 const reconnectMaxAttempts = 10
 const reconnectInitialDelayMs = 1000
 
+export type AudioDiagnostics = { peer?: PeerAudioStatus; output?: AudioOutputStatus }
 export type VoiceSession = {
   // 接続する。自動再接続を待っている間や諦めた後に呼んだら、回数を数え直してすぐ接続し直す。
   connect(): void
@@ -19,6 +20,8 @@ export type VoiceSession = {
   send(message: unknown): void
   // 再生音量（倍率）を変える。接続し直しても引き継ぐ。
   setVolume(gain: number): void
+  audioDiagnostics(): Promise<AudioDiagnostics>
+  setAudioMode(mode: AudioPlaybackMode): void
   // 会話の音声（マイク入力と読み上げ）を受け持つ端末を選ぶ。接続していなければ何もしない。
   selectDisplay(name: string): void
   // 接続中のこの端末の名前を変える。空ならサーバーが User-Agent から作った名前に戻す。接続していなければ何もしない。
@@ -38,6 +41,7 @@ export function createVoiceSession(options: {
 }): VoiceSession {
   const { onEvent, onRawMessage, beforeConnect, frontendVersion, onVersionMismatch } = options
   let volume = options.initialVolume
+  let audioMode: AudioPlaybackMode = "web_audio"
   let socket: Socket | null = null
   let peer: Peer | null = null
   let player: AudioPlayer | null = null
@@ -62,7 +66,7 @@ export function createVoiceSession(options: {
   }
   // マイクの取得に失敗しても、ソケットは開いたままにする。閉じると、自動再接続のたびにマイクの許可を求め直すことになるため。
   const startPeer = (current: Socket) => {
-    const currentPlayer = createAudioPlayer(volume, (message) => console.error(message))
+    const currentPlayer = createAudioPlayer(volume, (message) => console.error(message), audioMode)
     const currentPeer = createPeer((message) => current.send(message), (stream) => currentPlayer.attach(stream), (state) => {
       if (peer !== currentPeer || socket !== current) return
       if (state === 'connected') {
@@ -180,6 +184,18 @@ export function createVoiceSession(options: {
     setVolume(gain) {
       volume = gain
       player?.volume(gain)
+    },
+    setAudioMode(mode) {
+      audioMode = mode
+      stopObservingPlayback()
+      player?.setMode(mode)
+    },
+    async audioDiagnostics() {
+      const currentPeer = peer
+      const currentPlayer = player
+      const peerStatus = await currentPeer?.audioStatus()
+      if (peer !== currentPeer || player !== currentPlayer) return {}
+      return { peer: peerStatus, output: currentPlayer?.status() }
     },
     selectDisplay(name) {
       socket?.send({ type: 'select_display', name, manual: true })

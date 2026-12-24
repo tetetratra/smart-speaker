@@ -59,6 +59,8 @@ export function App() {
           }}
           mic={voice.state.mic}
           recognition={voice.state.recognition}
+          audioDiagnostics={voice.audioDiagnostics}
+          setAudioMode={voice.setAudioMode}
           wakeMode={wakeMode}
           theme={theme}
           displays={voice.state.displays}
