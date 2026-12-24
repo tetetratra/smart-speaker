@@ -189,7 +189,7 @@ func (r *Registry) Builtins() []actions.Action {
 		if !callable {
 			description = "名前が重複しているため実行できません。MCPのallowed_toolsやサーバー名を変更して重複を解消してください。"
 		}
-		list = append(list, actions.Action{ID: "builtin:" + name, Kind: "builtin", Spec: actions.Spec{Name: name, Description: description, Parameters: raw, AICallable: callable}})
+		list = append(list, actions.Action{ID: "builtin:" + name, Kind: "builtin", Spec: actions.Spec{Name: name, Description: description, Tags: []string{}, Parameters: raw, AICallable: callable}})
 	}
 	return list
 }

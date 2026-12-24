@@ -1,4 +1,5 @@
 import type { Action } from './api.ts'
+import { executableActions } from './availability.ts'
 
 // スケジュールは全てeventオブジェクトだけを渡す。サーバーでも同じ定義を検証する。
 export function acceptsScheduleEvent(action: Action): boolean {
@@ -17,7 +18,5 @@ export function actionDisplayDescription(action: Action): string {
 }
 
 export function scheduleActions(actions: readonly Action[]): Action[] {
-  const counts = new Map<string, number>()
-  for (const action of actions) counts.set(action.name, (counts.get(action.name) ?? 0) + 1)
-  return actions.filter(action => acceptsScheduleEvent(action) && counts.get(action.name) === 1)
+  return executableActions(actions).filter(acceptsScheduleEvent)
 }

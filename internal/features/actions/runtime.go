@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 
 	"github.com/google/uuid"
@@ -113,4 +114,24 @@ func (r *Runtime) List() []Action {
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	return list
+}
+
+// ResolveAction は一覧からIDで実行可能なアクションを解決する。手動・スケジュールの両方で重複名を拒否する。
+func ResolveAction(list []Action, id string) (Action, error) {
+	for _, a := range list {
+		if a.ID != id {
+			continue
+		}
+		count := 0
+		for _, other := range list {
+			if other.Name == a.Name {
+				count++
+			}
+		}
+		if count != 1 || (a.Kind == "builtin" && !a.AICallable) {
+			return Action{}, fmt.Errorf("アクション名が重複しているため実行できません: %s", a.Name)
+		}
+		return a, nil
+	}
+	return Action{}, fmt.Errorf("アクションが見つかりません: %s: %w", id, os.ErrNotExist)
 }

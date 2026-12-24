@@ -18,10 +18,16 @@ func RegisterHTTP(mux *http.ServeMux, runtime *Runtime) {
 		}
 		collection := r.URL.Path == "/api/actions"
 		id := strings.TrimPrefix(r.URL.Path, "/api/actions/")
+		executing := !collection && strings.HasSuffix(id, "/execute")
+		if executing {
+			id = strings.TrimSuffix(id, "/execute")
+		}
 		fail := func(err error) {
 			status := 400
 			if errors.Is(err, os.ErrNotExist) {
 				status = 404
+			} else if errors.Is(err, ErrManualExecution) {
+				status = 500
 			}
 			http.Error(w, err.Error(), status)
 		}
@@ -31,6 +37,26 @@ func RegisterHTTP(mux *http.ServeMux, runtime *Runtime) {
 			_ = json.NewEncoder(w).Encode(value)
 		}
 		switch {
+		case executing && r.Method == http.MethodPost:
+			var args map[string]any
+			decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 131072))
+			if err := decoder.Decode(&args); err != nil || args == nil {
+				http.Error(w, "引数をJSONオブジェクトで指定してください", 400)
+				return
+			}
+			if err := decoder.Decode(new(any)); err != io.EOF {
+				http.Error(w, "JSONは1件だけ指定してください", 400)
+				return
+			}
+			result, err := runtime.ExecuteManual(r.Context(), id, args)
+			if err != nil {
+				fail(err)
+				return
+			}
+			write(200, map[string]any{"result": result})
+		case executing:
+			w.Header().Set("Allow", "POST")
+			w.WriteHeader(405)
 		case collection && r.Method == http.MethodGet:
 			write(200, map[string]any{"actions": runtime.List()})
 		case (collection && r.Method == http.MethodPost) || (!collection && r.Method == http.MethodPut):
