@@ -16,6 +16,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
+	"github.com/tetetratra/smart-speaker/internal/wskeepalive"
 	"nhooyr.io/websocket"
 	"nhooyr.io/websocket/wsjson"
 
@@ -52,14 +53,17 @@ func NewStage(mux *http.ServeMux, displays *display.Store, operations screenoper
 type connHolder struct {
 	mu    sync.RWMutex
 	conns map[string]*websocket.Conn
+	stops map[string]func()
 }
 
-func (h *connHolder) add(id string, c *websocket.Conn) {
+func (h *connHolder) add(id string, c *websocket.Conn, stop func()) {
 	h.mu.Lock()
 	if h.conns == nil {
 		h.conns = map[string]*websocket.Conn{}
+		h.stops = map[string]func(){}
 	}
 	h.conns[id] = c
+	h.stops[id] = stop
 	h.mu.Unlock()
 }
 
@@ -67,8 +71,10 @@ func (h *connHolder) remove(id string) {
 	h.mu.Lock()
 	if h.conns != nil {
 		if conn, ok := h.conns[id]; ok {
+			h.stops[id]()
 			conn.Close(websocket.StatusNormalClosure, "bye")
 			delete(h.conns, id)
+			delete(h.stops, id)
 		}
 	}
 	h.mu.Unlock()
@@ -100,8 +106,10 @@ func (h *connHolder) clearAll() {
 	h.mu.Lock()
 	if h.conns != nil {
 		for id, conn := range h.conns {
+			h.stops[id]()
 			conn.Close(websocket.StatusNormalClosure, "bye")
 			delete(h.conns, id)
+			delete(h.stops, id)
 		}
 	}
 	h.mu.Unlock()
@@ -225,8 +233,6 @@ func (c *chatWS) writeMessage(ctx context.Context, msg map[string]any, targetID 
 		cancel()
 		if err == nil {
 			sent = true
-		} else {
-			conn.Close(websocket.StatusNormalClosure, "")
 		}
 	}
 	return sent
@@ -246,9 +252,11 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 		conn.CloseNow()
 		return
 	}
+	stopKeepalive := wskeepalive.Start(r.Context(), conn)
+	defer stopKeepalive()
 	connID := fmt.Sprintf("ws-%d", atomic.AddUint64(&c.nextConnID, 1))
 	if c.holder != nil {
-		c.holder.add(connID, conn)
+		c.holder.add(connID, conn, stopKeepalive)
 	}
 	defer func() {
 		c.clearPlayback(connID)
@@ -260,6 +268,7 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 		writeCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		if err := wsjson.Write(writeCtx, conn, message); err != nil {
+			stopKeepalive()
 			conn.CloseNow()
 		}
 	})

@@ -37,8 +37,11 @@ export function createVoiceSession(options: {
   onVersionMismatch: () => void
   onEvent: (event: SessionEvent) => void
   onRawMessage: (message: unknown) => void
+  // 常時稼働する利用者は、既定の10回制限の代わりに再試行間隔を指定できる。
+  retryDelay?: (attempt: number) => number | undefined
   beforeConnect?: () => void
 }): VoiceSession {
+  const retryDelay = options.retryDelay ?? ((attempt: number) => attempt > reconnectMaxAttempts ? undefined : reconnectInitialDelayMs * 2 ** (attempt - 1))
   const { onEvent, onRawMessage, beforeConnect, frontendVersion, onVersionMismatch } = options
   let volume = options.initialVolume
   let audioMode: AudioPlaybackMode = "web_audio"
@@ -79,8 +82,8 @@ export function createVoiceSession(options: {
       stopPeer()
       onEvent({ type: 'mic_failed' })
       peerRetryAttempt += 1
-      if (peerRetryAttempt > reconnectMaxAttempts) return
-      const delay = reconnectInitialDelayMs * 2 ** (peerRetryAttempt - 1)
+      const delay = retryDelay(peerRetryAttempt)
+      if (delay === undefined) return
       const token = peerRetryToken
       peerRetryTimer = window.setTimeout(() => {
         if (socket !== current || peerRetryToken !== token) return
@@ -163,12 +166,7 @@ export function createVoiceSession(options: {
           stopPeer()
           onEvent({ type: 'closed' })
         },
-        retryDelay: (attempt) => {
-          if (attempt > reconnectMaxAttempts) return undefined
-          const delay = reconnectInitialDelayMs * 2 ** (attempt - 1)
-          console.log(`[ws reconnect] attempt ${attempt}/${reconnectMaxAttempts} in ${delay}ms`)
-          return delay
-        },
+        retryDelay,
       })
       socket = current
     },

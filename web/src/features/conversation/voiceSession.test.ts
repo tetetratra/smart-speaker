@@ -368,3 +368,20 @@ test('音声再接続にも上限があり、画面ソケットが閉じたら�
     session.disconnect()
   } finally { env.restore() }
 })
+
+test('常時接続の再試行方針は10回を超えて続け、手動停止で終了する', () => {
+  const env = setup()
+  const session = createVoiceSession({ initialVolume: 1, frontendVersion: '', onVersionMismatch() {}, onEvent() {}, onRawMessage() {}, retryDelay: () => 30_000 })
+  try {
+    session.connect()
+    for (let i = 0; i < 12; i++) {
+      env.sockets[i].close()
+      assert.equal(env.timers[i].delay, 30_000)
+      env.timers[i].fn()
+    }
+    assert.equal(env.sockets.length, 13)
+    session.disconnect()
+    env.sockets[12].close()
+    assert.equal(env.timers.length, 12)
+  } finally { env.restore() }
+})
