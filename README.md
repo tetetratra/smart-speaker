@@ -57,6 +57,7 @@ docker compose up --build
 │   ├── local-verify-realtime/      # 外部APIを使わない検証サーバー
 │   └── smart-speaker/             # 本体サーバーの起動とHTTP API
 ├── docs/                          # 導入・運用の文書
+├── extensions/chrome/             # Chrome拡張（音声会話とブラウザ操作）
 ├── internal/                      # 本体の内部実装
 │   ├── app/                       # アプリの設定とシステムプロンプト
 │   ├── components/                # 会話処理のコンポーネント
@@ -105,6 +106,7 @@ docker compose up --build
 │   ├── openaiapi/                 # OpenAI API共通のエラー処理
 │   ├── plugin/                    # プラグインの共通インターフェース
 │   ├── plugins/                   # プラグインの実装
+│   │   ├── browser/               # Chrome拡張への操作要求と結果の受け渡し
 │   │   ├── claudecode/            # Claude Code・Codexとの連携
 │   │   ├── mcp/                   # MCPサーバーとの連携
 │   │   ├── playbackvolume/        # 全端末共通の再生音量
@@ -118,7 +120,8 @@ docker compose up --build
 │   │   ├── execution/             # ツールの実行処理
 │   │   ├── javascript/            # アクション用JavaScriptの実行
 │   │   └── registry/              # ツールの登録と公開
-│   └── types/                     # 会話記録やイベントの共通型
+│   ├── types/                     # 会話記録やイベントの共通型
+│   └── wskeepalive/               # WebSocket接続の無応答の検知
 ├── scripts/                       # 本体のデプロイと停止
 ├── services/                      # 本体と別に起動するサービス
 │   ├── agent-bridge/              # Claude Code・Codex連携のブリッジ
