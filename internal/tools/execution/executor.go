@@ -71,14 +71,24 @@ func (e *Executor) Execute(ctx context.Context, req types.ToolRequest) types.Too
 			result = out
 		}
 	}
+	var images []string
+	if image, ok := result[tools.ImageResultKey].(tools.ImageResult); ok {
+		if err := image.Validate(); err != nil {
+			result = map[string]any{"error": err.Error()}
+		} else {
+			images = []string{image.URL}
+			result[tools.ImageResultKey] = "画像を添付しました"
+		}
+	}
 	output, err := json.Marshal(result)
 	if err != nil {
 		output = []byte(`{"error":"result encoding failed"}`)
 	}
-	record := types.ToolResultRecord{ToolCallID: req.ToolCallID, Name: req.Name, GenerationID: req.GenerationID, Output: output, StartedAt: startedAt}
+	record := types.ToolResultRecord{ToolCallID: req.ToolCallID, Name: req.Name, GenerationID: req.GenerationID, Output: output, ImageURLs: images, StartedAt: startedAt}
 	if observer, ok := ctx.Value(observerKey{}).(Observer); ok {
 		if err := observer(ctx, req, record); err != nil {
 			record.Output, _ = json.Marshal(map[string]any{"error": err.Error()})
+			record.ImageURLs = nil
 		}
 	}
 	return record

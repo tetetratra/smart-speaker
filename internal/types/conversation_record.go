@@ -56,6 +56,8 @@ type PreparedConversationImage struct {
 
 // ToolResultRecord は tool 実行結果を履歴へ保存するための payload です。
 type ToolResultRecord struct {
+	// ImageURLsは次のAI入力にだけ使い、文章の履歴や永続化には含めない。
+	ImageURLs    []string `json:"-"`
 	StartedAt    time.Time
 	ToolCallID   string
 	Name         string

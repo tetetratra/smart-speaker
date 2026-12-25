@@ -284,7 +284,15 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)),
 				Error: types.OutputError(output), Record: types.ConversationRecord{Text: c.Name + ": " + arguments + " → " + output},
 				ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true}}})
-			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": output})
+			var responseOutput any = output
+			if len(result.ImageURLs) > 0 {
+				content := []any{map[string]any{"type": "input_text", "text": output}}
+				for _, url := range result.ImageURLs {
+					content = append(content, map[string]any{"type": "input_image", "image_url": url})
+				}
+				responseOutput = content
+			}
+			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": responseOutput})
 			input = append(input, item)
 		}
 	}
