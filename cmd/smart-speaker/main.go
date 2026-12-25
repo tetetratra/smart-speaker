@@ -40,6 +40,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
+	"github.com/tetetratra/smart-speaker/internal/plugins/browser"
 	"github.com/tetetratra/smart-speaker/internal/plugins/claudecode"
 	mcpplugin "github.com/tetetratra/smart-speaker/internal/plugins/mcp"
 	"github.com/tetetratra/smart-speaker/internal/plugins/playbackvolume"
@@ -419,6 +420,7 @@ func buildPlugins(deps plugin.Deps) ([]plugin.Plugin, error) {
 		return nil, err
 	}
 	return []plugin.Plugin{
+		browser.New(),
 		playbackVolume,
 		switchBot,
 		claudeCode,

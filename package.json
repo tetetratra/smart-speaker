@@ -8,7 +8,9 @@
     "build": "vite build --config web/vite.config.ts",
     "preview": "vite preview --config web/vite.config.ts",
     "test": "node --experimental-strip-types --test 'web/src/**/*.test.ts'",
-    "typecheck": "tsc -p web --noEmit"
+    "typecheck": "tsc -p web --noEmit",
+    "build:extension": "node extensions/chrome/build.mjs",
+    "test:extension": "node --test 'extensions/chrome/**/*.test.js'"
   },
   "dependencies": {
     "@mathjax/src": "4.1.3",
@@ -25,6 +27,7 @@
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.2",
     "typescript": "^5.4.5",
-    "vite": "^5.2.8"
+    "vite": "^5.2.8",
+    "esbuild": "^0.21.5"
   }
 }

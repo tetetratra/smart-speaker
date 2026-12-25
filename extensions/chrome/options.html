@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>スマートスピーカーの設定</title>
+<style>body{font:16px system-ui;margin:24px auto;padding:0 20px;max-width:540px;color:#222}label{display:block;margin:24px 0}input[type=url]{box-sizing:border-box;width:100%;padding:10px;margin-top:8px;font:inherit}button{font:inherit;padding:10px 14px}small{display:block;margin:8px 0;color:#555}output{display:block;margin-top:20px}</style></head>
+<body><h1>スマートスピーカー</h1><form id="settings">
+<label>本家アプリのURL<input id="server" type="url" placeholder="https://smart-speaker.example" required></label>
+<label><input id="voice" type="checkbox" checked> 音声接続を自動で開始する</label>
+<label><input id="browser" type="checkbox"> このChromeのブラウザ操作を許可する</label>
+<small>操作を許可した接続中のChromeのうち、最後につながったものをAIが操作します。</small>
+<button>保存する</button> <button type="button" id="permission">マイクを許可する</button>
+</form><output id="result" role="status"></output><script src="options.js" type="module"></script></body></html>

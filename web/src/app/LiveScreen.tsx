@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react'
+import { settingsMode as getSettingsMode } from '../features/conversation/settingsMode'
 import { ConversationHistoryList } from '../features/whiteboard/ConversationHistoryList'
 import { userHistoryEntries } from '../features/whiteboard/userHistory'
 import { Whiteboard } from '../features/whiteboard/Whiteboard'
@@ -29,10 +30,7 @@ export function LiveScreen(props: {
   const self = session.displays.find((display) => display.self)
   const active = connected && self?.active === true
   // 未接続、非選択、会話の受付状態の順で設定ボタンの背景を決める。
-  const settingsMode = !connected ? 'off'
-    : !active ? 'inactive'
-    : !wakeMode.mode?.required ? (wakeMode.mode && session.vadWaiting ? 'vad-waiting' : 'normal')
-    : wakeMode.mode.awake ? 'awake' : 'dozing'
+  const settingsMode = getSettingsMode(session, wakeMode.mode)
   const canSelect = connected && self !== undefined && !self.active
   const canWake = offline || (connected && wakeMode.mode?.required === true && !wakeMode.mode.awake)
   const handleCharacterTap = () => {
