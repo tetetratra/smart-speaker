@@ -9,14 +9,26 @@ import type { ThemeState } from '../features/theme/useTheme'
 import { TTSSelect } from '../features/tts/TTSSelect'
 import { DisplaySelect } from '../features/display/DisplaySelect'
 import type { Display } from '../features/conversation/protocol'
-import type { ConnectionStatus, MicStatus, RecognitionStatus } from '../features/conversation/sessionReducer'
+import type { AudioConnectionStatus, ConnectionStatus, MicStatus, RecognitionStatus } from '../features/conversation/sessionReducer'
 import { PlaybackVolumeSlider } from '../plugins/playbackvolume/PlaybackVolumeSlider'
 import { MCPServerList } from '../plugins/mcp/MCPServerList'
 import type { PlaybackVolumeLevel } from '../plugins/playbackvolume/usePlaybackVolume'
+import type { AudioSource } from '../features/conversation/extensionAudio'
 import { ParticipantList } from '../features/participants/ParticipantList'
 import './SettingsScreen.css'
 
 const connectionLabels: Record<ConnectionStatus, string> = { offline: 'オフライン', connecting: '接続中', online: 'オンライン' }
+function audioConnectionLabel(connection: ConnectionStatus, source: AudioSource, audio: AudioConnectionStatus, displays: Display[]) {
+  if (connection === 'offline') return '未接続'
+  if (source === 'extension') return '表示専用（Chrome拡張が担当）'
+  if (source === 'checking') return 'Chrome拡張の接続を確認中'
+  if (audio === 'online') {
+    const active = displays.find(display => display.active)
+    return active?.self ? '接続済み（この端末が担当）' : active ? '接続済み（他端末が担当）' : '接続済み（担当端末確認中）'
+  }
+  if (audio === 'failed') return '接続できませんでした'
+  return audio === 'connecting' ? '接続中' : '未接続'
+}
 const micLabels: Record<MicStatus, string> = { idle: '待機中', detecting: '検出中' }
 const recognitionLabels: Record<RecognitionStatus, string> = {
   stopped: '停止中', connecting: '接続中', idle: '待機中', recognizing: '認識中', finalizing: '最終結果待ち', done: '完了', error: 'エラー',
@@ -26,6 +38,8 @@ const recognitionLabels: Record<RecognitionStatus, string> = {
 // 状態は会話の状態（sessionReducer）の値で受け取り、日本語の表示名にはここで直す。
 export function SettingsScreen(props: {
   connection: ConnectionStatus
+  audioConnection: AudioConnectionStatus
+  audioSource: AudioSource
   onToggleConnection: () => void
   mic: MicStatus
   recognition: RecognitionStatus
@@ -40,7 +54,7 @@ export function SettingsScreen(props: {
   onPlaybackVolumeChange: (level: PlaybackVolumeLevel) => void
   onBack: () => void
 }) {
-  const { connection, onToggleConnection, mic, recognition, wakeMode, theme, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
+  const { connection, audioConnection, audioSource, onToggleConnection, mic, recognition, wakeMode, theme, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
@@ -49,6 +63,9 @@ export function SettingsScreen(props: {
             <span className={`live-toggle-switch ${connection === 'online' ? 'on' : ''}`}></span>
             接続
           </button>
+          <div className="settings-audio-connection" role="status">
+            音声：{audioConnectionLabel(connection, audioSource, audioConnection, displays)}
+          </div>
         </SettingsSection>
         <SettingsSection title="状態">
           <div className="live-status-grid">

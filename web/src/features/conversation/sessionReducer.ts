@@ -1,9 +1,12 @@
 import type { ConversationRecord, Display } from './protocol.ts'
+import type { AudioSource } from './extensionAudio.ts'
 
 // 画面に出す会話の状態を、受信メッセージと接続の出来事から作る純粋関数。
 // 世代番号（サーバーが応答ごとに振る番号。割り込まれると次の番号になる）の新旧は、ここ 1 か所で判定する。
 
 export type ConnectionStatus = 'offline' | 'connecting' | 'online'
+// WebSocketの状態やサーバー側の認識状態とは別に、手元のWebRTCを示す。
+export type AudioConnectionStatus = 'offline' | 'connecting' | 'online' | 'failed'
 // マイクの状態。detecting は話し声を検出している間。
 export type MicStatus = 'idle' | 'detecting'
 // 音声認識の状態。
@@ -23,6 +26,8 @@ export type Utterance = { text: string; generationId?: number }
 
 export type SessionState = {
   connection: ConnectionStatus
+  audioSource: AudioSource
+  audioConnection: AudioConnectionStatus
   mic: MicStatus
   recognition: RecognitionStatus
   vadWaiting: boolean
@@ -47,9 +52,11 @@ export type SessionState = {
 // SessionEvent は接続の出来事と、受け取ったメッセージ。
 export type SessionEvent =
   // 接続を試み始めた（手動・自動再接続とも）。
-  | { type: 'connecting' }
+  | { type: 'connecting'; audioSource?: AudioSource }
   // ソケットが開いた。
   | { type: 'open' }
+  | { type: 'audio_source'; source: AudioSource }
+  | { type: 'audio_connection'; status: AudioConnectionStatus }
   // マイクを取り、WebRTC の接続を始められた。
   | { type: 'mic_ready' }
   // マイクを取れなかった、または WebRTC の接続を始められなかった。ソケットは開いたまま。
@@ -64,6 +71,8 @@ export type SessionEvent =
 export function initialSessionState(): SessionState {
   return {
     connection: 'offline',
+    audioSource: 'local',
+    audioConnection: 'offline',
     mic: 'idle',
     recognition: 'stopped',
     vadWaiting: false,
@@ -92,16 +101,20 @@ export function bubbleTimeoutMs(state: BubbleDeadline & Pick<SessionState, 'spea
 export function sessionReducer(state: SessionState, event: SessionEvent): SessionState {
   switch (event.type) {
     case 'connecting':
-      return { ...state, ...emptyBubble, connection: 'connecting', currentConversationStartId: undefined, vadWaiting: false, generation: 0, utteranceFloor: 0, mic: 'idle', recognition: 'connecting' }
+      return { ...state, ...emptyBubble, connection: 'connecting', audioSource: event.audioSource ?? state.audioSource, audioConnection: (event.audioSource ?? state.audioSource) === 'local' ? 'connecting' : 'offline', currentConversationStartId: undefined, vadWaiting: false, generation: 0, utteranceFloor: 0, mic: 'idle', recognition: 'connecting' }
     case 'open':
       return { ...state, connection: 'online' }
+    case 'audio_source':
+      return { ...state, audioSource: event.source, audioConnection: event.source === 'local' && state.connection !== 'offline' ? 'connecting' : 'offline' }
+    case 'audio_connection':
+      return { ...state, audioConnection: event.status }
     case 'mic_ready':
       return { ...state, mic: 'idle', recognition: 'idle' }
     case 'mic_failed':
-      return { ...state, mic: 'idle', recognition: 'stopped' }
+      return { ...state, audioConnection: 'failed', mic: 'idle', recognition: 'stopped' }
     case 'closed':
     case 'disconnected':
-      return { ...state, ...emptyBubble, connection: 'offline', vadWaiting: false, mic: 'idle', recognition: 'stopped', displays: [] }
+      return { ...state, ...emptyBubble, connection: 'offline', audioConnection: 'offline', vadWaiting: false, mic: 'idle', recognition: 'stopped', displays: [] }
     case 'message':
       return reduceMessage(state, event.message)
     case 'bubble_timeout':

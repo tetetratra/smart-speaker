@@ -49,6 +49,8 @@ export function App() {
       {screen === 'settings' && (
         <SettingsScreen
           connection={voice.state.connection}
+          audioConnection={voice.state.audioConnection}
+          audioSource={voice.state.audioSource}
           onToggleConnection={() => {
             if (voice.state.connection === 'online') voice.disconnect()
             else if (voice.state.connection === 'offline') voice.connect()

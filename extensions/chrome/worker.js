@@ -1,4 +1,5 @@
 import { executeBrowserOperation } from './src/browser.js';
+import { sameOrigin, voiceAnnouncement, panelState } from './src/voiceStatus.js';
 const offscreenURL = chrome.runtime.getURL('offscreen.html');
 let creating;
 let configuration = Promise.resolve();
@@ -64,8 +65,9 @@ function scheduleConfigure() {
 }
 async function broadcast(state) {
   await chrome.storage.session.set({ speakerState: state });
+  const config = await chrome.storage.local.get({serverURL: '', voiceEnabled: true});
   const tabs = await chrome.tabs.query({});
-  await Promise.all(tabs.map(tab => chrome.tabs.sendMessage(tab.id, { target: 'speaker-panel', state }).catch(() => {})));
+  await Promise.all(tabs.map(tab => chrome.tabs.sendMessage(tab.id, { target: 'speaker-panel', state: panelState(state, voiceAnnouncement(config, state, tab.url), config.serverURL) }).catch(() => {})));
 }
 async function handle(message, sender) {
   if (message.action === 'configure' && sender.url === chrome.runtime.getURL('options.html')) {
@@ -90,7 +92,16 @@ async function handle(message, sender) {
     return operation;
   }
   if (message.action === 'snapshot') {
-    return (await chrome.storage.session.get('speakerState')).speakerState ?? {};
+    const state = (await chrome.storage.session.get('speakerState')).speakerState;
+    const config = await chrome.storage.local.get({serverURL: '', voiceEnabled: true});
+    let live;
+    // 保存済みの状態だけでは、Offscreen消失や設定変更を見落とす。該当タブからの要求時だけ実体を確かめる。
+    if (config.voiceEnabled && sameOrigin(config.serverURL, sender.url)) {
+      await configuration.catch(() => {});
+      if (await exists()) live = await chrome.runtime.sendMessage({ target: 'speaker-offscreen', action: 'snapshot' }).catch(() => undefined);
+    }
+    const latest = await chrome.storage.local.get({serverURL: '', voiceEnabled: true});
+    return panelState(state, voiceAnnouncement(latest, live, sender.url), latest.serverURL);
   }
   if (message.action === 'home' && sender.tab?.id) {
     const { serverURL } = await chrome.storage.local.get('serverURL');

@@ -385,3 +385,105 @@ test('常時接続の再試行方針は10回を超えて続け、手動停止で
     assert.equal(env.timers.length, 12)
   } finally { env.restore() }
 })
+
+test('拡張へ委譲するページはWS・表示を保ち、マイクもpeerも選択要求も送らない', () => {
+  const env = setup()
+  const raw: unknown[] = []
+  let state = initialSessionState()
+  const session = createVoiceSession({ initialVolume: 1, audioSource: 'checking', frontendVersion: 'test-version', onVersionMismatch() {},
+    onEvent(event) { state = sessionReducer(state, event) }, onRawMessage(message) { raw.push(message) } })
+  try {
+    session.connect()
+    const socket = env.sockets[0]
+    socket.open()
+    session.setAudioSource('extension')
+    socket.receive({ type:'displays', displays:[{ name:'Chrome拡張', active:true, self:false },{ name:'履歴上の自分', active:false, self:true }] })
+    const whiteboard = { type:'whiteboard', blocks:[{type:'markdown',text:'表示専用'}] }
+    socket.receive(whiteboard)
+    assert.deepEqual(raw.at(-1),whiteboard)
+    assert.equal(state.connection,'online')
+    assert.equal(state.audioSource,'extension')
+    assert.equal(state.audioConnection,'offline')
+    assert.equal(env.microphones.length,0)
+    assert.equal(env.peers.length,0)
+    assert.equal(env.sockets.length,1)
+    assert.deepEqual(socket.sent,[])
+    session.selectDisplay('Chrome拡張')
+    assert.deepEqual(socket.sent,[{type:'select_display',name:'Chrome拡張',manual:true}])
+  } finally { session.disconnect(); env.restore() }
+})
+
+test('判定後に通常へ戻ると同じWSでpeerを一度だけ開始し、従来の自動選択を行う', async () => {
+  const env = setup()
+  let state = initialSessionState()
+  const session = createVoiceSession({ initialVolume:1,audioSource:'checking',frontendVersion:'test-version',onVersionMismatch(){},
+    onEvent(event){state=sessionReducer(state,event)},onRawMessage(){} })
+  try {
+    session.connect()
+    const socket = env.sockets[0]
+    socket.open()
+    session.setAudioSource('local')
+    session.setAudioSource('local')
+    assert.equal(env.microphones.length,1)
+    env.microphones[0].resolve(env.stream(1))
+    await flush()
+    socket.receive({type:'displays',displays:[{name:'別端末',active:true,self:false},{name:'自分',active:false,self:true}]})
+    socket.receive({type:'displays',displays:[{name:'別端末',active:true,self:false},{name:'自分',active:false,self:true}]})
+    assert.deepEqual(socket.sent,[{type:'webrtc.offer',sdp:'offer-sdp'},{type:'select_display',name:'自分'}])
+    env.peers[0].state('connected')
+    assert.equal(state.audioConnection,'online')
+    assert.equal(state.audioSource,'local')
+    assert.equal(env.sockets.length,1)
+  } finally {session.disconnect();env.restore()}
+})
+
+test('後から拡張が利用できたら旧端末を切断し、表示WSのみ作る。拡張停止後は一度だけ復帰', async () => {
+  const env = setup()
+  let state = initialSessionState()
+  const session = createVoiceSession({initialVolume:1,frontendVersion:'test-version',onVersionMismatch(){},
+    onEvent(event){state=sessionReducer(state,event)},onRawMessage(){} })
+  try {
+    session.connect()
+    const old = env.sockets[0];old.open()
+    env.microphones[0].resolve(env.stream(1));await flush()
+    env.peers[0].state('connected')
+    session.setAudioSource('extension')
+    assert.equal(old.readyState,3)
+    assert.equal(env.peers[0].closed,true)
+    assert.deepEqual(env.stoppedTracks,[1])
+    const display = env.sockets[1];display.open()
+    display.receive({type:'displays',displays:[{name:'拡張',active:true,self:false}]})
+    assert.equal(env.microphones.length,1)
+    assert.equal(state.audioSource,'extension')
+    assert.equal(state.audioConnection,'offline')
+    assert.deepEqual(display.sent,[])
+    session.setAudioSource('checking')
+    session.setAudioSource('local')
+    session.setAudioSource('local')
+    assert.equal(env.sockets.length,2)
+    assert.equal(env.microphones.length,2)
+    env.microphones[1].resolve(env.stream(2));await flush()
+    display.receive({type:'displays',displays:[{name:'拡張',active:true,self:false},{name:'Web',active:false,self:true}]})
+    assert.deepEqual(display.sent,[{type:'webrtc.offer',sdp:'offer-sdp'},{type:'select_display',name:'Web'}])
+    session.disconnect()
+    session.setAudioSource('extension')
+    session.setAudioSource('local')
+    assert.equal(env.sockets.length,2,'手動切断を拡張状態の変化で解除しない')
+  } finally {session.disconnect();env.restore()}
+})
+
+test('マイク許可の応答待ちで委譲された場合、遅れて取得したマイクを閉じofferしない', async () => {
+  const env = setup()
+  const session = createVoiceSession({initialVolume:1,frontendVersion:'test-version',onVersionMismatch(){},onEvent(){},onRawMessage(){}})
+  try {
+    session.connect()
+    const old=env.sockets[0];old.open()
+    session.setAudioSource('extension')
+    env.sockets[1].open()
+    env.microphones[0].resolve(env.stream(1));await flush()
+    assert.deepEqual(env.stoppedTracks,[1])
+    assert.deepEqual(old.sent,[])
+    assert.deepEqual(env.sockets[1].sent,[])
+    assert.equal(env.microphones.length,1)
+  } finally {session.disconnect();env.restore()}
+})

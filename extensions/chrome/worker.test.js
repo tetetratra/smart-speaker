@@ -2,9 +2,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
+import {sameOrigin,voiceAnnouncement,panelState} from './src/voiceStatus.js';
 
 test('Worker再生成後は既存Offscreenを使い、OFFと接続先変更後の要求を拒否する',async()=>{
- const source=(await readFile(new URL('./worker.js',import.meta.url),'utf8')).replace(/^import .*\n/,'');
+ const source=(await readFile(new URL('./worker.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'');
  const values={serverURL:'https://server-a.test',voiceEnabled:true,browserEnabled:true};
  const events={};const calls=[];let documents=0;let hasDocument=true;
  const local={
@@ -21,7 +22,7 @@ test('Worker再生成後は既存Offscreenを使い、OFFと接続先変更後�
   offscreen:{createDocument:async()=>{documents++;hasDocument=true;},closeDocument:async()=>{hasDocument=false;}},
   alarms:{onAlarm:{addListener:fn=>events.alarm=fn},create:async()=>{}},action:{onClicked:{addListener(){}}},tabs:{query:async()=>[],update:async(id,options)=>calls.push({id,url:options.url})},
  };
- function boot(){runInNewContext(source,{chrome,console,URL,executeBrowserOperation:async(req,authorize)=>{await authorize();calls.push(req.name);return {ok:true};}});}
+ function boot(){runInNewContext(source,{chrome,console,URL,sameOrigin,voiceAnnouncement,panelState,executeBrowserOperation:async(req,authorize)=>{await authorize();calls.push(req.name);return {ok:true};}});}
  const flush=()=>new Promise(resolve=>setImmediate(resolve));
  const message=(data,url='offscreen.html')=>new Promise(resolve=>events.message({target:'speaker-worker',...data},{id:'id',url:chrome.runtime.getURL(url)},resolve));
  boot();await flush();boot();await flush();assert.equal(documents,0,'Worker復帰でOffscreenを作り直さない');
@@ -50,7 +51,7 @@ test('Worker再生成後は既存Offscreenを使い、OFFと接続先変更後�
 });
 
 test('自己ホストの新版がある場合だけChrome標準の更新確認を要求する',async()=>{
- const source=(await readFile(new URL('./worker.js',import.meta.url),'utf8')).replace(/^import .*\n/,'');
+ const source=(await readFile(new URL('./worker.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'');
  const events={},session={},injected=[];let version='1.2.3',id='id',checks=0,reloads=0,reads=0;
  const chrome={
   storage:{local:{async get(){return {serverURL:''};}},session:{async get(key){return {[key]:session[key]};},async set(values){Object.assign(session,values);}}},
@@ -59,7 +60,7 @@ test('自己ホストの新版がある場合だけChrome標準の更新確認�
   alarms:{onAlarm:{addListener:fn=>events.alarm=fn},create:async()=>{}},action:{onClicked:{addListener(){}}},
   tabs:{query:async()=>[{id:1},{id:2}]},scripting:{executeScript:async args=>{injected.push(args.target.tabId);if(args.target.tabId===1)throw new Error('closed');}},
  };
- runInNewContext(source,{chrome,console,URL,fetch:async(url)=>{assert.equal(url.href,'https://test/chrome-extension/version.json');reads++;return {ok:true,json:async()=>({id,version})};},executeBrowserOperation:async()=>{}});
+ runInNewContext(source,{chrome,console,URL,sameOrigin,voiceAnnouncement,panelState,fetch:async(url)=>{assert.equal(url.href,'https://test/chrome-extension/version.json');reads++;return {ok:true,json:async()=>({id,version})};},executeBrowserOperation:async()=>{}});
  const flush=()=>new Promise(resolve=>setImmediate(resolve));const tick=()=>events.alarm({name:'speaker-recover'});
  await flush();tick();await flush();assert.equal(checks,0);assert.equal(reads,1);
  version='1.2.2';tick();await flush();assert.equal(checks,0);
@@ -68,4 +69,40 @@ test('自己ホストの新版がある場合だけChrome標準の更新確認�
  version='1.2.5';tick();await flush();assert.equal(checks,2);
  events.update({version});events.update({version});assert.equal(reloads,1);
  events.installed({reason:'update'});await flush();assert.deepEqual(injected,[1,2]);
+});
+
+test('snapshotはキャッシュ中のreadyを使わず、同じoriginの生きたOffscreenだけを確認する',async()=>{
+ const source=(await readFile(new URL('./worker.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'');
+ const config={serverURL:'https://speaker.test:8081',voiceEnabled:true,browserEnabled:false};
+ const stored={speakerState:{text:'既存表示',serverURL:config.serverURL,audioConnection:'online'}};
+ const events={};const notices=[];let hasDocument=true,queries=0;
+ let live={serverURL:config.serverURL,audioConnection:'online'};
+ const chrome={
+  storage:{local:{async get(keys){return {...keys,...config};}},session:{async get(key){return {[key]:stored[key]};},async set(values){Object.assign(stored,values);},async remove(key){delete stored[key];}}},
+  runtime:{id:'id',getURL:path=>'chrome-extension://id/'+path,getContexts:async()=>hasDocument?[{}]:[],
+   onMessage:{addListener:fn=>events.message=fn},onInstalled:{addListener(){}},onUpdateAvailable:{addListener(){}},onStartup:{addListener(){}},
+   async sendMessage(message){if(message.action==='snapshot'){queries++;return live;}return {};},openOptionsPage:async()=>{}},
+  action:{onClicked:{addListener(){}}},alarms:{onAlarm:{addListener(){}},create:async()=>{}},
+  offscreen:{createDocument:async()=>{hasDocument=true;},closeDocument:async()=>{hasDocument=false;}},
+  tabs:{query:async()=>[{id:1,url:'https://speaker.test:8081/'},{id:2,url:'https://speaker.test:8082/'},{id:3,url:'https://other.test/'}],
+   sendMessage:async(id,msg)=>notices.push([id,msg.state])},
+ };
+ runInNewContext(source,{chrome,console,URL,sameOrigin,voiceAnnouncement,panelState,executeBrowserOperation:async()=>{}});
+ const message=(data,url)=>new Promise(resolve=>events.message({target:'speaker-worker',...data},{id:'id',url},resolve));
+ const snap=url=>message({action:'snapshot'},url);
+ const same='https://speaker.test:8081/?ui=settings';
+ assert.deepEqual((await snap(same)).result,{text:'既存表示',voiceStatus:'ready',voiceOrigin:config.serverURL});
+ assert.equal(queries,1);
+ assert.deepEqual((await snap('https://speaker.test:8082/')).result,{text:'既存表示'});
+ assert.deepEqual((await snap('https://other.test/')).result,{text:'既存表示'});
+ assert.equal(queries,1,'別オリジンのタブがOffscreenを照会しない');
+ live={...live,audioConnection:'failed'};
+ assert.equal((await snap(same)).result.voiceStatus,'unavailable','古いreadyで抑止しない');
+ hasDocument=false;
+ assert.equal((await snap(same)).result.voiceStatus,'unavailable');
+ config.voiceEnabled=false;
+ assert.equal((await snap(same)).result.voiceStatus,'unavailable');
+ config.voiceEnabled=true;
+ await message({action:'state',state:{text:'更新',serverURL:config.serverURL,audioConnection:'online'}},chrome.runtime.getURL('offscreen.html'));
+ assert.deepEqual(notices,[[1,{text:'更新',voiceStatus:'ready',voiceOrigin:config.serverURL}],[2,{text:'更新'}],[3,{text:'更新'}]]);
 });

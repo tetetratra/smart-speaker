@@ -5,6 +5,7 @@ import { createPeer, type Peer, type PeerAudioStatus } from './peer.ts'
 import { observePlaybackEnd } from './playbackCompletion.ts'
 import { isWebRTCSignal, type Display } from './protocol.ts'
 import type { SessionEvent } from './sessionReducer.ts'
+import type { AudioSource } from './extensionAudio.ts'
 
 // 自動でつなぎ直すのは 10 回まで。待ち時間は 1 秒から倍々に延ばす。
 const reconnectMaxAttempts = 10
@@ -14,6 +15,8 @@ export type AudioDiagnostics = { peer?: PeerAudioStatus; output?: AudioOutputSta
 export type VoiceSession = {
   // 接続する。自動再接続を待っている間や諦めた後に呼んだら、回数を数え直してすぐ接続し直す。
   connect(): void
+  // 画面は共通のWebSocketを維持しつつ、必要なときだけこの端末の音声接続を開始する。
+  setAudioSource(source: AudioSource): void
   // 切断し、自動再接続もやめる。何度呼んでもよく、その後また connect できる。
   disconnect(): void
   // 会話接続を使う画面のメッセージを送る。接続していなければ捨てる。
@@ -33,6 +36,7 @@ export type VoiceSession = {
 // beforeConnect は、接続を試みる直前（自動でつなぎ直すときも）に呼ぶ。接続時に送る cookie を書き直すのに使う。
 export function createVoiceSession(options: {
   initialVolume: number
+  audioSource?: AudioSource
   frontendVersion: string
   onVersionMismatch: () => void
   onEvent: (event: SessionEvent) => void
@@ -44,6 +48,10 @@ export function createVoiceSession(options: {
   const retryDelay = options.retryDelay ?? ((attempt: number) => attempt > reconnectMaxAttempts ? undefined : reconnectInitialDelayMs * 2 ** (attempt - 1))
   const { onEvent, onRawMessage, beforeConnect, frontendVersion, onVersionMismatch } = options
   let volume = options.initialVolume
+  let audioSource = options.audioSource ?? 'local'
+  let versionChecked = false
+  // 一度でもpeerを開始したソケットはサーバーに端末として残っている可能性がある。
+  let audioStarted = false
   let audioMode: AudioPlaybackMode = "web_audio"
   let socket: Socket | null = null
   let peer: Peer | null = null
@@ -69,13 +77,17 @@ export function createVoiceSession(options: {
   }
   // マイクの取得に失敗しても、ソケットは開いたままにする。閉じると、自動再接続のたびにマイクの許可を求め直すことになるため。
   const startPeer = (current: Socket) => {
+    if (audioSource !== 'local') return
+    audioStarted = true
     const currentPlayer = createAudioPlayer(volume, (message) => console.error(message), audioMode)
     const currentPeer = createPeer((message) => current.send(message), (stream) => currentPlayer.attach(stream), (state) => {
       if (peer !== currentPeer || socket !== current) return
       if (state === 'connected') {
         peerRetryAttempt = 0
+        onEvent({ type: 'audio_connection', status: 'online' })
         return
       }
+      if (state === 'disconnected') onEvent({ type: 'audio_connection', status: 'connecting' })
       if (state !== 'failed') return
       // WebSocketと画面は正常な場合がある。音声接続だけを同じソケットで作り直す。
       // 端末選択をやり直さず、既存の再接続と同じ上限・間隔を使う。
@@ -88,6 +100,7 @@ export function createVoiceSession(options: {
       peerRetryTimer = window.setTimeout(() => {
         if (socket !== current || peerRetryToken !== token) return
         peerRetryTimer = undefined
+        onEvent({ type: 'audio_connection', status: 'connecting' })
         startPeer(current)
       }, delay)
     })
@@ -104,20 +117,20 @@ export function createVoiceSession(options: {
     })
   }
 
-  return {
+  const session: VoiceSession = {
     connect() {
       socket?.close()
       stopPeer()
       // 接続ごとに一度だけ選ぶ。他端末へ切り替えられた後は奪い返さない。
       let selectSelf = true
-      let versionChecked = false
       const current: Socket = createSocket(wsURL('/ws/chat'), {
         onConnecting: () => {
           selectSelf = true
           versionChecked = false
+          audioStarted = false
           peerRetryAttempt = 0
           beforeConnect?.()
-          onEvent({ type: 'connecting' })
+          onEvent({ type: 'connecting', audioSource })
         },
         onMessage: (message) => {
           onRawMessage(message)
@@ -131,10 +144,10 @@ export function createVoiceSession(options: {
               return
             }
             onEvent({ type: 'open' })
-            startPeer(current)
+            if (audioSource === 'local') startPeer(current)
             return
           }
-          if (selectSelf && message?.type === 'displays' && Array.isArray(message.displays)) {
+          if (audioSource === 'local' && audioStarted && selectSelf && message?.type === 'displays' && Array.isArray(message.displays)) {
             const self = (message.displays as Display[]).find((display) => display.self)
             if (self) {
               selectSelf = false
@@ -163,6 +176,8 @@ export function createVoiceSession(options: {
           onEvent({ type: 'message', message })
         },
         onClose: () => {
+          versionChecked = false
+          audioStarted = false
           stopPeer()
           onEvent({ type: 'closed' })
         },
@@ -170,9 +185,22 @@ export function createVoiceSession(options: {
       })
       socket = current
     },
+    setAudioSource(source) {
+      if (source === audioSource) return
+      audioSource = source
+      if (source !== 'local' && audioStarted && socket) {
+        // 既存の切断経路で旧音声端末を一覧から外す。表示だけの新しいWSはofferを送らない。
+        session.connect()
+        return
+      }
+      onEvent({ type: 'audio_source', source })
+      if (source === 'local' && socket && versionChecked) startPeer(socket)
+    },
     disconnect() {
       socket?.close()
       socket = null
+      versionChecked = false
+      audioStarted = false
       stopPeer()
       onEvent({ type: 'disconnected' })
     },
@@ -202,4 +230,5 @@ export function createVoiceSession(options: {
       socket?.send({ type: 'set_display_name', name })
     },
   }
+  return session
 }
