@@ -336,3 +336,56 @@ func TestReadConfigFileRejectsLegacyTTSKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestVoiceModelSettingsDefaultsAndOverrides(t *testing.T) {
+	cfg := mustLoadFromYAML(t, "", minimalEnv)
+	if got := cfg.Brain.VoiceModels["low"]; got.Model != "gpt-6-luna" || got.ReasoningEffort != "low" {
+		t.Fatal(got)
+	}
+	if got := cfg.Brain.VoiceModels["medium"]; got.Model != "gpt-6-luna" || got.ReasoningEffort != "medium" {
+		t.Fatal(got)
+	}
+	if got := cfg.Brain.VoiceModels["high"]; got.Model != cfg.Brain.Model || got.ReasoningEffort != cfg.Brain.ReasoningEffort {
+		t.Fatal(got)
+	}
+	cfg = mustLoadFromYAML(t, `openai:
+  brain:
+    model: default
+    reasoning_effort: high
+    voice_models:
+      low:
+        model: custom-low
+        reasoning_effort: none
+      medium:
+        reasoning_effort: low
+      high:
+        model: custom-high
+`, minimalEnv)
+	if got := cfg.Brain.VoiceModels["low"]; got.Model != "custom-low" || got.ReasoningEffort != "none" {
+		t.Fatal(got)
+	}
+	if got := cfg.Brain.VoiceModels["medium"]; got.Model != "default" || got.ReasoningEffort != "low" {
+		t.Fatal(got)
+	}
+	if got := cfg.Brain.VoiceModels["high"]; got.Model != "custom-high" || got.ReasoningEffort != "high" {
+		t.Fatal(got)
+	}
+	if cfg.Brain.Model != "default" || cfg.Brain.ReasoningEffort != "high" {
+		t.Fatal(cfg.Brain)
+	}
+}
+
+func TestVoiceModelDefaultsRespectCustomBrainConfiguration(t *testing.T) {
+	for _, yaml := range []string{
+		"openai:\n  brain:\n    model: custom\n",
+		"openai:\n  brain:\n    reasoning_effort: high\n",
+		"openai:\n  brain:\n    endpoint: http://localhost:8080/responses\n",
+	} {
+		cfg := mustLoadFromYAML(t, yaml, minimalEnv)
+		for tier, model := range cfg.Brain.VoiceModels {
+			if model.Model != cfg.Brain.Model || model.ReasoningEffort != cfg.Brain.ReasoningEffort {
+				t.Fatal(tier, model, cfg.Brain)
+			}
+		}
+	}
+}

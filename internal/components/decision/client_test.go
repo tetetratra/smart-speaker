@@ -3,29 +3,34 @@ package decision
 import (
 	"context"
 	"encoding/json"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
+	"github.com/tetetratra/smart-speaker/internal/types"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
-func TestDecideSelectsCombinedChoice(t *testing.T) {
+func TestDecideSelectsRouteThenPhrase(t *testing.T) {
 	for _, tc := range []struct {
-		choice, want string
-		delegate     bool
+		route, phrase, want string
+		tier                types.BrainTier
 	}{
-		{"delegate__operation_request", "やってみます。", true},
-		{"respond__hello", "こんにちは。", false},
-		{"ignore", "", false},
-		{"respond__short_yes", "うん。", false},
-		{"delegate__wait", "ちょっと待ってね。", true},
-		{"respond__hear_clear", "うん、聞こえてるよ。", false},
-		{"delegate__volume_up", "音量を上げるね。", true},
-		{"delegate__discussion", "一緒に考えてみよう。", true},
+		{"low", "delegate__operation_request", "やってみるね。", types.BrainTierLow},
+		{"medium", "delegate__check_request", "確認してみるね。", types.BrainTierMedium},
+		{"high", "delegate__wait", "ちょっと待ってね。", types.BrainTierHigh},
+		{"respond", "respond__hear_clear", "うん、聞こえてるよ。", ""},
+		{"low", "delegate__volume_up", "音量を上げるね。", types.BrainTierLow},
+		{"high", "delegate__discussion", "一緒に考えてみよう。", types.BrainTierHigh},
+		{"respond", "respond__hello", "こんにちは。", ""},
+		{"ignore", "", "", ""},
 	} {
-		t.Run(tc.choice, func(t *testing.T) {
+		t.Run(tc.route, func(t *testing.T) {
+			calls := 0
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var got struct {
 					Questions []question
@@ -33,72 +38,100 @@ func TestDecideSelectsCombinedChoice(t *testing.T) {
 				}
 				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 					t.Error(err)
-					http.Error(w, "invalid input", 400)
 					return
 				}
-				if len(got.Questions) != 1 || len(got.Questions[0].Choices) != 151 || got.Questions[0].Name != "turn" {
-					t.Errorf("選択肢が違います: %+v", got.Questions)
-				} else if !strings.Contains(got.Questions[0].Instructions, "合成の振り分け指示") {
-					t.Error("追加の振り分け指示がありません")
+				calls++
+				q := got.Questions[0]
+				selected := tc.route
+				if calls == 1 {
+					if len(q.Choices) != 5 || !strings.Contains(q.Instructions, "合成の振り分け指示") {
+						t.Errorf("振り分け不正: %+v", q)
+					}
+				} else {
+					selected = tc.phrase
+					expected := len(patterns) - ackCount
+					prefix := "respond__"
+					if tc.tier != "" {
+						expected = ackCount
+						prefix = "delegate__"
+					}
+					if !strings.Contains(q.Instructions, "合成の振り分け指示") {
+						t.Error("一次応答の指示に追加指示がない")
+					}
+					if len(q.Choices) != expected {
+						t.Errorf("候補数不正: %d", len(q.Choices))
+					}
+					for _, c := range q.Choices {
+						if !strings.HasPrefix(c.Value, prefix) {
+							t.Errorf("別ルートの定型応答: %s", c.Value)
+						}
+					}
 				}
-				json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": tc.choice}}})
+				json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": selected}}})
 			}))
 			defer srv.Close()
-			c := Client{Endpoint: srv.URL, APIKey: "fixture", Instructions: "合成の振り分け指示", Phrases: map[string][]string{"operation_request": {"やってみます。", "試してみるよ。", "任せてね。"}}}
-			seen := map[string]bool{}
-			n := 1
-			if tc.choice == "delegate__operation_request" {
-				n = 64
+			c := Client{Endpoint: srv.URL, APIKey: "fixture", Instructions: "合成の振り分け指示"}
+			got, err := c.Decide(t.Context(), "A: 合成の文脈", "", "テスト", "")
+			if err != nil || got.Delegate != (tc.tier != "") || got.Tier != tc.tier || got.Reply != tc.want {
+				t.Fatal(got, err)
 			}
-			for i := 0; i < n; i++ {
-				res, err := c.Decide(t.Context(), "A: 合成の文脈", "", "テスト")
-				if err != nil || res.Delegate != tc.delegate {
-					t.Fatal(res, err)
-				}
-				if n > 1 {
-					if res.Reply != "やってみます。" && res.Reply != "試してみるよ。" && res.Reply != "任せてね。" {
-						t.Fatal("選択されたIDの候補ではない", res.Reply)
-					}
-					seen[res.Reply] = true
-				} else if res.Reply != tc.want {
-					t.Fatal(res.Reply)
-				}
+			wantCalls := 2
+			if tc.route == "ignore" {
+				wantCalls = 1
 			}
-			if n > 1 && len(seen) < 2 {
-				t.Fatal("候補がランダムに選択されていない")
+			if calls != wantCalls {
+				t.Fatalf("calls=%d want=%d", calls, wantCalls)
 			}
 		})
 	}
 }
 
-func TestAllCombinedChoicesUseOriginalPhraseIDs(t *testing.T) {
-	cs := choices()
-	if len(cs) != 151 || cs[0].Value != "ignore" {
-		t.Fatal("選択肢の数が不正です")
-	}
-	seen := map[string]bool{"ignore": true}
+func TestAllChoicesUseOriginalPhraseIDs(t *testing.T) {
+	seen := map[string]bool{}
 	for i, p := range patterns {
-		c := cs[i+1]
 		delegate := i >= len(patterns)-ackCount
-		wantPrefix := "respond__"
-		if delegate {
-			wantPrefix = "delegate__"
-		}
-		if seen[c.Value] || !strings.HasPrefix(c.Value, wantPrefix) {
-			t.Fatal("不正な選択肢", c)
+		c := patternChoice(p, delegate)
+		if seen[c.Value] {
+			t.Fatal("重複ID", c)
 		}
 		seen[c.Value] = true
 		t.Run(c.Value, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": c.Value}}})
+				var got struct{ Questions []question }
+				json.NewDecoder(r.Body).Decode(&got)
+				selected := c.Value
+				if len(got.Questions[0].Choices) == 5 {
+					selected = "respond"
+					if delegate {
+						selected = "low"
+					}
+				}
+				json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": selected}}})
 			}))
 			defer srv.Close()
 			client := Client{Endpoint: srv.URL, APIKey: "fixture", Phrases: map[string][]string{p.Value: {"保存済みの文"}}}
-			got, err := client.Decide(t.Context(), "", "", "合成の発話")
+			got, err := client.Decide(t.Context(), "", "", "合成の発話", "")
 			if err != nil || got.Delegate != delegate || got.Reply != "保存済みの文" {
-				t.Fatalf("got=%+v err=%v", got, err)
+				t.Fatal(got, err)
 			}
 		})
+	}
+}
+
+func TestSecondChoiceFailureDoesNotDiscardDelegation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var got struct{ Questions []question }
+		json.NewDecoder(r.Body).Decode(&got)
+		selected := "high"
+		if len(got.Questions[0].Choices) != 5 {
+			selected = "respond__hello"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": selected}}})
+	}))
+	defer srv.Close()
+	got, err := (Client{Endpoint: srv.URL, APIKey: "fixture"}).Decide(t.Context(), "", "", "考えて", "")
+	if err == nil || !got.Delegate || got.Tier != types.BrainTierHigh || got.Reply != "" {
+		t.Fatal(got, err)
 	}
 }
 
@@ -176,10 +209,90 @@ func TestDecideRejectsInvalidSingleAnswer(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
 			defer srv.Close()
 			c := Client{Endpoint: srv.URL, APIKey: "fixture"}
-			got, err := c.Decide(t.Context(), "", "", "合成の発話")
+			got, err := c.Decide(t.Context(), "", "", "合成の発話", "")
 			if err == nil || got.Reply != "" || got.Delegate {
 				t.Fatalf("got=%+v err=%v", got, err)
 			}
 		})
+	}
+}
+
+func TestRouteAndPhraseUsageAreRecordedSeparately(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.jsonl")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	store, err := aiusage.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var got struct{ Questions []question }
+		json.NewDecoder(r.Body).Decode(&got)
+		selected := "delegate__check_request"
+		tokens := 2000
+		if len(got.Questions[0].Choices) == 5 {
+			selected = "low"
+			tokens = 1000
+		}
+		json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": selected}}, "usage": map[string]any{"input_tokens": tokens, "output_tokens": 0, "input_tokens_details": map[string]int{"cached_tokens": 0, "cache_write_tokens": 0}}})
+	}))
+	defer srv.Close()
+	got, err := (Client{Endpoint: srv.URL, APIKey: "fixture", Usage: store}).Decide(ctx, "", "", "明日の予定を確認して", "voice")
+	if err != nil || got.Tier != types.BrainTierLow {
+		t.Fatal(got, err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		completed := map[string]int64{}
+		for _, line := range strings.Split(string(raw), "\n") {
+			var e struct {
+				Kind string
+				Call *aiusage.Call
+			}
+			if json.Unmarshal([]byte(line), &e) == nil && e.Kind == "finish_call" && e.Call != nil && e.Call.Usage != nil {
+				completed[e.Call.ID] = *e.Call.Usage.Input
+			}
+		}
+		if completed["voice/voice_route"] == 1000 && completed["voice/voice_phrase"] == 2000 && len(completed) == 2 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(completed, string(raw))
+		}
+		time.Sleep(time.Millisecond * 10)
+	}
+}
+
+func TestSelectedPhraseChoosesSavedVariant(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var got struct{ Questions []question }
+		json.NewDecoder(r.Body).Decode(&got)
+		selected := "delegate__operation_request"
+		if len(got.Questions[0].Choices) == 5 {
+			selected = "low"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": selected}}})
+	}))
+	defer srv.Close()
+	c := Client{Endpoint: srv.URL, APIKey: "fixture", Phrases: map[string][]string{"operation_request": {"試してみるよ。", "任せてね。", "やってみます。"}}}
+	seen := map[string]bool{}
+	for range 32 {
+		got, err := c.Decide(t.Context(), "", "", "操作して", "")
+		if err != nil || !got.Delegate {
+			t.Fatal(got, err)
+		}
+		seen[got.Reply] = true
+	}
+	if len(seen) < 2 {
+		t.Fatal(seen)
+	}
+	for reply := range seen {
+		if reply != "試してみるよ。" && reply != "任せてね。" && reply != "やってみます。" {
+			t.Fatal(reply)
+		}
 	}
 }

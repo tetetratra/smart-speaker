@@ -29,6 +29,12 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
+// ModelSettings は1回の依頼で固定するモデルと推論強度。
+type ModelSettings struct {
+	Model           string `yaml:"model"`
+	ReasoningEffort string `yaml:"reasoning_effort"`
+}
+
 type Config struct {
 	Usage    *aiusage.Store
 	APIKey   string
@@ -36,6 +42,7 @@ type Config struct {
 	Model    string
 	// ReasoningEffort は Responses API の reasoning.effort（none・low・medium など）。空なら API の既定値。
 	ReasoningEffort string
+	VoiceModels     map[types.BrainTier]ModelSettings
 	// Instructions は頭脳AIへの指示（システムプロンプトとプラグインの指示）。
 	Instructions string
 	// Tools は function calling 用のツール定義を返す。呼び出しのたびに取り直すので、あとから増えたツールも渡る。
@@ -147,7 +154,8 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 	if s.cfg.Recipients != nil {
 		recipients = s.cfg.Recipients()
 	}
-	settings := s.requestSettings(recipients)
+	model := s.modelFor(req.Tier)
+	settings := s.requestSettings(recipients, model)
 	prompt, checkpoint, err := s.prompt(req, settings)
 	if err != nil {
 		log.Printf("brain: 依頼の入力を準備できませんでした: %v", err)
@@ -200,9 +208,9 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			return
 		}
 		if step != 0 {
-			settings = s.requestSettings(recipients)
+			settings = s.requestSettings(recipients, model)
 		}
-		metric := s.measureRequest(req, step)
+		metric := s.measureRequest(req, step, model.Model)
 		out, err := s.call(ctx, input, previous, settings, metric)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -508,9 +516,16 @@ type output struct {
 	text  string
 }
 
-func (s *stage) requestSettings(recipients []string) map[string]any {
+func (s *stage) modelFor(tier types.BrainTier) ModelSettings {
+	if model := s.cfg.VoiceModels[tier]; model.Model != "" {
+		return model
+	}
+	return ModelSettings{Model: s.cfg.Model, ReasoningEffort: s.cfg.ReasoningEffort}
+}
+
+func (s *stage) requestSettings(recipients []string, model ModelSettings) map[string]any {
 	payload := map[string]any{
-		"model":        s.cfg.Model,
+		"model":        model.Model,
 		"instructions": s.cfg.Instructions,
 		"tools":        append(s.tools(), map[string]any{"type": "web_search"}),
 		// 依頼をまたぐ会話の状態は持たせず、依頼ごとに履歴をすべて渡す。依頼の中の続きは previous_response_id でつなぐので、応答は保存する。
@@ -518,8 +533,8 @@ func (s *stage) requestSettings(recipients []string) map[string]any {
 		"text":                 map[string]any{"format": replyFormat(recipients)},
 		"prompt_cache_options": map[string]any{"mode": "explicit", "ttl": "12h"},
 	}
-	if s.cfg.ReasoningEffort != "" {
-		payload["reasoning"] = map[string]any{"effort": s.cfg.ReasoningEffort}
+	if model.ReasoningEffort != "" {
+		payload["reasoning"] = map[string]any{"effort": model.ReasoningEffort}
 	}
 	return payload
 }

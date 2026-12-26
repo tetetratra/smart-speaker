@@ -14,6 +14,7 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/openaiapi"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 const Model = "gpt-6-luna"
@@ -22,8 +23,8 @@ const instructions = `あなたは家庭用音声アシスタントの振り分�
 
 まず宛先を判断する。長時間話していないという通知があり、独り言・自分だけの行動や感想・自問の場合は ignore。呼びかけ、明確な調査や操作の依頼があれば delegate。ただし長時間空いた後の「どこ置いたっけ」「何しようかな」のように自分の記憶や行動を独りで考えている発話は、疑問文でも会話への明確な呼びかけがなければ ignore。テレビ、他人の声、意味不明な会話のない断片は ignore。音声認識が誤ることがある。
 次に依頼を判定する。情報回答・計算、判断、操作、繰り返し・読み上げ、資料の説明を求める発話は delegate。追加条件・訂正・別の依頼も delegate。操作への提案直後の承諾（はい、そうして）も delegate。
-直前が頭脳AIに委譲済みで、新しい内容がない短い相槌は ignore。読み上げ中も相槌は ignore（続きがそのまま流れる）。一方で直前の雑談や会話AIの質問への答えには自然な固定応答を返す。明示的なお礼（ありがとう等）は相槌とは区別し、respondにする。例:「今日は楽しかった？」→「うん」なら「それはよかったね」等。冗談・雑談への自然な反応と解釈できれば短い固定返答。直前に処理を引き受けた後の時間の質問は wait_progress。どれだけ待つかは約束しない。
-固定応答は実行・情報回答・確認済みの意味を含まない。適切な定型文がない場合、相手宛ての新しい依頼なら delegate、相手宛ての意味不明な質問なら uncertain、独り言・断片なら ignore。
+直前が頭脳AIに委譲済みで、新しい内容がない短い相槌は ignore。読み上げ中も相槌は ignore（続きがそのまま流れる）。一方で直前の雑談や会話AIの質問への答えには自然な固定応答を返す。明示的なお礼（ありがとう等）は相槌とは区別し、respondにする。例:「今日は楽しかった？」→「うん」なら「それはよかったね」等。冗談・雑談への自然な反応と解釈できれば短い固定返答。直前に処理を引き受けた後の時間の質問は respond（待ち時間の返答）。どれだけ待つかは約束しない。
+固定応答は実行・情報回答・確認済みの意味を含まない。適切な定型文がない場合、相手宛ての新しい依頼なら delegate、相手宛ての意味不明な質問なら respond（聞き返す）、独り言・断片なら ignore。
 例:「あの、その」だけなら ignore。「いい天気だった？」→「うん」なら respond（そうなんだね等）。「調べてみるね」→「うん」なら ignore。「調べようか？」→「うん」なら delegate。テレビのニュース原稿なら ignore。明確な発話がないときは ignore。
 `
 
@@ -191,20 +192,28 @@ var patterns = []Pattern{
 	{Choice{"delegate_thought_pause", "そうだなあ。：即答せずに少し考える必要のある質問への自然な間"}, "そうだなあ。"},
 }
 
-const combinedInstructions = "\n上の振り分け規則を最優先し、必ず1つの選択肢にまとめる。ignoreなら無応答、respond__で始まる選択肢なら委譲なし、delegate__で始まる選択肢なら頭脳AIへ委譲。依頼や質問に答える必要がある場合は日常会話の文が似ていてもrespond__を選ばない。振り分けが決まってから、その範囲内で最も自然な一次応答を選ぶ。委譲の一次応答は実行前の短い相槌・理解・自然な間でもよく、処理完了を意味しない。"
+const routeInstructions = "\n頭脳AIへの委譲が必要なら難易度を選ぶ。low=明確で単純な依頼・容易な短い回答・既知の操作1つ。medium=標準的な調査、複数の条件や手順、複数のツールを扱う作業（条件付きのブラウザ整理など）。high=難しい説明・技術的な判断、複雑な比較・設計・推論、複数の制約と根拠の突合が必要な調査（公式資料と実測の比較など）、不確実または重大な操作、迷う場合。委譲が不要ならignoreかrespond。迷う場合に独り言を依頼と取り違えないこと。"
+const phraseInstructions = "振り分けはすでに確定しています。提示された選択肢の中から最も自然な一次応答を1つ選ぶ。委譲ありの場合は実行前の短い相槌・理解・自然な間でもよく、処理完了を意味しない。"
 
-const ignoreChoice = "ignore"
+var routeChoices = []Choice{
+	{"ignore", "応答不要"},
+	{"respond", "定型応答のみ"},
+	{string(types.BrainTierLow), "頭脳AIへ委譲・単純"},
+	{string(types.BrainTierMedium), "頭脳AIへ委譲・標準"},
+	{string(types.BrainTierHigh), "頭脳AIへ委譲・難しい、迷う場合"},
+}
 
 type Client struct {
 	APIKey, Endpoint, Model string
 	Instructions            string
 	HTTP                    *http.Client
 	Phrases                 map[string][]string
+	Usage                   *aiusage.Store
 }
 type Result struct {
 	Reply    string
 	Delegate bool
-	Usage    *aiusage.Usage
+	Tier     types.BrainTier
 }
 type question struct {
 	Type         string   `json:"type"`
@@ -213,7 +222,7 @@ type question struct {
 	Choices      []Choice `json:"choices"`
 }
 
-// 選択肢のIDは振り分けと定型文を一体にする。保存済み定型文のIDは変更しない。
+// 保存済み定型文のIDは変更しない。
 func patternChoice(p Pattern, delegate bool) Choice {
 	if delegate {
 		return Choice{"delegate__" + strings.TrimPrefix(p.Value, "delegate_"), "頭脳AIに委譲し、実行前に一次応答：" + p.Description}
@@ -221,74 +230,48 @@ func patternChoice(p Pattern, delegate bool) Choice {
 	return Choice{"respond__" + p.Value, "委譲せず定型文で応答：" + p.Description}
 }
 
-func choices() []Choice {
-	c := make([]Choice, 0, len(patterns)+1)
-	c = append(c, Choice{ignoreChoice, "独り言、テレビ・他人、意味不明な断片、返事不要の相槌、すでに委譲済みの依頼への相槌。"})
-	for i, p := range patterns {
-		c = append(c, patternChoice(p, i >= len(patterns)-ackCount))
-	}
-	return c
-}
-func (c Client) Decide(ctx context.Context, history, notes, transcript string) (Result, error) {
+func (c Client) Decide(ctx context.Context, history, notes, transcript, origin string) (Result, error) {
 	if strings.TrimSpace(transcript) == "" {
 		return Result{}, nil
 	}
-	url, model := c.Endpoint, c.Model
-	if url == "" {
-		url = Endpoint
+	if c.Endpoint == "" {
+		c.Endpoint = Endpoint
 	}
-	if model == "" {
-		model = Model
+	if c.Model == "" {
+		c.Model = Model
 	}
-	// 前回と共通する履歴の先頭はそのまま、都度変わる注意と今回の発話だけを末尾に置く。
+	if c.HTTP == nil {
+		c.HTTP = &http.Client{Timeout: 10 * time.Second}
+	}
+	// 前回と共通する履歴の先頭はそのまま、都度変わる注意と今回の発話を末尾に置く。
 	input := history + "\n" + notes + "\nuser: " + transcript
-	rules := instructions
+	rules, phraseRules := instructions, phraseInstructions
 	if extra := strings.TrimSpace(c.Instructions); extra != "" {
 		rules += "\n## ユーザーの追加指示（定型選択と上の振り分けルールに反しない範囲で適用）\n" + extra + "\n定型に含まれない内容の回答・操作を必要とする場合は頭脳AIへ委譲する。"
+		phraseRules += "\n## ユーザーの追加指示（ここで提示された定型文の選択に限り適用）\n" + extra
 	}
-	qs := []question{{"choice", "turn", rules + combinedInstructions, choices()}}
-	body, err := json.Marshal(map[string]any{"model": model, "input": []map[string]any{{"role": "user", "content": []map[string]any{{"type": "input_text", "text": input}}}}, "questions": qs})
+	route, err := c.choose(ctx, input, rules+routeInstructions, routeChoices, origin, "voice_route")
+	if err != nil || route == "ignore" {
+		return Result{}, err
+	}
+	result := Result{}
+	selectedPatterns := patterns[:len(patterns)-ackCount]
+	if route != "respond" {
+		result.Delegate = true
+		result.Tier = types.BrainTier(route)
+		selectedPatterns = patterns[len(patterns)-ackCount:]
+	}
+	choices := make([]Choice, 0, len(selectedPatterns))
+	for _, p := range selectedPatterns {
+		choices = append(choices, patternChoice(p, result.Delegate))
+	}
+	selected, err := c.choose(ctx, input, phraseRules, choices, origin, "voice_phrase")
 	if err != nil {
-		return Result{}, err
+		// 委譲の選択はすでに確定している。一次応答の失敗だけでユーザーの依頼を捨てない。
+		return result, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return Result{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.APIKey)
-	req.Header.Set("Content-Type", "application/json")
-	hc := c.HTTP
-	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
-	}
-	res, err := hc.Do(req)
-	if err != nil {
-		return Result{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode >= 300 {
-		raw, _ := io.ReadAll(res.Body)
-		return Result{}, openaiapi.ResponseError(res.Status, raw)
-	}
-	var out struct {
-		Answers []struct{ Name, Type, Choice string }
-		Usage   *aiusage.Usage
-	}
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
-		return Result{}, err
-	}
-	result := Result{Usage: out.Usage}
-	if len(out.Answers) != 1 || out.Answers[0].Name != "turn" || out.Answers[0].Type != "choice" {
-		return result, fmt.Errorf("判断AIの応答が不正です")
-	}
-	selected := out.Answers[0].Choice
-	if selected == ignoreChoice {
-		return result, nil
-	}
-	for i, p := range patterns {
-		delegate := i >= len(patterns)-ackCount
-		if patternChoice(p, delegate).Value == selected {
-			result.Delegate = delegate
+	for _, p := range selectedPatterns {
+		if patternChoice(p, result.Delegate).Value == selected {
 			result.Reply = p.Text
 			if texts := c.Phrases[p.Value]; len(texts) > 0 {
 				result.Reply = texts[rand.IntN(len(texts))]
@@ -297,4 +280,65 @@ func (c Client) Decide(ctx context.Context, history, notes, transcript string) (
 		}
 	}
 	return result, fmt.Errorf("判断AIの定型応答が不正です")
+}
+
+func (c Client) choose(ctx context.Context, input, rules string, choices []Choice, origin, purpose string) (string, error) {
+	qs := []question{{"choice", "turn", rules, choices}}
+	body, err := json.Marshal(map[string]any{"model": c.Model, "input": []map[string]any{{"role": "user", "content": []map[string]any{{"type": "input_text", "text": input}}}}, "questions": qs})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Endpoint, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	req.Header.Set("Content-Type", "application/json")
+	start := time.Now()
+	call := aiusage.Call{Origin: origin, AI: aiusage.Decision, Model: c.Model, Purpose: purpose, Class: aiusage.Ordinary, Standard: aiusage.StandardEndpoint(c.Endpoint), Status: "pending", Started: start}
+	if origin != "" {
+		call.ID = origin + "/" + purpose
+	}
+	c.Usage.Start(call)
+	selected, usage, err := c.send(req, choices)
+	elapsed := time.Since(start).Milliseconds()
+	call.ElapsedMS = &elapsed
+	call.Usage = usage
+	call.Status = "completed"
+	if err != nil {
+		call.Status = "failed"
+	}
+	if ctx.Err() != nil && err != nil {
+		call.Status = "cancelled"
+	}
+	c.Usage.Finish(call)
+	return selected, err
+}
+
+func (c Client) send(req *http.Request, choices []Choice) (string, *aiusage.Usage, error) {
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return "", nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		raw, _ := io.ReadAll(res.Body)
+		return "", nil, openaiapi.ResponseError(res.Status, raw)
+	}
+	var out struct {
+		Answers []struct{ Name, Type, Choice string }
+		Usage   *aiusage.Usage
+	}
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		return "", nil, err
+	}
+	if len(out.Answers) != 1 || out.Answers[0].Name != "turn" || out.Answers[0].Type != "choice" {
+		return "", out.Usage, fmt.Errorf("判断AIの応答が不正です")
+	}
+	for _, choice := range choices {
+		if out.Answers[0].Choice == choice.Value {
+			return choice.Value, out.Usage, nil
+		}
+	}
+	return "", out.Usage, fmt.Errorf("判断AIの選択肢が不正です")
 }

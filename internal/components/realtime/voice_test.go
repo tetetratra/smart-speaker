@@ -32,8 +32,12 @@ func TestASRDecisionOnceAndItemIdentity(t *testing.T) {
 		var payload map[string]any
 		json.NewDecoder(r.Body).Decode(&payload)
 		b, _ := json.Marshal(payload)
-		calls <- string(b)
-		w.Write([]byte(`{"answers":[{"name":"turn","type":"choice","choice":"delegate__check_request"}]}`))
+		choice := "delegate__check_request"
+		if isRouteQuestion(payload) {
+			calls <- string(b)
+			choice = "low"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": choice}}})
 	}))
 	defer api.Close()
 	s.cfg.Decision = decision.Client{APIKey: "test", Endpoint: api.URL}
@@ -61,7 +65,7 @@ func TestASRDecisionOnceAndItemIdentity(t *testing.T) {
 	s.decisionFinished(t.Context(), done)
 	s.decisionFinished(t.Context(), done)
 	got := (<-s.input.Downstream).(types.EventVoiceDecision)
-	if got.Record.TextRecord().Text != "明日の予定は？" || !got.Record.RealtimeContext || !got.Record.ModelAlreadyKnows || got.Reply != "確認してみるね。" || !got.DelegateToBrain || len(s.input.Downstream) != 0 {
+	if got.Record.TextRecord().Text != "明日の予定は？" || !got.Record.RealtimeContext || !got.Record.ModelAlreadyKnows || got.Reply != "確認してみるね。" || !got.DelegateToBrain || got.Tier != types.BrainTierLow || len(s.input.Downstream) != 0 {
 		t.Fatal(got)
 	}
 	select {

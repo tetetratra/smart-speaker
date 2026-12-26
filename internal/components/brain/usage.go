@@ -27,7 +27,7 @@ func measureOrigin(req types.BrainRequest) (id, source string) {
 	return req.Input.ID, source
 }
 
-func (s *stage) measureRequest(req types.BrainRequest, step int) aiusage.Call {
+func (s *stage) measureRequest(req types.BrainRequest, step int, model string) aiusage.Call {
 	if s.cfg.Usage == nil || req.RequestID == "" {
 		return aiusage.Call{}
 	}
@@ -46,7 +46,7 @@ func (s *stage) measureRequest(req types.BrainRequest, step int) aiusage.Call {
 	if source == "" && req.ReplyTo() != "" {
 		group = "outside"
 	}
-	return aiusage.Call{ID: fmt.Sprintf("%s/%d", req.RequestID, step), Origin: origin, Group: group, AI: aiusage.Brain, Model: s.cfg.Model, Purpose: purpose, Class: class, Status: "pending", Standard: aiusage.StandardEndpoint(s.cfg.Endpoint)}
+	return aiusage.Call{ID: fmt.Sprintf("%s/%d", req.RequestID, step), Origin: origin, Group: group, AI: aiusage.Brain, Model: model, Purpose: purpose, Class: class, Status: "pending", Standard: aiusage.StandardEndpoint(s.cfg.Endpoint)}
 }
 
 func finishMeasurement(c *aiusage.Call, out output, state string) {

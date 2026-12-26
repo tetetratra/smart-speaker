@@ -6,9 +6,19 @@ import (
 
 // 会話の流れ（conversationflow）と、頭脳AI（brain）・読み上げ（realtime-response）のやりとり。
 
+// BrainTier は判断AIが選んだ頭脳AIへの依頼の難易度。空なら既定の頭脳AIを使う。
+type BrainTier string
+
+const (
+	BrainTierLow    BrainTier = "low"
+	BrainTierMedium BrainTier = "medium"
+	BrainTierHigh   BrainTier = "high"
+)
+
 // BrainRequest は頭脳AIへの依頼。依頼の中身は、会話の履歴（共有のストア）から頭脳AIが読み取る。
 type BrainRequest struct {
 	RequestID string
+	Tier      BrainTier
 	// Inputは今回応答する記録。同時に届いた別の記録を対象にしないために渡す。
 	Input           *ConversationInput
 	DeliveryReplyTo string
@@ -72,6 +82,7 @@ type EventVoiceDecision struct {
 	GenerationID    GenerationID
 	Reply           string
 	DelegateToBrain bool
+	Tier            BrainTier
 	Context         context.Context
 }
 

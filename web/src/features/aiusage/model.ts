@@ -79,6 +79,6 @@ export const statusNames: Record<string, string> = {
   failed: '失敗', incomplete: '未完了', cancelled: '取消', invalid: '形式不正', refusal: '拒否', send_error: '送信失敗', tool_call: 'ツール選択',
 }
 export const purposeNames: Record<string, string> = {
-  voice: '音声応答', voice_transcription: '音声文字起こし', voice_decision: '振り分けと定型文の選択', phrase_generation: '起動時の口調変換', answer: '返答', tool_step: 'ツール後の生成', reminder: 'リマインダー', silence: '無音通知',
+  voice: '音声応答', voice_transcription: '音声文字起こし', voice_decision: '振り分けと定型文の選択', voice_route: '振り分けと難易度の選択', voice_phrase: '一次応答文の選択', phrase_generation: '起動時の口調変換', answer: '返答', tool_step: 'ツール後の生成', reminder: 'リマインダー', silence: '無音通知',
   background: '後続・背景処理', memory: '記憶の整理',
 }
