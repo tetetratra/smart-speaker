@@ -6,6 +6,7 @@ import type { SessionState } from '../features/conversation/sessionReducer'
 import type { WakeModeState } from '../features/wakemode/useWakeMode'
 import { createSpeakerPanel, speakerPanelState } from '../features/conversation/speakerPanel'
 import themeCSS from '../shared/theme.css?inline'
+import historyToneCSS from '../features/whiteboard/historyTone.css?inline'
 import type { Screen } from './routes'
 import { characterTapActions } from './characterTapActions'
 import './BoardHomeScreen.css'
@@ -28,7 +29,7 @@ function LocalSpeakerPanel({ session, wakeMode, theme, onHome }: { session: Sess
   onHomeRef.current = onHome
   // StrictModeでも毎回新しいホストを作り、アンマウントで取り除く。
   useLayoutEffect(() => {
-    const current = createSpeakerPanel(themeCSS, () => onHomeRef.current())
+    const current = createSpeakerPanel(themeCSS, historyToneCSS, () => onHomeRef.current())
     current.host.tabIndex = 0
     current.host.dataset.remoteDefault = ''
     container.current?.append(current.host)

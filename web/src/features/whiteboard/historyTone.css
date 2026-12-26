@@ -1,0 +1,13 @@
+/* ユーザー向け履歴と音声パネルで共有するイベントの色。 */
+.live-tool-toast.tool {
+  background: var(--ui-tool-done-bg);
+  border-color: var(--ui-tool-done-line);
+  color: var(--ui-tool-done-text);
+}
+.live-tool-toast.failed { background: var(--ui-danger-bg); border-color: var(--ui-danger-line); color: var(--ui-danger-text); }
+.live-tool-toast.background { background: #e8f6ea; border-color: #a7d7b0; color: #1f5f2c; }
+.live-tool-toast.system { background: #fff0df; border-color: #e6bd93; color: #75451f; }
+.live-tool-toast.user,
+.live-tool-toast.user_post { background: #dff7f6; border-color: #7ac9c5; color: #145d59; }
+.live-tool-toast.agent { background: #f1e9fc; border-color: #c2a3e6; color: #60358a; }
+.live-tool-toast.agent_reply { background: #faf4ff; border-color: #dac4ee; color: #60358a; }
