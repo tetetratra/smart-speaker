@@ -9,5 +9,5 @@
   "background": {"service_worker": "worker.js", "type": "module"},
   "action": {"default_title": "スマートスピーカーの設定"},
   "options_ui": {"page": "options.html", "open_in_tab": true},
-  "content_scripts": [{"matches": ["http://*/*", "https://*/*"], "js": ["panel.js"]}]
+  "content_scripts": [{"matches": ["http://*/*", "https://*/*"], "js": ["panel.js"], "run_at": "document_start"}]
 }

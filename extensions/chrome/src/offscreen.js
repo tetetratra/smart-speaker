@@ -13,10 +13,13 @@ let theme = 'light';
 let bubbleTimer;
 const retryDelay = attempt => Math.min(30_000, 1000 * 2 ** Math.min(attempt - 1, 5));
 const gains = { mute: 0, quiet: 0.3, low: 0.6, normal: 1, boost: 1.5 };
+function audioState() {
+  return { serverURL:current.serverURL, audioConnection:state.audioConnection };
+}
 function publish() {
   void chrome.runtime.sendMessage({ target: 'speaker-worker', action: 'state', state: {
     text: state.speech?.text ?? '', utterance: state.utterance?.text ?? '',
-    mode: settingsMode(state, wake), theme,
+    mode: settingsMode(state, wake), theme, ...audioState(),
   } }).catch(console.error);
 }
 function update(event) {
@@ -68,6 +71,7 @@ function configure(config) {
 }
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message?.target !== 'speaker-offscreen' || sender.id !== chrome.runtime.id || (sender.url && sender.url !== chrome.runtime.getURL('worker.js'))) return;
+  if (message.action === 'snapshot') { respond(audioState()); return; }
   if (message.action === 'validate') { respond({ valid: current.browserEnabled && message.connection === controlIdentity }); return; }
   try { configure(message.config); respond({}); } catch (error) { respond({ error: error.message }); }
 });

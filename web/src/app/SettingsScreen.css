@@ -56,3 +56,8 @@
   font-size: 14px;
   text-decoration: underline;
 }
+
+.settings-audio-connection {
+  font-size: 13px;
+  color: var(--live-text);
+}

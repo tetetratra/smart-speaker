@@ -3,6 +3,7 @@ import { createVoiceSession, type VoiceSession, type AudioDiagnostics } from './
 import { bubbleTimeoutMs, initialSessionState, sessionReducer, type SessionState } from './sessionReducer'
 import type { AudioPlaybackMode } from './audioPlayer'
 import { refreshDisplayNameCookie } from '../display/displayName'
+import { watchExtensionAudio } from './extensionAudio'
 
 declare const __FRONTEND_VERSION__: string
 
@@ -19,7 +20,7 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   selectDisplay: (name: string) => void
   setDisplayName: (name: string) => void
 } {
-  const [state, dispatch] = useReducer(sessionReducer, undefined, initialSessionState)
+  const [state, dispatch] = useReducer(sessionReducer, undefined, () => ({ ...initialSessionState(), audioSource: 'checking' as const }))
   const sessionRef = useRef<VoiceSession | null>(null)
   // 最新のものを ref 経由で呼び、セッションを作り直さない。
   const onRawMessageRef = useRef(onRawMessage)
@@ -27,7 +28,9 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   const volumeRef = useRef(initialVolume)
 
   useEffect(() => {
+    const extensionAudio = watchExtensionAudio(source => sessionRef.current?.setAudioSource(source))
     const session = createVoiceSession({
+      audioSource: extensionAudio.initial,
       initialVolume: volumeRef.current,
       frontendVersion: __FRONTEND_VERSION__,
       onVersionMismatch: () => window.location.reload(),
@@ -38,6 +41,7 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
     sessionRef.current = session
     session.connect()
     return () => {
+      extensionAudio.stop()
       session.disconnect()
       sessionRef.current = null
     }
