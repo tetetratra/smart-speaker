@@ -20,7 +20,7 @@ test('HTTPの入力と頭脳AIの返答は両方とも会話履歴に残し、�
 import type { ConversationRecord } from './protocol.ts'
 
 const expiry = (state: SessionState): SessionEvent => ({
-  type: 'bubble_timeout', bubble: { utterance: state.utterance, speech: state.speech, waitingForResponse: state.waitingForResponse },
+  type: 'bubble_timeout', bubble: state,
 })
 const message = (value: any): SessionEvent => ({ type: 'message', message: value })
 const run = (...events: SessionEvent[]) => events.reduce(sessionReducer, initialSessionState())

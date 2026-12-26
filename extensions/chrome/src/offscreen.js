@@ -1,5 +1,5 @@
 import { createVoiceSession } from '../../../web/src/features/conversation/voiceSession.ts';
-import { initialSessionState, sessionReducer, bubbleTimeoutMs } from '../../../web/src/features/conversation/sessionReducer.ts';
+import { initialSessionState, sessionReducer } from '../../../web/src/features/conversation/sessionReducer.ts';
 import { createSocket } from '../../../web/src/shared/socket.ts';
 import { serverURL, setServer } from './backend.js';
 import { speakerPanelState } from '../../../web/src/features/conversation/speakerPanel.ts';
@@ -22,9 +22,9 @@ function publish() {
   } }).catch(console.error);
 }
 function update(event) {
-  state = sessionReducer(state, event);
+  state = sessionReducer(state, { ...event, receivedAt:Date.now() });
   clearTimeout(bubbleTimer);
-  const delay = bubbleTimeoutMs(state);
+  const delay = state.bubbleExpiresAt === undefined ? undefined : Math.max(0, state.bubbleExpiresAt - Date.now());
   const bubble = state;
   if (delay !== undefined) bubbleTimer = setTimeout(() => update({ type: 'bubble_timeout', bubble }), delay);
   publish();

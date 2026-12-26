@@ -1,46 +1,20 @@
 import { settingsMode } from './settingsMode.ts'
-import type { SessionState } from './sessionReducer.ts'
-import { userHistoryEntries } from '../whiteboard/userHistory.ts'
-import { conversationEvents, entryTone, type EntryTone } from '../whiteboard/history.ts'
+import type { SessionState, BubbleEvent } from './sessionReducer.ts'
 
-export type SpeakerPanelEvent = { id: string; title: string; tone: EntryTone; expiresAt: number }
 export type SpeakerPanelState = {
   text: string
   utterance: string
   mode: ReturnType<typeof settingsMode>
   theme: string
-  events: SpeakerPanelEvent[]
+  events: Omit<BubbleEvent, 'timestamp'>[]
+  expiresAt?: number
 }
 
-// 会話の記録は不変のMapに置き換えられる。発話状態の更新ごとに全履歴を再選別しない。
-const eventsCache = new WeakMap<SessionState['records'], SpeakerPanelEvent[]>()
-const maxEvents = 3
-export const panelEventLifetimeMs = 10_000
-
-// 受信時刻ではなく記録の作成時刻から期限を計算する。再接続や重複受信でも期限を延ばさない。
-export function visiblePanelEvents(events: SpeakerPanelEvent[], now: number): SpeakerPanelEvent[] {
-  return events.filter(event => Number.isFinite(event.expiresAt) && event.expiresAt > now
-    && event.expiresAt <= now + panelEventLifetimeMs + 1000)
-}
-
-export function panelEvents(records: SessionState['records'], now = Date.now()): SpeakerPanelEvent[] {
-  let events = eventsCache.get(records)
-  if (!events) {
-    // 旧画面と同じ「ユーザーに見せる」指定だけを使う。発話は専用の吹き出しに任せる。
-    const entries = userHistoryEntries(records.values()).filter(entry =>
-      entry.role !== 'agent' && entry.role !== 'agent_reply' && !!entry.title?.trim())
-    events = conversationEvents(entries).filter(event => Number.isFinite(event.timestamp)).slice(-maxEvents).map(({ id, entry, timestamp }) => ({
-      id, title: entry.title!, tone: entryTone(entry), expiresAt: timestamp + panelEventLifetimeMs,
-    }))
-    eventsCache.set(records, events)
-  }
-  return visiblePanelEvents(events, now)
-}
-
-// 拡張機能とアプリ画面は同じ吹き出しの内容・受付状態・ユーザー向けイベントを使う。
-// 拡張へ送るイベントは見出し・色・表示期限だけで、本文・添付画像や非表示の履歴を含めない。
-export function speakerPanelState(session: SessionState, wake: { required: boolean; awake: boolean } | undefined, theme: string, now = Date.now()): SpeakerPanelState {
-  return { text: session.speech?.text ?? '', utterance: session.utterance?.text ?? '', mode: settingsMode(session, wake), theme, events: panelEvents(session.records, now) }
+// 発話・イベントともセッションの一つの期限で消す。
+// 拡張へ送るのは見出し・色のみ。本文・画像や非表示の履歴を含めない。
+export function speakerPanelState(session: SessionState, wake: { required: boolean; awake: boolean } | undefined, theme: string): SpeakerPanelState {
+  return { text: session.speech?.text ?? '', utterance: session.utterance?.text ?? '', mode: settingsMode(session, wake), theme,
+    events: session.bubbleEvents.map(({ id, title, tone }) => ({ id, title, tone })), expiresAt: session.bubbleExpiresAt }
 }
 
 // ページのスタイルから独立した同じパネルを、拡張機能/アプリ画面のどちらにも配置する。
@@ -73,17 +47,16 @@ export function createSpeakerPanel(themeCSS: string, historyToneCSS: string, onH
   button.onclick = onHome
   let lastEvents = ""
   let latestState: SpeakerPanelState | undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
   const render = (state?: SpeakerPanelState) => {
     latestState = state
-    clearTimeout(timer)
     const now = Date.now()
+    const expired = state?.expiresAt !== undefined && state.expiresAt <= now
     const following = messages.scrollHeight - messages.clientHeight - messages.scrollTop < 8
     host.dataset.theme = state?.theme === 'dark' ? 'dark' : 'light'
     // 同じ文章を再描画して読み上げ通知や本文のスクロール位置をリセットしない。
-    if (utterance.textContent !== (state?.utterance ?? '')) utterance.textContent = state?.utterance ?? ''
-    if (reply.textContent !== (state?.text ?? '')) reply.textContent = state?.text ?? ''
-    const visibleEvents = visiblePanelEvents(state?.events ?? [], now)
+    if (utterance.textContent !== (expired ? '' : state?.utterance ?? '')) utterance.textContent = expired ? '' : state?.utterance ?? ''
+    if (reply.textContent !== (expired ? '' : state?.text ?? '')) reply.textContent = expired ? '' : state?.text ?? ''
+    const visibleEvents = expired ? [] : state?.events ?? []
     // 拡張では状態がメッセージごとに複製されるため、内容が同じならDOMも維持する。
     const signature = JSON.stringify(visibleEvents)
     if (lastEvents !== signature) {
@@ -101,16 +74,11 @@ export function createSpeakerPanel(themeCSS: string, historyToneCSS: string, onH
     messages.hidden = !utterance.textContent && !reply.textContent && !visibleEvents.length
     if (following) messages.scrollTop = messages.scrollHeight
     button.className = 'speaker-round-control ' + (state?.mode ?? 'off')
-    if (visibleEvents.length) {
-      const deadline = Math.min(...visibleEvents.map(event => event.expiresAt))
-      timer = setTimeout(() => render(latestState), Math.max(1, deadline - now))
-    }
   }
   // 非表示のタブではタイマーが遅れることがあるため、前面復帰時にも絶対期限で確認する。
   const onVisible = () => { if (document.visibilityState === 'visible') render(latestState) }
   document.addEventListener('visibilitychange', onVisible)
   const dispose = () => {
-    clearTimeout(timer)
     document.removeEventListener('visibilitychange', onVisible)
     host.remove()
   }

@@ -1,4 +1,6 @@
 import type { ConversationRecord, Display } from './protocol.ts'
+import { userHistoryEntries } from '../whiteboard/userHistory.ts'
+import { conversationEvents, entryTone, type EntryTone } from '../whiteboard/history.ts'
 import type { AudioSource } from './extensionAudio.ts'
 
 // 画面に出す会話の状態を、受信メッセージと接続の出来事から作る純粋関数。
@@ -24,6 +26,8 @@ export type PlaybackSpeech = {
 // Utterance は吹き出しに出すユーザーの発話。世代のない発話は generationId が undefined。
 export type Utterance = { text: string; generationId?: number }
 
+export type BubbleEvent = { id: string; title: string; tone: EntryTone; timestamp: number }
+
 export type SessionState = {
   connection: ConnectionStatus
   audioSource: AudioSource
@@ -42,6 +46,9 @@ export type SessionState = {
   speaking: boolean
   // 返答待ちでは、吹き出しを通常より長く残す。
   waitingForResponse: boolean
+  // 発話と同時に表示するイベント。履歴の保存とは別の一時表示。
+  bubbleEvents: BubbleEvent[]
+  bubbleExpiresAt?: number
   // 会話履歴に出す全記録。接続し直しても消さない（再接続時にサーバーが送り直し、同じ ID は上書きされる）。
   records: Map<string, ConversationRecord>
   currentConversationStartId?: string
@@ -50,7 +57,7 @@ export type SessionState = {
 }
 
 // SessionEvent は接続の出来事と、受け取ったメッセージ。
-export type SessionEvent =
+export type SessionEvent = ({ receivedAt?: number } & (
   // 接続を試み始めた（手動・自動再接続とも）。
   | { type: 'connecting'; audioSource?: AudioSource }
   // ソケットが開いた。
@@ -66,7 +73,7 @@ export type SessionEvent =
   // 手動で切断した。
   | { type: 'disconnected' }
   | { type: 'bubble_timeout'; bubble: BubbleDeadline }
-  | { type: 'message'; message: any }
+  | { type: 'message'; message: any }))
 
 export function initialSessionState(): SessionState {
   return {
@@ -82,23 +89,50 @@ export function initialSessionState(): SessionState {
     speech: undefined,
     speaking: false,
     waitingForResponse: false,
+    bubbleEvents: [],
     records: new Map(),
     displays: [],
   }
 }
 
 // 表示を消しても、ホワイトボードと会話履歴は残す。
-const emptyBubble = { utterance: undefined, speech: undefined, speaking: false, waitingForResponse: false }
+const emptyBubble = { utterance: undefined, speech: undefined, speaking: false, waitingForResponse: false, bubbleEvents: [], bubbleExpiresAt: undefined }
 
-export type BubbleDeadline = Pick<SessionState, 'utterance' | 'speech' | 'waitingForResponse'>
+export type BubbleDeadline = Pick<SessionState, 'utterance' | 'speech' | 'waitingForResponse' | 'bubbleEvents' | 'bubbleExpiresAt'>
+
+const bubbleLingerMs = 3_000
 
 export function bubbleTimeoutMs(state: BubbleDeadline & Pick<SessionState, 'speaking' | 'mic'>): number | undefined {
-  if (state.speaking || state.mic === 'detecting' || (!state.utterance && !state.speech)) return undefined
+  if (state.speaking || state.mic === 'detecting' || (!state.utterance && !state.speech && !state.bubbleEvents.length)) return undefined
   // 無視された発話や無回答では再生通知が来ない。そうした場合も表示を残し続けない。
-  return state.waitingForResponse ? 30_000 : 3_000
+  return state.waitingForResponse ? 30_000 : bubbleLingerMs
 }
 
+// 同じ絶対期限をWeb・拡張のタイマーと描画時の失効判定が使う。
 export function sessionReducer(state: SessionState, event: SessionEvent): SessionState {
+  const now = event.receivedAt ?? Date.now()
+  // タブ停止中など、タイマーが遅れた場合も次の入力の前に期限切れを適用する。
+  if (event.type !== 'bubble_timeout' && state.bubbleExpiresAt !== undefined && state.bubbleExpiresAt <= now) {
+    state = { ...state, ...emptyBubble, utteranceFloor: state.generation }
+  }
+  const next = reduceSession(state, event, now)
+  const duration = bubbleTimeoutMs(next)
+  if (duration === undefined) return next.bubbleExpiresAt === undefined ? next : { ...next, bubbleExpiresAt: undefined }
+
+  const speechChanged = state.utterance !== next.utterance || state.speech !== next.speech
+    || state.waitingForResponse !== next.waitingForResponse || state.speaking !== next.speaking || state.mic !== next.mic
+  let deadline = next.bubbleExpiresAt
+  if (speechChanged || (deadline === undefined && (next.utterance || next.speech))) {
+    deadline = now + duration
+  } else if (!next.waitingForResponse && next.bubbleEvents !== state.bubbleEvents && next.bubbleEvents.length) {
+    // 単独イベントの期限は発生時刻から。再送や遅着で伸ばさない。
+    const latest = next.bubbleEvents.at(-1)!.timestamp
+    deadline = Math.max(deadline ?? 0, Math.min(latest, now) + bubbleLingerMs)
+  }
+  return deadline === next.bubbleExpiresAt ? next : { ...next, bubbleExpiresAt: deadline }
+}
+
+function reduceSession(state: SessionState, event: SessionEvent, now: number): SessionState {
   switch (event.type) {
     case 'connecting':
       return { ...state, ...emptyBubble, connection: 'connecting', audioSource: event.audioSource ?? state.audioSource, audioConnection: (event.audioSource ?? state.audioSource) === 'local' ? 'connecting' : 'offline', currentConversationStartId: undefined, vadWaiting: false, generation: 0, utteranceFloor: 0, mic: 'idle', recognition: 'connecting' }
@@ -116,16 +150,16 @@ export function sessionReducer(state: SessionState, event: SessionEvent): Sessio
     case 'disconnected':
       return { ...state, ...emptyBubble, connection: 'offline', audioConnection: 'offline', vadWaiting: false, mic: 'idle', recognition: 'stopped', displays: [] }
     case 'message':
-      return reduceMessage(state, event.message)
+      return reduceMessage(state, event.message, now)
     case 'bubble_timeout':
       // 古いタイマーが既に発火していた場合も、あとから出た吹き出しは消さない。
       if (event.bubble.utterance !== state.utterance || event.bubble.speech !== state.speech ||
-          event.bubble.waitingForResponse !== state.waitingForResponse || bubbleTimeoutMs(state) === undefined) return state
+          event.bubble.waitingForResponse !== state.waitingForResponse || event.bubble.bubbleExpiresAt !== state.bubbleExpiresAt || bubbleTimeoutMs(state) === undefined) return state
       return { ...state, ...emptyBubble, utteranceFloor: state.generation }
   }
 }
 
-function reduceMessage(previous: SessionState, message: any): SessionState {
+function reduceMessage(previous: SessionState, message: any, now: number): SessionState {
   if (!message || typeof message !== 'object') return previous
   const generation = Number.isSafeInteger(message.generation_id) ? message.generation_id as number : undefined
   // 届いたメッセージの世代が新しければ、今の世代を進める。古い世代かどうかは、進める前の世代と比べる。
@@ -166,7 +200,7 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
     case 'conversation_records': {
       if (!Array.isArray(message.records)) return state
       const start = typeof message.current_conversation_start_id === "string" && message.current_conversation_start_id || undefined
-      return reduceRecords(state, message.records as ConversationRecord[], start)
+      return reduceRecords(state, message.records as ConversationRecord[], start, now)
     }
     case 'displays': {
       if (!Array.isArray(message.displays)) return state
@@ -181,12 +215,27 @@ function reduceMessage(previous: SessionState, message: any): SessionState {
   }
 }
 
-// 履歴を受信・再取得しても、音声の吹き出しは更新しない。
-function reduceRecords(state: SessionState, records: ConversationRecord[], start?: string): SessionState {
+// 履歴を再取得しても、発話や過去のイベントの吹き出しは復活させない。
+function reduceRecords(state: SessionState, records: ConversationRecord[], start: string | undefined, now: number): SessionState {
   if (records.length === 0) return state
   const merged = new Map(state.records)
   for (const record of records) merged.set(record.id, record)
-  return { ...state, records: merged, currentConversationStartId: start ?? state.currentConversationStartId }
+  const displayed = new Set(state.bubbleEvents.map(event => event.id))
+  const fresh = records.filter(record => displayed.has(record.id) || !state.records.has(record.id))
+  const entries = userHistoryEntries([...new Set([...displayed, ...fresh.map(record => record.id)])].flatMap(id => {
+    const record = merged.get(id)
+    return record ? [record] : []
+  })).filter(entry => entry.role !== 'agent' && entry.role !== 'agent_reply' && !!entry.title?.trim())
+  const events = conversationEvents(entries)
+    .filter(({ id, timestamp }) => Number.isFinite(timestamp) && (displayed.has(id) || (timestamp > now - bubbleLingerMs && timestamp <= now + 1000)))
+    .slice(-3)
+    .map(({ id, entry, timestamp }) => ({ id, title: entry.title!, tone: entryTone(entry), timestamp }))
+  const unchanged = events.length === state.bubbleEvents.length && events.every((event, i) => {
+    const previous = state.bubbleEvents[i]
+    return event.id === previous.id && event.title === previous.title && event.tone === previous.tone && event.timestamp === previous.timestamp
+  })
+  const bubbleEvents = unchanged ? state.bubbleEvents : events
+  return { ...state, records: merged, bubbleEvents, currentConversationStartId: start ?? state.currentConversationStartId }
 }
 
 function reduceUtterance(state: SessionState, text: unknown, generation?: number): SessionState {
