@@ -1,0 +1,29 @@
+:root {
+  --speaker-control-size: 44px;
+  --speaker-panel-offset: 16px;
+  --speaker-panel-gap: 8px;
+}
+.speaker-round-control {
+  appearance: none;
+  box-sizing: border-box;
+  width: var(--speaker-control-size);
+  height: var(--speaker-control-size);
+  flex: 0 0 var(--speaker-control-size);
+  padding: 0;
+  border: 1px solid #bbb;
+  border-radius: 50%;
+  color: var(--live-text);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.speaker-round-control svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

@@ -1,6 +1,4 @@
-import React, { useState } from 'react'
-import type { AudioPlaybackMode } from '../features/conversation/audioPlayer'
-import type { AudioDiagnostics } from '../features/conversation/voiceSession'
+import React from 'react'
 import { PageLayout } from '../shared/ui/PageLayout'
 import { WakeModeToggle } from '../features/wakemode/WakeModeToggle'
 import type { WakeModeState } from '../features/wakemode/useWakeMode'
@@ -43,8 +41,6 @@ export function SettingsScreen(props: {
   onToggleConnection: () => void
   mic: MicStatus
   recognition: RecognitionStatus
-  audioDiagnostics: () => Promise<AudioDiagnostics>
-  setAudioMode: (mode: AudioPlaybackMode) => void
   wakeMode: WakeModeState
   theme: ThemeState
   displays: Display[]
@@ -82,7 +78,6 @@ export function SettingsScreen(props: {
               <div className="live-status-value">{recognitionLabels[recognition]}</div>
             </div>
           </div>
-          <AudioStatus onRead={props.audioDiagnostics} onMode={props.setAudioMode} />
         </SettingsSection>
         <SettingsSection title="会話する端末">
           <DisplaySelect displays={displays} onSelect={onSelectDisplay} onRename={onRenameDisplay} />
@@ -121,40 +116,4 @@ function SettingsSection({ title, children }: { title: string; children: React.R
       {children}
     </section>
   )
-}
-
-// 設定画面にいる端末の、クリック時点の統計だけを取得する。サーバーに送信しない。
-function AudioStatus({ onRead, onMode }: { onRead: () => Promise<AudioDiagnostics>; onMode: (mode: AudioPlaybackMode) => void }) {
-  const [status, setStatus] = useState<AudioDiagnostics>()
-  const [loading, setLoading] = useState(false)
-  const update = async () => {
-    setLoading(true)
-    try { setStatus(await onRead()) }
-    finally { setLoading(false) }
-  }
-  const rows = status && [
-    ['WebRTC', status.peer?.connection],
-    ['ICE', status.peer?.ice],
-    ['受信トラック', status.peer?.track],
-    ['送信パケット', status.peer?.packetsSent],
-    ['マイクエネルギー', status.peer?.microphoneEnergy?.toPrecision(3)],
-    ['受信パケット', status.peer?.packetsReceived],
-    ['受信サンプル', status.peer?.totalSamplesReceived],
-    ['受信エネルギー', status.peer?.totalAudioEnergy?.toPrecision(3)],
-    ['Web Audio', status.output?.context],
-    ['再生方式', status.output?.mode],
-    ['audio要素', status.output?.element],
-    ['再生エラー', status.output && (status.output.error ?? 'なし')],
-    ['再生音量', status.output && (status.output.volume * 100).toFixed(0) + '%'],
-    ['処理時刻（秒）', status.output?.currentTime?.toFixed(1)],
-    ['出力時刻（秒）', status.output?.renderedTime?.toFixed(1)],
-  ]
-  return <div className="settings-section">
-    <button className="live-control-btn" disabled={loading} onClick={() => void update()}>音声接続の状態を確認</button>
-    <button className="live-control-btn" onClick={() => { onMode("audio_element"); void update() }}>audio要素で再生（比較テスト）</button>
-    <button className="live-control-btn" onClick={() => { onMode("web_audio"); void update() }}>通常のWeb Audioに戻す</button>
-    {rows && <div className="live-status-grid">{rows.map(([name, value]) => (
-      <div className="live-status-card" key={name}><div className="live-status-label">{name}</div><div className="live-status-value">{value ?? '未取得'}</div></div>
-    ))}</div>}
-  </div>
 }

@@ -1,11 +1,12 @@
 import themeCSS from '../../../web/src/shared/theme.css';
+import speakerControlCSS from '../../../web/src/features/conversation/speakerControl.css';
 import historyToneCSS from '../../../web/src/features/whiteboard/historyTone.css';
 import { createSpeakerPanel } from '../../../web/src/features/conversation/speakerPanel.ts';
 import { extensionPanelID, extensionPanelProtocol, extensionVoiceLeaseMs, extensionVoiceRefreshMs } from '../../../web/src/features/conversation/extensionAudio.ts';
 (() => {
   globalThis.smartSpeakerPanelCleanup?.();
   document.getElementById(extensionPanelID)?.remove();
-  const panel = createSpeakerPanel(themeCSS, historyToneCSS, () => void chrome.runtime.sendMessage({ target: 'speaker-worker', action: 'home' }));
+  const panel = createSpeakerPanel(themeCSS + speakerControlCSS, historyToneCSS, () => void chrome.runtime.sendMessage({ target: 'speaker-worker', action: 'home' }));
   const { host } = panel;
   host.id = extensionPanelID;
   // document_startで既存パネルを見つけられるようにする。公開する音声状態は同じサーバーに限る。
@@ -69,7 +70,7 @@ import { extensionPanelID, extensionPanelProtocol, extensionVoiceLeaseMs, extens
     clearInterval(heartbeat);
     document.removeEventListener('visibilitychange', onVisible);
     try { chrome.runtime.onMessage.removeListener(onMessage); } catch {}
-    host.remove();
+    panel.dispose();
   };
   void refresh();
 })();
