@@ -68,29 +68,31 @@
   border-right-color: var(--live-toggle-on);
   border-top-color: var(--live-toggle-on);
 }
-:root[data-screen-orientation="portrait"] .live-bubble {
-  width: 100%;
-  font-size: clamp(14px, 4vw, 20px);
-}
-:root[data-screen-orientation="portrait"] .live-bubble-user {
-  font-size: clamp(6px, 1.6vw, 8px);
-}
-:root[data-screen-orientation="portrait"] .live-bubble::after {
-  right: auto;
-  bottom: -6px;
-  left: 50%;
-  top: auto;
-  width: 11px;
-  height: 11px;
-  border-right: 1px solid var(--live-line);
-  border-bottom: 1px solid var(--live-line);
-  border-left: none;
-  border-top: none;
-  transform: translateX(-50%) rotate(45deg);
-}
-:root[data-screen-orientation="portrait"] .live-bubble-ai-speaking::after {
-  border-right-color: var(--live-toggle-on);
-  border-bottom-color: var(--live-toggle-on);
-  border-left-color: transparent;
-  border-top-color: transparent;
+@media (orientation: portrait) {
+  .live-bubble {
+    width: 100%;
+    font-size: clamp(14px, 4vw, 20px);
+  }
+  .live-bubble-user {
+    font-size: clamp(6px, 1.6vw, 8px);
+  }
+  .live-bubble::after {
+    right: auto;
+    bottom: -6px;
+    left: 50%;
+    top: auto;
+    width: 11px;
+    height: 11px;
+    border-right: 1px solid var(--live-line);
+    border-bottom: 1px solid var(--live-line);
+    border-left: none;
+    border-top: none;
+    transform: translateX(-50%) rotate(45deg);
+  }
+  .live-bubble-ai-speaking::after {
+    border-right-color: var(--live-toggle-on);
+    border-bottom-color: var(--live-toggle-on);
+    border-left-color: transparent;
+    border-top-color: transparent;
+  }
 }
