@@ -116,7 +116,17 @@ func (s *Store) Handle(ctx context.Context, id, kind string, data []byte) bool {
 	}
 	delete(client.pending, msg.RequestID)
 	if msg.Error != "" {
-		ch <- result{err: fmt.Errorf("新しい画面キャプチャを取得できませんでした")}
+		// 端末の任意文字列をAIへ渡さず、既知のエラーだけを区別する。
+		message := "新しい画面キャプチャを取得できませんでした"
+		switch msg.Error {
+		case "frame_timeout":
+			message = "画面共有トラックから新しいフレームを取得するまでに時間切れになりました"
+		case "track_unavailable":
+			message = "画面共有の映像トラックは利用できません"
+		case "encode_failed":
+			message = "画面共有のフレームをJPEGに変換できませんでした"
+		}
+		ch <- result{err: fmt.Errorf("%s", message)}
 		return true
 	}
 	image := tools.ImageResult{URL: msg.Image}

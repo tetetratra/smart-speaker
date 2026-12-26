@@ -9,11 +9,11 @@ export function safariCaptureSupported(userAgent: string, getDisplayMedia: unkno
 // ブラウザの許可と画面共有は接続中のタブにのみ有効。自動的な再許可はしない。
 export function createScreenCapture(send: (message: unknown) => void, onStatus: (status: CaptureStatus) => void) {
   let stream: MediaStream | undefined
-  let video: HTMLVideoElement | undefined
+  let worker: Worker | undefined
   let generation = 0
   let starting = false
   let permissionTimer: number | undefined
-  const pending = new Set<() => void>()
+  const pending = new Map<string, number>()
   const supported = safariCaptureSupported(navigator.userAgent, navigator.mediaDevices?.getDisplayMedia)
 
   const stop = (status: CaptureStatus = 'off') => {
@@ -21,17 +21,22 @@ export function createScreenCapture(send: (message: unknown) => void, onStatus: 
     generation++
     starting = false
     window.clearTimeout(permissionTimer)
-    for (const cancel of pending) cancel()
+    for (const timer of pending.values()) window.clearTimeout(timer)
     pending.clear()
+    // 先にサーバーの許可を取り消し、遅れて届くフレームも無効にする。
+    if (supported && active) send({ type: 'screen_capture_permission', enabled: false, permission_id: generation })
     stream?.getTracks().forEach(track => track.stop())
     stream = undefined
-    if (video) {
-      video.pause()
-      video.srcObject = null
-      video.remove()
-      video = undefined
+    const old = worker
+    worker = undefined
+    if (old) {
+      // Worker側のクローントラックも停止してから終了する。応答しなければ強制終了する。
+      const timer = window.setTimeout(() => old.terminate(), 1000)
+      old.onmessage = ({ data }) => {
+        if (data?.type === 'stopped') { window.clearTimeout(timer); old.terminate() }
+      }
+      old.postMessage({ type: 'stop' })
     }
-    if (supported && active) send({ type: 'screen_capture_permission', enabled: false, permission_id: generation })
     onStatus(supported ? status : 'unsupported')
   }
 
@@ -53,24 +58,38 @@ export function createScreenCapture(send: (message: unknown) => void, onStatus: 
         stream = captured
         const track = captured.getVideoTracks()[0]
         if (!track || track.readyState !== 'live') throw new Error('画面共有の映像がありません')
-        track.addEventListener('ended', () => {
-          if (generation === token) stop()
-        }, { once: true })
-        const element = document.createElement('video')
-        video = element
-        element.muted = true
-        element.playsInline = true
-        element.autoplay = true
-        // 映像を画面に重ねない。映像自体をサーバーへ送ることもしない。
-        element.setAttribute('aria-hidden', 'true')
-        element.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;bottom:0;left:0'
-        document.body.append(element)
-        element.srcObject = captured
-        await element.play()
-        if (generation !== token) return
-        if (track.readyState !== 'live' || typeof element.requestVideoFrameCallback !== 'function') throw new Error('画面共有の新しいフレームを取得できません')
-        send({ type: 'screen_capture_permission', enabled: true, permission_id: token })
-        permissionTimer = window.setTimeout(() => { if (generation === token && starting) stop('error') }, 3000)
+        track.addEventListener('ended', () => { if (generation === token) stop() }, { once: true })
+        const current = new Worker(new URL('./captureWorker.ts', import.meta.url), { type: 'module' })
+        worker = current
+        current.onerror = () => { if (generation === token) stop('error') }
+        current.onmessage = ({ data }) => {
+          if (generation !== token || current !== worker) return
+          if (data?.type === 'failed') { stop('error'); return }
+          if (data?.type === 'ready' && starting) {
+            window.clearTimeout(permissionTimer)
+            if (track.readyState !== 'live' || track.muted) { stop('error'); return }
+            send({ type: 'screen_capture_permission', enabled: true, permission_id: token })
+            permissionTimer = window.setTimeout(() => { if (generation === token && starting) stop('error') }, 3000)
+          }
+          if (data?.type !== 'result' || typeof data.request_id !== 'string') return
+          const id = data.request_id
+          const timer = pending.get(id)
+          if (timer === undefined) return
+          window.clearTimeout(timer)
+          pending.delete(id)
+          if (track.readyState !== 'live' || track.muted) {
+            send({ type: 'screen_capture_result', request_id: id, error: 'track_unavailable' })
+            return
+          }
+          if (typeof data.image === 'string' && data.image.startsWith('data:image/jpeg;base64,') && data.image.length <= 4 * 1024 * 1024) {
+            send({ type: 'screen_capture_result', request_id: id, image: data.image })
+          } else send({ type: 'screen_capture_result', request_id: id, error: 'encode_failed' })
+        }
+        // 元のトラックはブラウザの終了通知を受けるために保持する。
+        const clone = track.clone()
+        try { current.postMessage({ type: 'start', track: clone }, [clone as unknown as Transferable]) }
+        catch (err) { clone.stop(); throw err }
+        permissionTimer = window.setTimeout(() => { if (generation === token && starting) stop('error') }, 5000)
       } catch {
         if (generation === token) stop('error')
       }
@@ -87,50 +106,20 @@ export function createScreenCapture(send: (message: unknown) => void, onStatus: 
         return
       }
       if (type !== 'screen_capture_request' || typeof id !== 'string') return
-      const target = video
+      const current = worker
       const track = stream?.getVideoTracks()[0]
-      const error = () => send({ type: 'screen_capture_result', request_id: id, error: '画面キャプチャを取得できませんでした' })
-      if (!target || starting || !track || track.readyState !== 'live' || track.muted) {
-        error()
+      if (!current || starting || !track || track.readyState !== 'live' || track.muted) {
+        send({ type: 'screen_capture_result', request_id: id, error: 'track_unavailable' })
         return
       }
-      const token = generation
-      let callback: number
-      let timer: number
-      const cancel = () => {
-        target.cancelVideoFrameCallback(callback)
-        window.clearTimeout(timer)
-        pending.delete(cancel)
-      }
-      // 要求を受けた後の新しいフレームを1枚だけ使う。タイムアウト時に古い画像を返さない。
-      callback = target.requestVideoFrameCallback(() => {
-        cancel()
-        if (token !== generation || target !== video || track.readyState !== 'live' || track.muted) {
-          error()
-          return
-        }
-        const canvas = document.createElement('canvas')
-        try {
-          const scale = Math.min(1, 1920 / Math.max(target.videoWidth, target.videoHeight))
-          canvas.width = Math.round(target.videoWidth * scale)
-          canvas.height = Math.round(target.videoHeight * scale)
-          const context = canvas.getContext('2d')
-          if (!context || !canvas.width || !canvas.height) throw new Error('映像がありません')
-          context.drawImage(target, 0, 0, canvas.width, canvas.height)
-          const image = canvas.toDataURL('image/jpeg', 0.85)
-          if (!image.startsWith('data:image/jpeg;base64,') || image.length > 4 * 1024 * 1024) throw new Error('画像の形式またはサイズが不正です')
-          send({ type: 'screen_capture_result', request_id: id, image })
-        } catch {
-          error()
-        } finally {
-          canvas.width = canvas.height = 0
-        }
-      })
-      timer = window.setTimeout(() => {
-        cancel()
-        error()
+      if (pending.has(id)) return
+      const timer = window.setTimeout(() => {
+        pending.delete(id)
+        current.postMessage({ type: 'cancel', request_id: id })
+        send({ type: 'screen_capture_result', request_id: id, error: 'frame_timeout' })
       }, 5000)
-      pending.add(cancel)
+      pending.set(id, timer)
+      current.postMessage({ type: 'capture', request_id: id })
     },
   }
 }
