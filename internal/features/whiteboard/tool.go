@@ -108,6 +108,7 @@ func (t *Tool) Definition() map[string]any {
 	kind := func(name string) map[string]any { return map[string]any{"type": "string", "enum": []string{name}} }
 	return map[string]any{
 		"type": "function", "name": toolName,
+		"tags":        []string{"ホワイトボード"},
 		"description": "ホワイトボード全体を blocks で置き換えます。通常は Slack Block Kit の markdown（text）、table（rows は行の配列、各セルは type=raw_text と text）、image（HTTPS の image_url と alt_text）を使います。自由な図・グラフ・カード等には html（html に HTML断片を指定）も使用できます。HTML、インラインCSS、SVG、MathMLで描画し、JavaScript・外部リソース・フォーム送信・リンク遷移は使えません。数式は markdown、table、html のテキスト内で $...$（インライン）または $$...$$（別行）で記述すると MathJax で描画します。HTMLブロックはそれぞれホワイトボード内の隔離された表示領域でスクロールできます。例: {\"blocks\":[{\"type\":\"html\",\"html\":\"<h2>今日の予定</h2><p style=\\\"color:teal\\\">10:00 打ち合わせ</p>\"}]}。文章だけでも markdown を使い、表の1行目には見出しを置きます。画像は表示したい画像の実在するURLがある場合だけ使います。残したい内容もまとめて渡し、空の配列で消去します。JSON例: " + blockKitExample,
 		"parameters": object(map[string]any{"blocks": array(map[string]any{"anyOf": []any{
 			object(map[string]any{"type": kind("markdown"), "text": str}, "type", "text"),

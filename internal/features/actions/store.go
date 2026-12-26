@@ -66,7 +66,7 @@ func New(path string) (*Store, error) {
 			}
 		}
 		a.Kind = "custom"
-		a.Tags = normalizeTags(a.Tags)
+		a.Tags = NormalizeTags(a.Tags)
 		s.actions[a.ID] = a
 	}
 	return s, nil
@@ -101,8 +101,8 @@ func validate(spec Spec) error {
 	return nil
 }
 
-// normalizeTags は空白だけのタグと重複を取り除き、未設定も空配列にそろえる。
-func normalizeTags(tags []string) []string {
+// NormalizeTags は空白だけのタグと重複を取り除き、未設定も空配列にそろえる。
+func NormalizeTags(tags []string) []string {
 	out := []string{}
 	seen := map[string]bool{}
 	for _, tag := range tags {
@@ -161,7 +161,7 @@ func (s *Store) Save(id string, spec Spec) (Action, error) {
 	if spec.Tags == nil && exists {
 		spec.Tags = old.Tags
 	}
-	spec.Tags = normalizeTags(spec.Tags)
+	spec.Tags = NormalizeTags(spec.Tags)
 	spec.Parameters = append(json.RawMessage(nil), spec.Parameters...)
 	a := Action{ID: id, Kind: "custom", Spec: spec}
 	s.actions[id] = a

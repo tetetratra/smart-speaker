@@ -39,7 +39,7 @@ func (t *Tool) Definition() map[string]any {
 		add("ai_callable", "boolean", "頭脳AIの直接呼び出し候補に公開するならtrue。falseでも他のアクションやスケジュールから呼べる。")
 	}
 	descriptions := map[string]string{"list_actions": "内蔵ツールと自作アクションの名前だけを一覧します。引数や具体的な中身はshow_actionで確認してください。", "show_action": "指定した名前の内蔵ツールまたは自作アクションの詳細を取得します。ID、説明、簡潔な説明、タグ、引数定義、スクリプト、AIから直接呼べるかを確認できます。内蔵ツールのスクリプトは空です。自作の編集・削除前にはこのツールでIDと定義を確認してください。アクションの実行はしません。", "register_action": "再利用するJavaScriptのアクションを追加します。スケジュールに紐付ける場合はeventというobject型の唯一の必須引数を定義し、register_scheduleにアクションIDを指定します。", "update_action": "自作アクションの定義全体を更新します。名前を変えると、その名前で呼んでいたスクリプトは動かなくなるので、呼び出し元も更新してください。", "delete_action": "自作アクションを削除します。呼び出し元のスクリプトは自動では変更されません。内蔵ツールは削除できません。"}
-	return map[string]any{"type": "function", "name": t.Name(), "description": descriptions[t.Operation], "parameters": map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}, "strict": true}
+	return map[string]any{"type": "function", "tags": []string{"システム", "アクション"}, "name": t.Name(), "description": descriptions[t.Operation], "parameters": map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}, "strict": true}
 }
 func (t *Tool) Run(_ context.Context, args map[string]any) (map[string]any, error) {
 	raw, err := json.Marshal(args)

@@ -10,7 +10,8 @@ type Handler interface {
 	Run(ctx context.Context, args map[string]any) (map[string]any, error)
 }
 
-// DefinitionProvider はLLM prompt向けのtool定義を提供します。
+// DefinitionProvider はLLM向けのツール定義とアプリ内のメタデータを提供します。
+// 任意の tags ([]string) はアクションの一覧・詳細に公開し、LLM向けの定義には含めません。
 type DefinitionProvider interface {
 	Definition() map[string]any
 }

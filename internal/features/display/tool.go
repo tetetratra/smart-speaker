@@ -57,5 +57,5 @@ func (t *Tool) Definition() map[string]any {
 		props = map[string]any{"name": map[string]any{"type": "string"}}
 		required = []string{"name"}
 	}
-	return map[string]any{"type": "function", "name": t.Name(), "description": description, "parameters": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}}
+	return map[string]any{"type": "function", "tags": []string{"会話", "システム"}, "name": t.Name(), "description": description, "parameters": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}}
 }

@@ -43,3 +43,14 @@ test('タグを重複なく取得し、クエリから選択条件を復元す�
   assert.equal(new URLSearchParams(search).get('ui'), 'actions')
   assert.equal(searchWithFilters(search, { query: '', tag: '', kind: 'all', ai: 'all' }), 'ui=actions&device=bedroom')
 })
+
+test('内蔵ツールと自作アクションの共通タグで絞り込む', () => {
+  const tagged = [
+    { ...actions[0], tags: ['生活', '情報'] },
+    { ...actions[1], tags: ['情報', 'MCP'] },
+    actions[2],
+  ]
+  assert.deepEqual(filterActions(tagged, '', 'all', '情報').map(a => a.name), ['calendar__search_events', 'leave_home'])
+  assert.deepEqual(filterActions(tagged, '', 'builtin', '情報').map(a => a.name), ['calendar__search_events'])
+  assert.equal(tagsFromActions(tagged).filter(tag => tag === '情報').length, 1)
+})

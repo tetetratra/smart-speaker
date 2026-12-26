@@ -46,6 +46,7 @@ func (t Tool) Run(ctx context.Context, args map[string]any) (map[string]any, err
 func (Tool) Definition() map[string]any {
 	return map[string]any{
 		"type": "function", "name": Name, "strict": true,
+		"tags":        []string{"会話", "情報"},
 		"description": "保存済みの画像を履歴の添付画像IDで1枚だけ会話に添付し直し、別の応答を依頼する。ユーザーが以前の画像を指定したときや、今回の回答に画像の中身が必要で、履歴に参照しかないときだけ使う。画像を探すための一覧や検索ではない。成功の戻り値は受付だけで、画像や回答ではない。呼び出した側は先に答えず、no_reply=trueで終える。添付を受け取った側は同じツールを再度呼ばず、画像を見て元の依頼に答える。失敗したら中身を推測しない。",
 		"parameters": map[string]any{
 			"type":       "object",

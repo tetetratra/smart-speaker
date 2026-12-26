@@ -17,7 +17,7 @@ type Tool struct {
 
 func (t *Tool) Name() string { return "remind" }
 func (t *Tool) Definition() map[string]any {
-	return map[string]any{"type": "function", "name": t.Name(), "description": "頭脳AIに、登録済みの指示を今すぐ実行するよう依頼します。日時を予約する機能ではありません。戻り値は受付結果で、頭脳AIの処理完了は待ちません。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string", "description": "今すぐ実行してほしい指示"}}, "required": []string{"text"}, "additionalProperties": false}}
+	return map[string]any{"type": "function", "tags": []string{"会話", "システム"}, "name": t.Name(), "description": "頭脳AIに、登録済みの指示を今すぐ実行するよう依頼します。日時を予約する機能ではありません。戻り値は受付結果で、頭脳AIの処理完了は待ちません。", "parameters": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string", "description": "今すぐ実行してほしい指示"}}, "required": []string{"text"}, "additionalProperties": false}}
 }
 func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, error) {
 	for key := range args {

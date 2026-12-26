@@ -26,6 +26,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 func (t *Tool) Definition() map[string]any {
 	return map[string]any{
 		"type":        "function",
+		"tags":        []string{"システム"},
 		"name":        t.Name(),
 		"description": "ユーザーの依頼または登録済みスケジュールに従って、すべての画面の色をライト（light）かダーク（dark）に切り替えます。",
 		"parameters": map[string]any{

@@ -125,6 +125,12 @@ func TestRemoteServerTools(t *testing.T) {
 	}
 	echo := toolByName(t, p, "remote__echo")
 	def := echo.(tools.DefinitionProvider).Definition()
+	reg := registry.New(registry.Config{PluginTools: p.Tools})
+	for _, action := range reg.Builtins() {
+		if strings.HasPrefix(action.Name, "remote__") && strings.Join(action.Tags, ",") != "MCP,remote" {
+			t.Fatalf("MCPタグ: %s %v", action.Name, action.Tags)
+		}
+	}
 	params := def["parameters"].(map[string]any)
 	if params["type"] != "object" || params["properties"].(map[string]any)["text"] == nil {
 		t.Fatalf("parameters = %#v", params)

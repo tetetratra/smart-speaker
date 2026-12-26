@@ -39,6 +39,7 @@ func (t *Tool) Definition() map[string]any {
 	levels := append(append([]string{}, Levels...), "up", "down")
 	return map[string]any{
 		"type": "function",
+		"tags": []string{"会話", "システム"},
 		"name": t.Name(),
 		"description": "接続中のすべての端末の再生音量を一律に切り替えます。" +
 			"ユーザーから音量の変更をはっきり頼まれたときだけ使ってください。周囲の状況や会話の内容から判断して、頼まれていないのに音量を変えてはいけません。" +
@@ -71,6 +72,7 @@ func (t *GetTool) Run(_ context.Context, args map[string]any) (map[string]any, e
 func (t *GetTool) Definition() map[string]any {
 	return map[string]any{
 		"type": "function",
+		"tags": []string{"会話", "システム"},
 		"name": t.Name(),
 		"description": "接続中のすべての端末で共通の、今の再生音量を取得します。" +
 			"画面からも変えられるため、会話の履歴にある音量が今の音量とは限りません。" +
