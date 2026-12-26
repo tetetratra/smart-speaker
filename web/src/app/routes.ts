@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 
+// ホワイトボード専用画面は通常画面の切替先に含めず、URLのパスだけで開く。
+export function isWhiteboardPath(pathname: string): boolean {
+  return pathname === '/whiteboard' || pathname === '/whiteboard/'
+}
+
 // Screen は画面の種類。live はメイン画面。
 export type Screen = 'live' | 'memory' | 'schedules' | 'actions' | 'settings' | 'history' | 'usage' | 'shell'
 

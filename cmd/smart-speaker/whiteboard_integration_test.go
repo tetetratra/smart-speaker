@@ -12,6 +12,7 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/components/wschat"
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
 	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
@@ -31,7 +32,11 @@ func TestWhiteboardToolAndScheduleUseExistingChatConnection(t *testing.T) {
 	registry := buildToolRegistry(nil, runtimeServices{Whiteboard: board, Actions: actionRuntime})
 	execute := execution.NewDynamic(registry.Handlers)
 	mux := http.NewServeMux()
-	stage := wschat.NewStage(mux, nil, nil, "fixture", screenupdates.Config{Settings: []screenupdates.Setting{board.ScreenSetting()}})
+	// WebRTC offer を送らない表示専用の接続が、会話中の端末を奪わないことも確認する。
+	displays := display.NewStore()
+	displays.Join("voice", "会話端末")
+	activeID, revision := displays.ActiveSelection()
+	stage := wschat.NewStage(mux, displays, nil, "fixture", screenupdates.Config{Settings: []screenupdates.Setting{board.ScreenSetting()}})
 	stage.Run(ctx)
 	defer stage.CloseFn()
 	server := httptest.NewServer(mux)
@@ -112,4 +117,7 @@ func TestWhiteboardToolAndScheduleUseExistingChatConnection(t *testing.T) {
 	third := connect()
 	defer third.CloseNow()
 	verifyHTML(third)
+	if id, rev := displays.ActiveSelection(); id != activeID || rev != revision || len(displays.Snapshot()) != 1 {
+		t.Fatal("表示専用接続が会話端末を変更しました", displays.Snapshot())
+	}
 }
