@@ -14,8 +14,11 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/tetetratra/smart-speaker/internal/components/brain"
 	"github.com/tetetratra/smart-speaker/internal/components/tts"
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 // Config holds runtime settings.
@@ -59,6 +62,7 @@ type BrainConfig struct {
 	Endpoint string
 	// HistoryCheckpointPath は前回の履歴キャッシュの境目を保存する内部パス。
 	HistoryCheckpointPath string
+	VoiceModels           map[types.BrainTier]brain.ModelSettings
 }
 
 // DecodePluginConfig は、config.yaml の plugins.<name> の中身を v に読み込む。
@@ -190,6 +194,11 @@ type configFile struct {
 			Model           string `yaml:"model"`
 			ReasoningEffort string `yaml:"reasoning_effort"`
 			Endpoint        string `yaml:"endpoint"`
+			VoiceModels     struct {
+				Low    brain.ModelSettings `yaml:"low"`
+				Medium brain.ModelSettings `yaml:"medium"`
+				High   brain.ModelSettings `yaml:"high"`
+			} `yaml:"voice_models"`
 		} `yaml:"brain"`
 	} `yaml:"openai"`
 	Conversation struct {
@@ -282,6 +291,22 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 	}
 
 	idleTimeout := conversationIdleTimeout(file.Conversation.IdleTimeoutSeconds)
+	defaultModel := stringOr(file.OpenAI.Brain.Model, "gpt-6.1-terra")
+	defaultEffort := stringOr(file.OpenAI.Brain.ReasoningEffort, "low")
+	voice := file.OpenAI.Brain.VoiceModels
+	endpoint := strings.TrimSpace(file.OpenAI.Brain.Endpoint)
+	low := brain.ModelSettings{Model: "gpt-6-luna", ReasoningEffort: "low"}
+	medium := brain.ModelSettings{Model: "gpt-6-luna", ReasoningEffort: "medium"}
+	high := brain.ModelSettings{Model: defaultModel, ReasoningEffort: defaultEffort}
+	// 独自の頭脳AI設定を選んでいる環境で、未設定の音声振り分けが別のモデルに変わらないようにする。
+	if defaultModel != "gpt-6.1-terra" || defaultEffort != "low" || endpoint != "" && !aiusage.StandardEndpoint(endpoint) {
+		low, medium = high, high
+	}
+	voiceModels := map[types.BrainTier]brain.ModelSettings{
+		types.BrainTierLow:    {Model: stringOr(voice.Low.Model, low.Model), ReasoningEffort: stringOr(voice.Low.ReasoningEffort, low.ReasoningEffort)},
+		types.BrainTierMedium: {Model: stringOr(voice.Medium.Model, medium.Model), ReasoningEffort: stringOr(voice.Medium.ReasoningEffort, medium.ReasoningEffort)},
+		types.BrainTierHigh:   {Model: stringOr(voice.High.Model, high.Model), ReasoningEffort: stringOr(voice.High.ReasoningEffort, high.ReasoningEffort)},
+	}
 
 	return Config{
 		APIKey:                 apiKey,
@@ -294,8 +319,9 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		RealtimeEndpoint:       strings.TrimSpace(file.OpenAI.Realtime.Endpoint),
 		Brain: BrainConfig{
 			Endpoint:              strings.TrimSpace(file.OpenAI.Brain.Endpoint),
-			Model:                 stringOr(file.OpenAI.Brain.Model, "gpt-6.1-terra"),
-			ReasoningEffort:       stringOr(file.OpenAI.Brain.ReasoningEffort, "low"),
+			Model:                 defaultModel,
+			ReasoningEffort:       defaultEffort,
+			VoiceModels:           voiceModels,
 			HistoryCheckpointPath: filepath.Join(dataDir, "brain-history-prefix.json"),
 		},
 		WakeModeStorePath:       stringOr(file.Wake.StorePath, filepath.Join(dataDir, "wake-mode.json")),

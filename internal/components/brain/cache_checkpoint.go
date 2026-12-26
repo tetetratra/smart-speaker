@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -122,6 +123,11 @@ func makeCheckpoint(endpoint string, settings map[string]any, records []types.Co
 	for i, record := range records {
 		ids[i] = record.ID
 	}
+	// キャッシュ本体はAPIがモデルごとに区別する。モデル・推論強度の切替だけで
+	// 会話履歴の区切りを変えないよう、入力内容とツール定義等だけで照合する。
+	settings = maps.Clone(settings)
+	delete(settings, "model")
+	delete(settings, "reasoning")
 	h := sha256.New()
 	err := json.NewEncoder(h).Encode([]any{"brain-history-prefix-v1", endpoint, settings, ids, content})
 	if err != nil {

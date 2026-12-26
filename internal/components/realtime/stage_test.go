@@ -123,10 +123,15 @@ func createRigWithStages(t *testing.T, initialText string, inbound <-chan types.
 		var p map[string]any
 		json.NewDecoder(req.Body).Decode(&p)
 		b, _ := json.Marshal(p["input"])
-		r.decisionInputs <- string(b)
-		choice := "respond__hello"
+		route := "respond"
+		phrase := "respond__hello"
 		if strings.Contains(string(b), "前の会話を覚えて") {
-			choice = "delegate__check_request"
+			route, phrase = "high", "delegate__check_request"
+		}
+		choice := phrase
+		if isRouteQuestion(p) {
+			r.decisionInputs <- string(b)
+			choice = route
 		}
 		json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]any{{"name": "turn", "type": "choice", "choice": choice}}})
 	}))
@@ -580,4 +585,18 @@ func (r *rig) records() []types.ConversationInput {
 	}
 	r.t.Fatal("履歴の保存を待てない")
 	return nil
+}
+
+func isRouteQuestion(p map[string]any) bool {
+	return len(p["questions"].([]any)[0].(map[string]any)["choices"].([]any)) == 5
+}
+
+func delegateDecision(w http.ResponseWriter, r *http.Request) {
+	var p map[string]any
+	json.NewDecoder(r.Body).Decode(&p)
+	choice := "delegate__check_request"
+	if isRouteQuestion(p) {
+		choice = "low"
+	}
+	json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": choice}}})
 }

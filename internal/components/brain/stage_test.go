@@ -275,7 +275,7 @@ func TestPromptPutsCacheBreakpointsAtMemoryAndHistoryEnds(t *testing.T) {
 	s := testStage(t, &fakeAPI{}, &lightTool{})
 	parts := func() []map[string]any {
 		var m map[string]any
-		raw, candidate, err := s.prompt(types.BrainRequest{}, s.requestSettings(nil))
+		raw, candidate, err := s.prompt(types.BrainRequest{}, s.requestSettings(nil, s.modelFor("")))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -499,5 +499,60 @@ func TestSilenceDoesNotRepeatPreviousText(t *testing.T) {
 	s.think(t.Context(), types.BrainRequest{RequestID: "silence", GenerationID: s.cfg.Generation.Current(), Silence: &types.SilenceFollowup{Reply: types.ConversationInput{Record: types.ConversationRecord{Text: body}}, Context: t.Context()}})
 	if got := records(s); len(got) != 0 {
 		t.Fatal(got)
+	}
+}
+
+func TestVoiceTierUsesSameModelAcrossToolCalls(t *testing.T) {
+	for _, tc := range []struct {
+		tier          types.BrainTier
+		model, effort string
+	}{
+		{types.BrainTierLow, "cheap", "none"},
+		{types.BrainTierMedium, "cheap", "medium"},
+		{types.BrainTierHigh, "strong", "high"},
+		{"", "brain-model", "low"},
+	} {
+		t.Run(string(tc.tier), func(t *testing.T) {
+			api := &fakeAPI{replies: []string{
+				`{"id":"response1","output":[{"type":"function_call","call_id":"call1","name":"switchbot_execute_scene","arguments":"{}"}]}`,
+				`{"id":"response2","output":[{"type":"message","content":[{"type":"output_text","text":"{\"recipient\":null,\"text\":\"確認しました。\",\"reference\":\"\",\"no_reply\":false,\"follow_up_on_silence\":false}"}]}]}`,
+			}}
+			tool := &contextTool{}
+			s := testStage(t, api, tool)
+			s.cfg.VoiceModels = map[types.BrainTier]ModelSettings{
+				types.BrainTierLow:    {Model: "cheap", ReasoningEffort: "none"},
+				types.BrainTierMedium: {Model: "cheap", ReasoningEffort: "medium"},
+				types.BrainTierHigh:   {Model: "strong", ReasoningEffort: "high"},
+			}
+			s.think(t.Context(), types.BrainRequest{RequestID: "tier-test", Tier: tc.tier})
+			if len(api.payloads) != 2 {
+				t.Fatal(api.payloads)
+			}
+			for _, p := range api.payloads {
+				if p["model"] != tc.model || p["reasoning"].(map[string]any)["effort"] != tc.effort {
+					t.Fatalf("model=%v, reasoning=%v", p["model"], p["reasoning"])
+				}
+			}
+			if api.payloads[1]["previous_response_id"] != "response1" {
+				t.Fatal(api.payloads[1])
+			}
+		})
+	}
+}
+
+func TestModelSwitchKeepsHistoryCheckpointShape(t *testing.T) {
+	rec := []types.ConversationInput{{ID: "one"}}
+	content := []any{map[string]any{"type": "input_text", "text": "同じ履歴"}}
+	a, err := makeCheckpoint("endpoint", map[string]any{"model": "cheap", "reasoning": map[string]any{"effort": "low"}, "instructions": "固定"}, rec, content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := makeCheckpoint("endpoint", map[string]any{"model": "strong", "reasoning": map[string]any{"effort": "high"}, "instructions": "固定"}, rec, content)
+	if err != nil || a != b {
+		t.Fatal(a, b, err)
+	}
+	c, err := makeCheckpoint("endpoint", map[string]any{"model": "strong", "instructions": "変わった"}, rec, content)
+	if err != nil || a == c {
+		t.Fatal(a, c, err)
 	}
 }

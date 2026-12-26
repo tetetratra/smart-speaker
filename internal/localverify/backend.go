@@ -151,7 +151,8 @@ func (b *Backend) realtime(w http.ResponseWriter, r *http.Request) {
 // responses は頭脳AI（Responses API）の代わり。ホワイトボードの依頼なら set_whiteboard を呼び、結果が届いたら話す内容を返す。
 func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Input []struct{ Content []struct{ Text string } }
+		Input     []struct{ Content []struct{ Text string } }
+		Questions []struct{ Choices []struct{ Value string } }
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "不正な判断依頼", 400)
@@ -162,20 +163,26 @@ func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, text, _ := strings.Cut(req.Input[0].Content[0].Text, "\nuser: ")
-	route := "respond__hello"
+	route, phrase := "respond", "respond__hello"
 	if strings.HasPrefix(text, whiteboardPrefix) || text == "さっき送った画像について詳しく教えて" {
-		route = "delegate__check_request"
+		route, phrase = "medium", "delegate__check_request"
 	}
-	b.mu.Lock()
-	b.voiceRequests++
-	b.mu.Unlock()
-	if strings.HasPrefix(text, backchannelPrefix) {
+	first := len(req.Questions) == 1 && len(req.Questions[0].Choices) == 5
+	if first {
+		b.mu.Lock()
+		b.voiceRequests++
+		b.mu.Unlock()
+	}
+	if first && strings.HasPrefix(text, backchannelPrefix) {
 		route = "ignore"
 		select {
 		case <-time.After(backchannelDelay):
 		case <-r.Context().Done():
 			return
 		}
+	}
+	if !first {
+		route = phrase
 	}
 	json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": route}}, "usage": map[string]any{"input_tokens": 1400, "output_tokens": 0, "input_tokens_details": map[string]any{"cached_tokens": 0, "cache_write_tokens": 0}}})
 }

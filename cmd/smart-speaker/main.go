@@ -246,7 +246,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 	}
 	stages.session, stages.input, stages.response = rt.Session, rt.Input, rt.Response
 	stages.brain, err = brain.NewStage(brain.Config{Usage: services.Usage, APIKey: cfg.APIKey, Endpoint: cfg.Brain.Endpoint,
-		Model: cfg.Brain.Model, ReasoningEffort: cfg.Brain.ReasoningEffort,
+		Model: cfg.Brain.Model, ReasoningEffort: cfg.Brain.ReasoningEffort, VoiceModels: cfg.Brain.VoiceModels,
 		Instructions: plugin.Instructions(cfg.BrainSystemPrompt, services.Plugins),
 		Recipients: func() []string {
 			if services.Participants == nil {

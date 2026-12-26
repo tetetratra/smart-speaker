@@ -59,6 +59,18 @@ openai:
     # model: "gpt-6.1-terra"
     # reasoning effort（"none"・"low"・"medium" など、モデルが受け付ける値）。既定: "low"
     # reasoning_effort: "low"
+    # 音声の判断AIが選ぶ難易度ごとのモデルと推論強度。文字投稿・予定等は上の既定モデルを使用。
+    # モデル・推論強度・接続先を独自設定した環境では、未指定の難易度も上の設定を引き継ぐ。
+    # voice_models:
+    #   low:
+    #     model: "gpt-6-luna"
+    #     reasoning_effort: "low"
+    #   medium:
+    #     model: "gpt-6-luna"
+    #     reasoning_effort: "medium"
+    #   high:
+    #     model: "gpt-6.1-terra"    # 省略時は上の brain.model と同じ
+    #     reasoning_effort: "low"  # 省略時は上の brain.reasoning_effort と同じ
     # テスト用の Responses API の接続先。通常は指定しません。既定: なし（OpenAI の公式エンドポイント）
     # endpoint: ""
 

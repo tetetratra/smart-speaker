@@ -139,19 +139,25 @@ func TestAllTranscriptionPartsFailedDoesNotCallDecision(t *testing.T) {
 }
 
 func TestContinuationWhileDecisionInFlight(t *testing.T) {
+	for _, blockCall := range []int32{1, 2} {
+		t.Run(fmt.Sprint(blockCall), func(t *testing.T) { checkContinuationWhileDecisionInFlight(t, blockCall) })
+	}
+}
+
+func checkContinuationWhileDecisionInFlight(t *testing.T, blockCall int32) {
 	// 先の区間だけで始めた判断があとから返っても、その返答・操作は実行しない。
 	firstRequest := make(chan struct{})
 	release := make(chan struct{})
 	var count atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if count.Add(1) == 1 {
+		if count.Add(1) == blockCall {
 			close(firstRequest)
 			select {
 			case <-release:
 			case <-r.Context().Done():
 			}
 		}
-		fmt.Fprint(w, `{"answers":[{"name":"turn","type":"choice","choice":"delegate__check_request"}]}`)
+		delegateDecision(w, r)
 	}))
 	defer api.Close()
 	defer close(release)
@@ -218,7 +224,7 @@ func TestEarlierTimeoutDuringLaterSpeechPreservesRecognizedText(t *testing.T) {
 	s := newTestStage(t)
 	s.queue = eventqueue.New[incoming](nil)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"answers":[{"name":"turn","type":"choice","choice":"delegate__check_request"}]}`)
+		delegateDecision(w, r)
 	}))
 	defer api.Close()
 	s.cfg.Decision = decision.Client{APIKey: "test", Endpoint: api.URL}
@@ -262,7 +268,7 @@ func TestLastUncommittedTimeoutUsesSuccessfulPart(t *testing.T) {
 	s := newTestStage(t)
 	s.queue = eventqueue.New[incoming](nil)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"answers":[{"name":"turn","type":"choice","choice":"delegate__check_request"}]}`)
+		delegateDecision(w, r)
 	}))
 	defer api.Close()
 	s.cfg.Decision = decision.Client{APIKey: "test", Endpoint: api.URL}

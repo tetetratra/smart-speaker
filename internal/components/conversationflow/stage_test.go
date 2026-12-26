@@ -155,6 +155,7 @@ func TestVoiceDelegatesOnceAfterQueuingOptionalReply(t *testing.T) {
 			s := testStage()
 			ctx := t.Context()
 			input := spokenInput(ctx, "u", "明日の予定は？", first, s.cfg.Generation.Current(), true)
+			input.Tier = types.BrainTierLow
 			s.recordVoice(t, ctx, input)
 			gen := s.takeVoiceResponse(t)
 			if first != "" {
@@ -163,7 +164,7 @@ func TestVoiceDelegatesOnceAfterQueuingOptionalReply(t *testing.T) {
 				}
 			}
 			request := s.next(t).(types.EventBrainRequest)
-			if request.Input == nil || request.Input.ID != input.Record.ID || request.Input.TextRecord().Text != input.Record.TextRecord().Text || request.RealtimeHandoff == nil || request.RealtimeHandoff.SpokenReply != first {
+			if request.Tier != types.BrainTierLow || request.Input == nil || request.Input.ID != input.Record.ID || request.Input.TextRecord().Text != input.Record.TextRecord().Text || request.RealtimeHandoff == nil || request.RealtimeHandoff.SpokenReply != first {
 				t.Fatal(request)
 			}
 			s.none(t)

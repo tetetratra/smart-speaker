@@ -184,7 +184,7 @@ func (s *stage) voiceReplied(ctx context.Context, input types.ConversationInput,
 	s.turn = &turn{generation: gen, brainRequest: id, voiceRecordID: input.ID}
 	s.expectBrainReply(id)
 	s.emit(ctx, types.EventBrainRequest{BrainRequest: types.BrainRequest{
-		RequestID: id, GenerationID: gen, Input: &input,
+		RequestID: id, GenerationID: gen, Input: &input, Tier: reply.Tier,
 		RealtimeHandoff: &types.RealtimeHandoff{SpokenReply: reply.Reply},
 	}})
 }

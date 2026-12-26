@@ -9,7 +9,6 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/components/decision"
 	"github.com/tetetratra/smart-speaker/internal/conversation"
-	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -206,23 +205,10 @@ func (s *stage) decideVoice() {
 	ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
 	origin := s.recordID(last.itemID)
 	c := s.cfg.Decision
-	started := time.Now()
+	c.Usage = s.cfg.Usage
 	go func() {
 		defer cancel()
-		call := aiusage.Call{ID: origin + "/decision", Origin: origin, AI: aiusage.Decision, Model: c.Model, Purpose: "voice_decision", Class: aiusage.Ordinary, Standard: c.Endpoint == "" || aiusage.StandardEndpoint(c.Endpoint), Status: "pending", Started: started}
-		if call.Model == "" {
-			call.Model = decision.Model
-		}
-		s.cfg.Usage.Start(call)
-		result, err := c.Decide(ctx, history, notes, transcript)
-		elapsed := time.Since(started).Milliseconds()
-		call.ElapsedMS = &elapsed
-		call.Usage = result.Usage
-		call.Status = "completed"
-		if err != nil {
-			call.Status = "failed"
-		}
-		s.cfg.Usage.Finish(call)
+		result, err := c.Decide(ctx, history, notes, transcript, origin)
 		s.queue.Push(incoming{event: decisionDone{turn: p, result: result, transcript: transcript, err: err}})
 	}()
 }
@@ -301,9 +287,11 @@ func (s *stage) decisionFinished(ctx context.Context, r decisionDone) {
 	p := r.turn
 	p.done = true
 	if r.err != nil {
-		s.cfg.Pause.Resume()
 		s.recordAPIError(ctx, "Decisions API", r.err)
-		return
+		if !r.result.Delegate {
+			s.cfg.Pause.Resume()
+			return
+		}
 	}
 	result := r.result
 	s.reconnect = reconnectState{}
@@ -325,6 +313,6 @@ func (s *stage) decisionFinished(ctx context.Context, r decisionDone) {
 			Source: types.RealtimeSource, CreatedAt: time.Now(), Record: types.ConversationRecord{Text: r.transcript},
 			ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, RealtimeContext: true}},
 		GenerationID: p.generation,
-		Reply:        result.Reply, DelegateToBrain: result.Delegate, Context: p.ctx,
+		Reply:        result.Reply, DelegateToBrain: result.Delegate, Tier: result.Tier, Context: p.ctx,
 	})
 }

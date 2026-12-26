@@ -245,7 +245,7 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 		return s
 	}
 	s := makeStage()
-	settings := s.requestSettings(nil)
+	settings := s.requestSettings(nil, s.modelFor(""))
 	if _, checkpoint, err := s.prompt(types.BrainRequest{}, settings); err != nil {
 		t.Fatal(err)
 	} else {
@@ -336,7 +336,7 @@ func TestSixHourOmissionInvalidatesOnlyChangedCachePrefix(t *testing.T) {
 		cfg := Config{History: history, Model: "fixture", Instructions: "固定の指示", HistoryCheckpointPath: filepath.Join(t.TempDir(), "prefix.json")}
 		fresh := func() *stage { s := &stage{cfg: cfg}; s.checkpoint.load(cfg.HistoryCheckpointPath); return s }
 		s := fresh()
-		settings := s.requestSettings(nil)
+		settings := s.requestSettings(nil, s.modelFor(""))
 		prompt := func(s *stage) ([]map[string]any, checkpointCandidate) {
 			t.Helper()
 			raw, candidate, err := s.prompt(types.BrainRequest{}, settings)
