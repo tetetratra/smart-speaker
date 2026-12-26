@@ -15,7 +15,7 @@ test('Worker再生成後は既存Offscreenを使い、OFFと接続先変更後�
   storage:{local,session:{async set(){},async get(){return {};},async remove(){}}},
   runtime:{id:'id',getURL:path=>'chrome-extension://id/'+path,
    getContexts:async()=>hasDocument?[{}]:[],
-   onMessage:{addListener:fn=>events.message=fn},onInstalled:{addListener:fn=>events.installed=fn},onStartup:{addListener:fn=>events.startup=fn},
+   onUpdateAvailable:{addListener:fn=>events.update=fn},onMessage:{addListener:fn=>events.message=fn},onInstalled:{addListener:fn=>events.installed=fn},onStartup:{addListener:fn=>events.startup=fn},
    sendMessage:async message=>message.action==='validate'?{valid:true}:{},openOptionsPage:async()=>{},
   },
   offscreen:{createDocument:async()=>{documents++;hasDocument=true;},closeDocument:async()=>{hasDocument=false;}},
@@ -47,4 +47,25 @@ test('Worker再生成後は既存Offscreenを使い、OFFと接続先変更後�
  values.serverURL='https://server-b.test';
  values.voiceEnabled=false;values.browserEnabled=false;
  await message({action:'configure',config:values},'options.html');assert.equal(hasDocument,false);
+});
+
+test('自己ホストの新版がある場合だけChrome標準の更新確認を要求する',async()=>{
+ const source=(await readFile(new URL('./worker.js',import.meta.url),'utf8')).replace(/^import .*\n/,'');
+ const events={},session={},injected=[];let version='1.2.3',id='id',checks=0,reloads=0,reads=0;
+ const chrome={
+  storage:{local:{async get(){return {serverURL:''};}},session:{async get(key){return {[key]:session[key]};},async set(values){Object.assign(session,values);}}},
+  runtime:{id:'id',getURL:path=>'chrome-extension://id/'+path,getManifest:()=>({version:'1.2.3',update_url:'https://test/chrome-extension/updates.xml'}),reload(){reloads++;},requestUpdateCheck:async()=>{checks++;return {status:'throttled'};},
+   onMessage:{addListener:fn=>events.message=fn},onUpdateAvailable:{addListener:fn=>events.update=fn},onInstalled:{addListener:fn=>events.installed=fn},onStartup:{addListener:fn=>events.startup=fn},openOptionsPage:async()=>{}},
+  alarms:{onAlarm:{addListener:fn=>events.alarm=fn},create:async()=>{}},action:{onClicked:{addListener(){}}},
+  tabs:{query:async()=>[{id:1},{id:2}]},scripting:{executeScript:async args=>{injected.push(args.target.tabId);if(args.target.tabId===1)throw new Error('closed');}},
+ };
+ runInNewContext(source,{chrome,console,URL,fetch:async(url)=>{assert.equal(url.href,'https://test/chrome-extension/version.json');reads++;return {ok:true,json:async()=>({id,version})};},executeBrowserOperation:async()=>{}});
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));const tick=()=>events.alarm({name:'speaker-recover'});
+ await flush();tick();await flush();assert.equal(checks,0);assert.equal(reads,1);
+ version='1.2.2';tick();await flush();assert.equal(checks,0);
+ version='1.2.4';id='wrong';tick();await flush();assert.equal(checks,0);
+ id='id';tick();await flush();assert.equal(checks,1);tick();await flush();assert.equal(checks,1);
+ version='1.2.5';tick();await flush();assert.equal(checks,2);
+ events.update({version});events.update({version});assert.equal(reloads,1);
+ events.installed({reason:'update'});await flush();assert.deepEqual(injected,[1,2]);
 });

@@ -3,6 +3,7 @@ const offscreenURL = chrome.runtime.getURL('offscreen.html');
 let creating;
 let configuration = Promise.resolve();
 let operations = Promise.resolve();
+let reloading = false;
 async function exists() {
   return (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [offscreenURL] })).length > 0;
 }
@@ -28,6 +29,34 @@ async function configure() {
   await ensureOffscreen();
   const response = await chrome.runtime.sendMessage({ target: 'speaker-offscreen', config });
   if (response?.error) throw new Error(response.error);
+}
+function reloadForUpdate() {
+  if (reloading) return;
+  reloading = true;
+  chrome.runtime.reload();
+}
+async function injectPanels() {
+  const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
+  // 既存タブのページや入力を再読み込みせず、同梱の表示だけを更新する。
+  await Promise.allSettled(tabs.map(tab => chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['panel.js'] })));
+}
+// Chrome自体も自動更新を確認するが、公開版が変わったときだけ既存の復旧チェックから確認を促す。
+async function checkForUpdate() {
+  const manifest = chrome.runtime.getManifest();
+  if (!manifest.update_url || reloading) return;
+  const numeric = version => typeof version === 'string' && /^1\.\d{1,5}\.\d{1,5}$/.test(version)
+    ? Number(version.split('.')[1]) * 65536 + Number(version.split('.')[2]) : 0;
+  try {
+    const response = await fetch(new URL('version.json', manifest.update_url), { cache: 'no-store' });
+    if (!response.ok) return;
+    const {id, version} = await response.json();
+    if (id !== chrome.runtime.id || numeric(version) <= numeric(manifest.version)) return;
+    const { speakerUpdateCheck } = await chrome.storage.session.get('speakerUpdateCheck');
+    if (speakerUpdateCheck?.version === version && Date.now() - speakerUpdateCheck.at < 15 * 60_000) return;
+    await chrome.storage.session.set({speakerUpdateCheck:{version,at:Date.now()}});
+    const result = await chrome.runtime.requestUpdateCheck();
+    if (result?.status === 'update_available') reloadForUpdate();
+  } catch (error) { console.warn('拡張の更新確認に失敗しました', error); }
 }
 function scheduleConfigure() {
   configuration = configuration.catch(() => {}).then(configure);
@@ -76,9 +105,18 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   return true;
 });
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
-chrome.runtime.onInstalled.addListener(details => { if (details.reason === 'install') void chrome.runtime.openOptionsPage(); void scheduleConfigure().catch(console.error); });
+chrome.runtime.onInstalled.addListener(details => {
+  if (details.reason === 'install') void chrome.runtime.openOptionsPage();
+  void injectPanels().catch(console.error);
+  void scheduleConfigure().catch(console.error);
+});
+chrome.runtime.onUpdateAvailable.addListener(reloadForUpdate);
 chrome.runtime.onStartup.addListener(() => { void scheduleConfigure(); });
 // Offscreen自体が失われた場合も、閲覧ページの操作を待たずに復旧する。
-chrome.alarms.onAlarm.addListener(() => { void scheduleConfigure().catch(console.error); });
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name !== 'speaker-recover') return;
+  void scheduleConfigure().catch(console.error);
+  void checkForUpdate();
+});
 void chrome.alarms.create('speaker-recover', { periodInMinutes: 1 });
 void scheduleConfigure().catch(console.error);

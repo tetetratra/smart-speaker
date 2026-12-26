@@ -10,6 +10,7 @@
     "test": "node --experimental-strip-types --test 'web/src/**/*.test.ts'",
     "typecheck": "tsc -p web --noEmit",
     "build:extension": "node extensions/chrome/build.mjs",
+    "package:extension": "node extensions/chrome/package.mjs",
     "test:extension": "node --test 'extensions/chrome/**/*.test.js'"
   },
   "dependencies": {

@@ -1,6 +1,7 @@
 import themeCSS from '../../../web/src/shared/theme.css';
 (() => {
-  if (document.getElementById('smart-speaker-extension')) return;
+  globalThis.smartSpeakerPanelCleanup?.();
+  document.getElementById('smart-speaker-extension')?.remove();
   const host = document.createElement('div');
   host.id = 'smart-speaker-extension';
   // ページの大きさやスクロール領域を変更しない。
@@ -21,6 +22,11 @@ import themeCSS from '../../../web/src/shared/theme.css';
     shadow.querySelector('button').className = state?.mode ?? 'off';
   };
   shadow.querySelector('button').onclick = () => void chrome.runtime.sendMessage({ target: 'speaker-worker', action: 'home' });
-  chrome.runtime.onMessage.addListener(message => { if (message?.target === 'speaker-panel') render(message.state); });
+  const onMessage = message => { if (message?.target === 'speaker-panel') render(message.state); };
+  chrome.runtime.onMessage.addListener(onMessage);
+  globalThis.smartSpeakerPanelCleanup = () => {
+    if (chrome.runtime.id) chrome.runtime.onMessage.removeListener(onMessage);
+    host.remove();
+  };
   void chrome.runtime.sendMessage({ target: 'speaker-worker', action: 'snapshot' }).then(response => render(response?.result)).catch(() => {});
 })();

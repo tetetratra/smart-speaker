@@ -61,6 +61,15 @@ func registerWebUI(mux *http.ServeMux, distDir string) (string, error) {
 				w.Header().Set("Cache-Control", "no-cache")
 				w.Header().Set("ETag", fmt.Sprintf("%q", build.Version))
 			}
+			// 署名済みChrome拡張も通常の静的ファイルとして配信する。
+			if strings.HasPrefix(cleanPath, "/chrome-extension/") {
+				switch path.Ext(cleanPath) {
+				case ".crx":
+					w.Header().Set("Content-Type", "application/x-chrome-extension")
+				case ".xml", ".json":
+					w.Header().Set("Cache-Control", "no-cache")
+				}
+			}
 			fileServer.ServeHTTP(w, r)
 			return
 		}

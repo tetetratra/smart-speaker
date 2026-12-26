@@ -2,7 +2,23 @@
 
 閲覧中のページに音声会話を追加します。ページの遷移やタブ終了で音声を切らないよう、WebRTC・再生は拡張のOffscreen Documentが担当します。接続先は同じリビジョンのsmart-speakerサーバーを使用してください。
 
-## 導入
+## Linuxで署名版を自動更新する
+
+自己ホスト版はLinuxのChromeで使用できます。デプロイ元の `.env` に、既存アプリを開けるHTTPSオリジンを一度指定します。
+
+```dotenv
+SMART_SPEAKER_EXTENSION_ORIGIN=https://speaker.example.com
+```
+
+通常の `./scripts/deploy.sh` で、変更のある拡張をChrome標準のパッカーで署名し、サーバーの既存のWeb配信に含めます。デプロイ元にGoogle ChromeとNode.jsが必要です。署名鍵は初回に `~/.config/smart-speaker/chrome-extension.pem` に生成されます（既存の鍵の場所は `SMART_SPEAKER_EXTENSION_SIGNING_KEY` で指定可）。鍵は公開せずバックアップしてください。配布済みの拡張と同じ鍵を使い続けます。
+
+初回だけ、配布物の `https://speaker.example.com/chrome-extension/version.json` で `id` を確認し、同じディレクトリの `<id>.json` をLinux端末へダウンロードします。このJSONを `/opt/google/chrome/extensions/<id>.json` または `/usr/share/google-chrome/extensions/<id>.json` に配置してChromeを起動すると、Chromeが署名済みCRXをインストールします（[Chrome公式のインストール方法](https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions)）。既存のパッケージ化されていない拡張とはIDが異なるため、古い拡張を無効化し、新しい拡張に接続先とマイク許可を設定します。
+
+以降はサーバーをデプロイするだけです。Chrome標準の自動更新に加え、拡張は既存の毎分の復旧チェックで新版がある場合だけ更新確認を要求します。Chromeの更新頻度制限により即時反映されない場合もあります。更新が準備されると自動再読み込みし、既存タブへ表示を再注入します。閲覧中のページは再読み込みしません。音声・操作接続は一時切断され、自動再接続します。変更がなければ同じ配信版を使います。
+
+Windows/macOSの通常のChromeはWeb Store外の自己ホスト配布に対応しないため、この方式の対象外です。配布先URLは公開後は変えないでください。
+
+## 開発用の読み込み（パッケージ化されていない拡張）
 
 リポジトリのルートで実行します。
 
