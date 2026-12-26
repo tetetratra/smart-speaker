@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tetetratra/smart-speaker/internal/features/conversation"
+	"github.com/tetetratra/smart-speaker/internal/features/screencapture"
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"github.com/tetetratra/smart-speaker/internal/wskeepalive"
@@ -29,7 +30,7 @@ import (
 // pushes graph events to the connected client, and receives WebRTC signaling
 // messages from the client.
 // displays には接続した端末を登録し、端末の一覧と選択の変更を各接続へ送る。nil なら端末を扱わない。
-func NewStage(mux *http.ServeMux, displays *display.Store, operations screenoperation.Recorder, frontendVersion string, screens screenupdates.Config) *graph.Stage {
+func NewStage(mux *http.ServeMux, displays *display.Store, operations screenoperation.Recorder, frontendVersion string, screens screenupdates.Config, capture *screencapture.Store) *graph.Stage {
 	holder := &connHolder{}
 	c := &chatWS{
 		upstream:        make(chan types.Event),
@@ -39,6 +40,7 @@ func NewStage(mux *http.ServeMux, displays *display.Store, operations screenoper
 		operations:      operations,
 		frontendVersion: frontendVersion,
 		screens:         screens,
+		capture:         capture,
 	}
 	mux.HandleFunc("/ws/chat", c.handleWS)
 	c.node = &graph.Stage{
@@ -118,6 +120,7 @@ func (h *connHolder) clearAll() {
 type chatWS struct {
 	frontendVersion string
 	screens         screenupdates.Config
+	capture         *screencapture.Store
 	node            *graph.Stage
 	upstream        chan types.Event
 	downstream      chan types.Event
@@ -273,6 +276,11 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 	defer screen.Close()
 	// joined は、この接続を端末として一覧に載せたか。マイクを取れて offer が届いてから載せる。
 	// 接続しただけで載せると、マイクを取れない端末や許可を待っている端末が「最後に接続した端末」として会話を受け持ち、無音になるため。
+	if c.capture != nil && screencapture.Safari(r.UserAgent()) && screenupdates.AcceptsResourceOrigin(r) {
+		conn.SetReadLimit(screencapture.ReadLimit)
+		c.capture.Join(connID, func(ctx context.Context, message map[string]any) bool { return c.writeMessage(ctx, message, connID) })
+		defer c.capture.Leave(connID)
+	}
 	joined := false
 	if c.displays != nil {
 		ctx, cancel := context.WithCancel(r.Context())
@@ -311,6 +319,9 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 		}
 		if err := json.Unmarshal(data, &msg); err != nil {
 			log.Printf("wschat client message parse error: %v", err)
+			continue
+		}
+		if c.capture != nil && c.capture.Handle(r.Context(), connID, msg.Type, data) {
 			continue
 		}
 		if screen.Handle(msg.Type, data) {

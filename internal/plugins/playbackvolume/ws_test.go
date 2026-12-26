@@ -20,7 +20,7 @@ func TestPlaybackVolumeSync(t *testing.T) {
 	defer cancel()
 	store := &Store{}
 	mux := http.NewServeMux()
-	wschat.NewStage(mux, nil, nil, "test-version", screenupdates.Config{Settings: (&Plugin{store: store}).ScreenSettings()})
+	wschat.NewStage(mux, nil, nil, "test-version", screenupdates.Config{Settings: (&Plugin{store: store}).ScreenSettings()}, nil)
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	connect := func() *websocket.Conn {

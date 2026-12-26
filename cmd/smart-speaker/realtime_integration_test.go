@@ -199,7 +199,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		wakemode.RegisterHTTP(mux, services.WakeMode)
 		screens.Settings = append(screens.Settings, services.WakeMode.ScreenSetting(nil))
 	}
-	chat := wschat.NewStage(mux, nil, nil, "", screens)
+	chat := wschat.NewStage(mux, nil, nil, "", screens, nil)
 	// 初期化済みのサービスへ接続する。chatはRun中に接続ハンドラが使うcontextを用意する。
 	chatReady := make(chan struct{})
 	chatRun := chat.Run

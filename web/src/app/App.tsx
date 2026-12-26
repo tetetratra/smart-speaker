@@ -57,6 +57,9 @@ export function App() {
           connection={voice.state.connection}
           audioConnection={voice.state.audioConnection}
           audioSource={voice.state.audioSource}
+          captureStatus={voice.captureStatus}
+          onStartCapture={voice.startCapture}
+          onStopCapture={voice.stopCapture}
           onToggleConnection={() => {
             if (voice.state.connection === 'online') voice.disconnect()
             else if (voice.state.connection === 'offline') voice.connect()

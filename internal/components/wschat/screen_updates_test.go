@@ -22,7 +22,7 @@ func TestForeignOriginNeverSubscribesButExistingThemeProtocolStillWorks(t *testi
 	}
 	mux := http.NewServeMux()
 	called := make(chan struct{}, 1)
-	NewStage(mux, nil, nil, "", screenupdates.Config{Settings: []screenupdates.Setting{store.ScreenSetting(nil)}, Watches: map[string]screenupdates.WatchResource{"fixture": func(ctx context.Context, notify func(bool)) { called <- struct{}{}; notify(true); <-ctx.Done() }}})
+	NewStage(mux, nil, nil, "", screenupdates.Config{Settings: []screenupdates.Setting{store.ScreenSetting(nil)}, Watches: map[string]screenupdates.WatchResource{"fixture": func(ctx context.Context, notify func(bool)) { called <- struct{}{}; notify(true); <-ctx.Done() }}}, nil)
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -69,7 +69,7 @@ func TestScreenWatchesOnlySelectedResourceAndStopsOnDisconnect(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	stopped := make(chan struct{}, 2)
-	NewStage(mux, nil, nil, "", screenupdates.Config{Settings: []screenupdates.Setting{store.ScreenSetting(nil)}, Watches: map[string]screenupdates.WatchResource{"fixture": func(ctx context.Context, notify func(bool)) { notify(true); <-ctx.Done(); stopped <- struct{}{} }}})
+	NewStage(mux, nil, nil, "", screenupdates.Config{Settings: []screenupdates.Setting{store.ScreenSetting(nil)}, Watches: map[string]screenupdates.WatchResource{"fixture": func(ctx context.Context, notify func(bool)) { notify(true); <-ctx.Done(); stopped <- struct{}{} }}}, nil)
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)

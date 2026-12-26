@@ -35,6 +35,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
+	"github.com/tetetratra/smart-speaker/internal/features/screencapture"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
@@ -130,6 +131,7 @@ func main() {
 		log.Fatal(err)
 	}
 	services.Displays = display.NewStore()
+	services.ScreenCapture = screencapture.NewStore()
 	actionStore, err := actions.New(cfg.ActionStorePath)
 	if err != nil {
 		log.Fatal(err)
@@ -312,17 +314,18 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *registry.Registry {
 	plugins := services.Plugins
 	reg := registry.New(registry.Config{AppContext: services.AppContext,
-		WakeMode:   services.WakeMode,
-		TTS:        services.TTS,
-		Theme:      services.Theme,
-		Whiteboard: services.Whiteboard,
-		Widget:     services.Widget,
-		Displays:   services.Displays,
-		Schedules:  services.Schedules,
-		Memory:     memoryStore,
-		History:    services.History,
-		Actions:    services.Actions,
-		Deliver:    services.Deliver,
+		WakeMode:      services.WakeMode,
+		TTS:           services.TTS,
+		Theme:         services.Theme,
+		Whiteboard:    services.Whiteboard,
+		ScreenCapture: services.ScreenCapture,
+		Widget:        services.Widget,
+		Displays:      services.Displays,
+		Schedules:     services.Schedules,
+		Memory:        memoryStore,
+		History:       services.History,
+		Actions:       services.Actions,
+		Deliver:       services.Deliver,
 		// MCP の認可の直後に増えたツールも使えるよう、プラグインのツールは呼ぶたびに集め直す。
 		PluginTools: func() []tools.Handler { return plugin.Tools(plugins) },
 	})

@@ -37,7 +37,7 @@ func TestWhiteboardToolAndScheduleUseExistingChatConnection(t *testing.T) {
 	displays := display.NewStore()
 	displays.Join("voice", "会話端末")
 	activeID, revision := displays.ActiveSelection()
-	stage := wschat.NewStage(mux, displays, nil, "fixture", screenupdates.Config{Settings: []screenupdates.Setting{board.ScreenSetting()}})
+	stage := wschat.NewStage(mux, displays, nil, "fixture", screenupdates.Config{Settings: []screenupdates.Setting{board.ScreenSetting()}}, nil)
 	stage.Run(ctx)
 	defer stage.CloseFn()
 	server := httptest.NewServer(mux)

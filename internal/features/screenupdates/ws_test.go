@@ -20,7 +20,7 @@ func TestResourceOriginUsesPublicHostWithoutForwardedHeaders(t *testing.T) {
 		r := httptest.NewRequest("GET", "http://"+tc.host+"/ws/chat", nil)
 		r.Header.Set("Origin", tc.origin)
 		r.Header.Set("X-Forwarded-Host", "other.example")
-		if got := acceptsResourceOrigin(r); got != tc.ok {
+		if got := AcceptsResourceOrigin(r); got != tc.ok {
 			t.Errorf("%s %q: %v", tc.host, tc.origin, got)
 		}
 	}

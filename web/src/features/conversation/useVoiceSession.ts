@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useReducer, useRef } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { createVoiceSession, type VoiceSession } from './voiceSession'
 import { initialSessionState, sessionReducer, type SessionState } from './sessionReducer'
 import { refreshDisplayNameCookie } from '../display/displayName'
 import { watchExtensionAudio } from './extensionAudio'
+import { createScreenCapture, safariCaptureSupported, type CaptureStatus } from '../screencapture/capture'
 
 declare const __FRONTEND_VERSION__: string
 
@@ -10,6 +11,9 @@ declare const __FRONTEND_VERSION__: string
 // initialVolume は初期の再生音量の倍率。onRawMessage には受け取ったメッセージを加工前のまま渡す。
 export function useVoiceSession(initialVolume: number, onRawMessage: (message: unknown) => void): {
   state: SessionState
+  captureStatus: CaptureStatus
+  startCapture: () => void
+  stopCapture: () => void
   connect: () => void
   send: (message: unknown) => void
   setVolume: (gain: number) => void
@@ -19,6 +23,8 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
 } {
   const [state, dispatch] = useReducer(sessionReducer, undefined, () => ({ ...initialSessionState(), audioSource: 'checking' as const }))
   const sessionRef = useRef<VoiceSession | null>(null)
+  const captureRef = useRef<ReturnType<typeof createScreenCapture> | null>(null)
+  const [captureStatus, setCaptureStatus] = useState<CaptureStatus>(() => safariCaptureSupported(navigator.userAgent, navigator.mediaDevices?.getDisplayMedia) ? 'off' : 'unsupported')
   // 最新のものを ref 経由で呼び、セッションを作り直さない。
   const onRawMessageRef = useRef(onRawMessage)
   onRawMessageRef.current = onRawMessage
@@ -26,21 +32,28 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
 
   useEffect(() => {
     const extensionAudio = watchExtensionAudio(source => sessionRef.current?.setAudioSource(source))
+    const capture = createScreenCapture(message => sessionRef.current?.send(message), setCaptureStatus)
+    captureRef.current = capture
     const session = createVoiceSession({
       audioSource: extensionAudio.initial,
       initialVolume: volumeRef.current,
       frontendVersion: __FRONTEND_VERSION__,
       onVersionMismatch: () => window.location.reload(),
       onEvent: event => dispatch({ ...event, receivedAt: Date.now() }),
-      onRawMessage: (message) => onRawMessageRef.current(message),
+      onRawMessage: (message) => { capture.handle(message); onRawMessageRef.current(message) },
+      onConnectionEnd: () => capture.stop(),
       beforeConnect: refreshDisplayNameCookie,
     })
     sessionRef.current = session
+    const onPageHide = () => capture.stop()
+    window.addEventListener("pagehide", onPageHide)
     session.connect()
     return () => {
+      window.removeEventListener("pagehide", onPageHide)
       extensionAudio.stop()
       session.disconnect()
       sessionRef.current = null
+      captureRef.current = null
     }
   }, [])
 
@@ -63,5 +76,7 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   const disconnect = useCallback(() => sessionRef.current?.disconnect(), [])
   const selectDisplay = useCallback((name: string) => sessionRef.current?.selectDisplay(name), [])
   const setDisplayName = useCallback((name: string) => sessionRef.current?.setDisplayName(name), [])
-  return { state, connect, disconnect, send, setVolume, selectDisplay, setDisplayName }
+  const startCapture = useCallback(() => { void captureRef.current?.start() }, [])
+  const stopCapture = useCallback(() => captureRef.current?.stop(), [])
+  return { state, connect, disconnect, send, setVolume, selectDisplay, setDisplayName, captureStatus, startCapture, stopCapture }
 }
