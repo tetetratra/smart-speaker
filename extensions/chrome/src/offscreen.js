@@ -2,7 +2,7 @@ import { createVoiceSession } from '../../../web/src/features/conversation/voice
 import { initialSessionState, sessionReducer, bubbleTimeoutMs } from '../../../web/src/features/conversation/sessionReducer.ts';
 import { createSocket } from '../../../web/src/shared/socket.ts';
 import { serverURL, setServer } from './backend.js';
-import { settingsMode } from '../../../web/src/features/conversation/settingsMode.ts';
+import { speakerPanelState } from '../../../web/src/features/conversation/speakerPanel.ts';
 let session;
 let control;
 let controlIdentity;
@@ -18,8 +18,7 @@ function audioState() {
 }
 function publish() {
   void chrome.runtime.sendMessage({ target: 'speaker-worker', action: 'state', state: {
-    text: state.speech?.text ?? '', utterance: state.utterance?.text ?? '',
-    mode: settingsMode(state, wake), theme, ...audioState(),
+    ...speakerPanelState(state, wake, theme), ...audioState(),
   } }).catch(console.error);
 }
 function update(event) {
