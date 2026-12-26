@@ -20,7 +20,7 @@ import './SettingsScreen.css'
 const connectionLabels: Record<ConnectionStatus, string> = { offline: 'オフライン', connecting: '接続中', online: 'オンライン' }
 function audioConnectionLabel(connection: ConnectionStatus, source: AudioSource, audio: AudioConnectionStatus, displays: Display[]) {
   if (connection === 'offline') return '未接続'
-  if (source === 'extension') return '表示専用（Chrome拡張が担当）'
+  if (source === 'extension') return '表示専用（Chrome拡張へ委譲）'
   if (source === 'checking') return 'Chrome拡張の接続を確認中'
   if (audio === 'online') {
     const active = displays.find(display => display.active)
