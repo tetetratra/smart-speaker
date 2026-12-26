@@ -1,4 +1,5 @@
-import React, { useMemo, useSyncExternalStore } from 'react'
+import React, { useContext, useMemo } from 'react'
+import { ScreenOrientationContext } from '../../shared/useScreenOrientation'
 import createDOMPurify from 'dompurify'
 import { typesetMath } from './mathRenderer'
 import { screenOrientationMedia } from './screenOrientationMedia'
@@ -6,13 +7,6 @@ import type { ThemeMode } from '../theme/useTheme'
 
 // HTMLを表示するだけの領域。外部通信、スクリプト、フォーム送信、埋め込みを許さない。
 const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
-
-const portrait = window.matchMedia('(orientation: portrait)')
-const subscribeOrientation = (notify: () => void) => {
-  portrait.addEventListener('change', notify)
-  return () => portrait.removeEventListener('change', notify)
-}
-const isPortrait = () => portrait.matches
 
 // 画面が縦長でもボードのiframeは横長になり得るため、向きの条件だけは親画面に合わせる。
 // CSSの構造はブラウザに解析させ、幅などの条件はiframe内での判定を維持する。
@@ -53,7 +47,7 @@ purifier.addHook('uponSanitizeAttribute', (_node, data) => {
 })
 
 export default function HtmlBoard({ html, theme, label }: { html: string; theme?: ThemeMode; label: string }) {
-  const portrait = useSyncExternalStore(subscribeOrientation, isPortrait)
+  const portrait = useContext(ScreenOrientationContext) === 'portrait'
   const srcDoc = useMemo(() => {
     const content = purifier.sanitize(html, {
       RETURN_DOM_FRAGMENT: true,

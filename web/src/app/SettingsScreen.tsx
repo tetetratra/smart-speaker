@@ -12,6 +12,8 @@ import { PlaybackVolumeSlider } from '../plugins/playbackvolume/PlaybackVolumeSl
 import { MCPServerList } from '../plugins/mcp/MCPServerList'
 import type { PlaybackVolumeLevel } from '../plugins/playbackvolume/usePlaybackVolume'
 import type { AudioSource } from '../features/conversation/extensionAudio'
+import type { OrientationPreference } from '../shared/screenOrientation'
+import type { ScreenOrientationState } from '../shared/useScreenOrientation'
 import { ParticipantList } from '../features/participants/ParticipantList'
 import './SettingsScreen.css'
 
@@ -43,6 +45,7 @@ export function SettingsScreen(props: {
   recognition: RecognitionStatus
   wakeMode: WakeModeState
   theme: ThemeState
+  orientation: ScreenOrientationState
   displays: Display[]
   onSelectDisplay: (name: string) => void
   onRenameDisplay: (name: string) => void
@@ -50,7 +53,7 @@ export function SettingsScreen(props: {
   onPlaybackVolumeChange: (level: PlaybackVolumeLevel) => void
   onBack: () => void
 }) {
-  const { connection, audioConnection, audioSource, onToggleConnection, mic, recognition, wakeMode, theme, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
+  const { connection, audioConnection, audioSource, onToggleConnection, mic, recognition, wakeMode, theme, orientation, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
@@ -86,6 +89,14 @@ export function SettingsScreen(props: {
           <div className="settings-toggle">
             <WakeModeToggle state={wakeMode} />
           </div>
+        </SettingsSection>
+        <SettingsSection title="画面の向き">
+          <select className="settings-orientation-select" aria-label="画面の向き" value={orientation.preference}
+            onChange={event => orientation.choose(event.currentTarget.value as OrientationPreference)}>
+            <option value="auto">端末の設定に従う</option>
+            <option value="portrait">縦画面</option>
+            <option value="landscape">横画面</option>
+          </select>
         </SettingsSection>
         <SettingsSection title="テーマ">
           <div className="settings-toggle">

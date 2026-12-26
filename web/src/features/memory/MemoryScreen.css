@@ -88,15 +88,13 @@
   background: var(--ui-danger-bg);
   color: var(--ui-danger-text);
 }
-/* 縦画面では幅が狭いので、編集・削除ボタンを縦に並べて本文の幅を確保する。 */
-@media (orientation: portrait) {
-  .memory-item-dates {
-    column-gap: 8px;
-    font-size: 10px;
-  }
-  .memory-item-actions {
-    flex-direction: column;
-  }
+/* 縦表示では編集・削除ボタンを縦に並べて本文の幅を確保する。 */
+:root[data-screen-orientation="portrait"] .memory-item-dates {
+  column-gap: 8px;
+  font-size: 10px;
+}
+:root[data-screen-orientation="portrait"] .memory-item-actions {
+  flex-direction: column;
 }
 
 .memory-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }

@@ -17,6 +17,7 @@ import { ConversationHistoryScreen } from '../features/conversation/Conversation
 import { SettingsScreen } from './SettingsScreen'
 import { ShellInspectorScreen } from '../plugins/shell/ShellInspectorScreen'
 import { useRemoteNavigation } from './useRemoteNavigation'
+import { ScreenOrientationContext, useScreenOrientation } from '../shared/useScreenOrientation'
 
 // App は画面をまたいで生きる状態（音声接続・まどろみ・テーマ・再生音量）を持ち、機能どうしをつなぐ。
 // 再生音量を音声接続の音量へ、受信メッセージを各機能へつなぐ。
@@ -30,6 +31,7 @@ export function App() {
   const voice = useVoiceSession(playbackVolumeGains[defaultPlaybackVolumeLevel], receive)
   const screenConnection = { listen, send: voice.send, connected: voice.state.connection === 'online' }
   const theme = useTheme(screenConnection)
+  const orientation = useScreenOrientation()
   const whiteboard = useWhiteboard(listen, 'whiteboard')
   const widget = useWhiteboard(listen, 'widget')
   const wakeMode = useWakeMode(screenConnection)
@@ -42,9 +44,11 @@ export function App() {
     <PageNavigationContext.Provider value={{ navigate, menuScrollLeft }}>
       {/* 最後に開いたアプリ画面は設定を開いている間も維持する。新旧切り替え時には同じ状態を使う。 */}
       <div hidden={!appScreen}>
-        {lastAppScreen.current === 'live'
-          ? <BoardHomeScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} widget={widget} theme={theme.mode} />
-          : <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} widget={widget} theme={theme.mode} />}
+        <ScreenOrientationContext.Provider value={orientation.direction}>
+          {lastAppScreen.current === 'live'
+            ? <BoardHomeScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} widget={widget} theme={theme.mode} />
+            : <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} widget={widget} theme={theme.mode} />}
+        </ScreenOrientationContext.Provider>
       </div>
       {screen === 'history' && <ConversationHistoryScreen records={voice.state.records} currentConversationStartId={voice.state.currentConversationStartId} connection={voice.state.connection} onBack={goLive} />}
       {screen === 'usage' && <UsageScreen onBack={goLive} />}
@@ -65,6 +69,7 @@ export function App() {
           recognition={voice.state.recognition}
           wakeMode={wakeMode}
           theme={theme}
+          orientation={orientation}
           displays={voice.state.displays}
           onSelectDisplay={voice.selectDisplay}
           onRenameDisplay={voice.setDisplayName}
