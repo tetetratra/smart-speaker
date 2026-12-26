@@ -307,13 +307,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 
 func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *registry.Registry {
 	plugins := services.Plugins
-	var navigate func(context.Context, string) error
-	if services.Gateway != nil {
-		navigate = func(ctx context.Context, screen string) error {
-			return services.Gateway.Publish(ctx, types.EventScreenNavigation{Screen: screen})
-		}
-	}
-	reg := registry.New(registry.Config{AppContext: services.AppContext, Navigate: navigate,
+	reg := registry.New(registry.Config{AppContext: services.AppContext,
 		WakeMode:   services.WakeMode,
 		TTS:        services.TTS,
 		Theme:      services.Theme,
@@ -374,7 +368,6 @@ func wireGraph(g *graph.Graph, s appStages) {
 	connect(g, peer, flow, types.EventRTCPeerOutputSink{})
 	gw := add(s.gateway)
 	connect(g, gw, flow, types.EventConversationDelivery{})
-	connect(g, gw, chat, types.EventScreenNavigation{})
 	schedule := add(s.schedule)
 	connect(g, flow, schedule, types.EventScheduleTrigger{})
 	connect(g, schedule, recorder, types.EventConversationInput{})

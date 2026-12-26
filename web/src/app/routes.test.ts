@@ -1,20 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isWhiteboardPath, screenFromLocation, screenFromMessage, screenURL } from './routes.ts'
-
-test('画面切替は既存WebSocketのメッセージで受け付ける', () => {
-  for (const screen of ['live', 'memory', 'schedules', 'actions', 'settings']) {
-    assert.equal(screenFromMessage({ type: 'screen_navigation', screen }), screen)
-  }
-})
-
-test('履歴・不正な切替先は画面を切り替えない', () => {
-  const records = [{ role: 'tool', source: 'navigate_screen', output: '{"screen":"scenes","requested":true}' }]
-  for (const message of [null, '', {}, { type: 'conversation_records', records },
-    { type: 'screen_navigation', screen: 'https://example.com' }, { type: 'screen_navigation', screen: 'scenes' }, { type: 'screen_navigation' }]) {
-    assert.equal(screenFromMessage(message), undefined)
-  }
-})
+import { isWhiteboardPath, screenFromLocation, screenURL } from './routes.ts'
 
 test('?ui= の値から画面を決める', () => {
   assert.equal(screenFromLocation('?ui=memory', '/'), 'memory')
@@ -52,5 +38,4 @@ test('ホワイトボード専用画面はパスだけで開き、通常画面�
     assert.equal(isWhiteboardPath(path), false)
   }
   assert.equal(screenFromLocation('?ui=whiteboard', '/'), 'live')
-  assert.equal(screenFromMessage({ type: 'screen_navigation', screen: 'whiteboard' }), undefined)
 })

@@ -203,8 +203,6 @@ func messageForEvent(evt types.Event) (map[string]any, string, bool) {
 		msg = map[string]any{"type": "speech_end"}
 	case types.EventVoiceDecision:
 		msg = map[string]any{"type": "user_utterance", "text": ev.Record.TextRecord().Text, "generation_id": ev.GenerationID}
-	case types.EventScreenNavigation:
-		msg = map[string]any{"type": "screen_navigation", "screen": ev.Screen}
 	case types.EventConversationRecordAdded:
 		record := conversation.RecordMessage(ev.ConversationInput)
 		msg = map[string]any{"type": "conversation_records", "records": []map[string]any{record}, "current_conversation_start_id": ev.CurrentConversationStartID}

@@ -89,7 +89,6 @@ docker compose up --build
 │   │   ├── generation/            # 応答世代の管理
 │   │   ├── historyimage/          # 履歴の添付画像の再利用
 │   │   ├── memory/                # 長期メモリの作成と管理
-│   │   ├── navigation/            # 会話からの画面切り替え
 │   │   ├── participants/          # 外部の会話相手の管理
 │   │   ├── playbackpause/         # 読み上げの一時停止
 │   │   ├── reminders/             # 頭脳AIへの対応依頼
@@ -348,7 +347,6 @@ flowchart LR
     remindTool["remind<br/>頭脳AIへ対応を依頼<br/>スケジュールでは先行記録と同じ待機列"]
     actionTool["list_actions<br/>show_action<br/>register_action<br/>update_action<br/>delete_action<br/>自作アクションの管理"]
     customAction["自作アクション<br/>同期JavaScriptの関数本体<br/>名前で別のアクションも呼べる"]
-    navigationTool["navigate_screen<br/>画面切替"]
     whiteboardTool["set_whiteboard<br/>ホワイトボード表示"]
 
 
@@ -385,7 +383,7 @@ flowchart LR
     executor --> claudeCodeTool & codexTool & shellTool & mcpTool & switchBotTool
     executor --> memoryTool & wakeModeTool & ttsTool & themeTool & displayTool & volumeTool
     executor --> scheduleTool & historyQueryTool & historyImageTool & progressSpeechTool & eventTool & remindTool
-    executor --> actionTool & customAction & navigationTool & whiteboardTool
+    executor --> actionTool & customAction & whiteboardTool
     scheduler -->|"紐付いたアクションをevent引数で実行"| runner
     runner -->|"スクリプトからのツール呼び出し"| executor
 
@@ -409,7 +407,6 @@ flowchart LR
     themeTool <-.->|"切替"| themeStore
     volumeTool <-.->|"参照・切替"| volumeStore
     scheduleTool <-.->|"登録・一覧・詳細取得・更新・削除"| scheduleStore
-    navigationTool ==>|"WebSocket<br/>/ws/chat に画面切替の依頼を送る"| browser
     whiteboardTool ==>|"既存の /ws/chat<br/>最新のボード全体"| browser
 ```
 
