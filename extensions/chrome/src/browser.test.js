@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { executeBrowserOperation } from './browser.js';
+import { executeBrowserOperation, pageOperation } from './browser.js';
 const original = globalThis.chrome;
 afterEach(() => { globalThis.chrome = original; });
 function chromeWith(tab = { id: 7, url: 'https://example.com', windowId: 1 }) {
@@ -48,4 +48,21 @@ test('処理途中で操作許可がなくなった場合も実行直前に拒�
  const calls=chromeWith();let checks=0;
  await assert.rejects(executeBrowserOperation(request('browser_navigate',{url:'https://example.org'}),async()=>{if(++checks>1)throw new Error('OFF');}),/OFF/);
  assert.deepEqual(calls,[]);
+});
+
+
+test('数値valueを持つリスト項目があってもsnapshotを取得できる', () => {
+ const names=['document','location','getComputedStyle','__smartSpeakerBrowser'];
+ const saved=names.map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]);
+ const element={id:'',tagName:'LI',value:2,innerText:'リスト項目',shadowRoot:null,
+   matches:()=>true,getClientRects:()=>[{}],getAttribute:name=>name==='role'?'listitem':null};
+ try {
+  globalThis.document={querySelectorAll:selector=>selector==='iframe'?[]:[element],body:{innerText:'リスト項目'},title:'検証ページ'};
+  globalThis.location={href:'https://example.com'};
+  globalThis.getComputedStyle=()=>({visibility:'visible'});
+  const result=pageOperation('snapshot',{},'connection',Date.now()+1000);
+  assert.equal(result.error,undefined);
+  assert.equal(result.elements[0].name,'リスト項目');
+  assert.equal(result.elements[0].value,undefined);
+ } finally {for(const [name,descriptor]of saved){if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];}}
 });
