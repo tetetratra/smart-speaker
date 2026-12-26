@@ -12,7 +12,7 @@ import themeCSS from '../../../web/src/shared/theme.css';
     p{box-sizing:border-box;margin:0;padding:10px 14px;max-width:100%;max-height:25vh;overflow:auto;white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:12px;box-shadow:0 2px 10px #0002;pointer-events:auto}
     p:empty{display:none}button{pointer-events:auto;border:1px solid #bbb;border-radius:50%;width:44px;height:44px;font-size:24px;cursor:pointer;color:var(--live-text)}
     button.off{background:var(--live-status-off)}button.inactive{background:var(--live-status-inactive)}button.normal{background:#fff;color:#252525}button.vad-waiting{background:var(--live-panel-soft)}button.awake{background:var(--live-status-awake)}button.dozing{background:var(--live-status-dozing)}
-  </style><section aria-label="スマートスピーカー"><p id="utterance"></p><p id="reply" aria-live="polite"></p><button aria-label="本家アプリを開く" title="本家アプリを開く" class="off">⌂</button></section>`;
+  </style><section aria-label="スマートスピーカー"><p id="utterance"></p><p id="reply" aria-live="polite"></p><button aria-label="ホワイトボードを開く" title="ホワイトボードを開く" class="off">⌂</button></section>`;
   document.documentElement.append(host);
   const render = state => {
     host.dataset.theme = state?.theme === 'dark' ? 'dark' : 'light';
