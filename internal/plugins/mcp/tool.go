@@ -87,6 +87,7 @@ func (t *tool) Name() string { return t.name }
 func (t *tool) Definition() map[string]any {
 	return map[string]any{
 		"type":        "function",
+		"tags":        []string{"MCP", t.server.name},
 		"name":        t.name,
 		"description": t.description,
 		"parameters":  t.parameters,

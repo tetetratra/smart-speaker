@@ -119,6 +119,7 @@ func (t *QueryTool) Definition() map[string]any {
 	timestamp := map[string]any{"type": "string", "description": "RFC3339の日時"}
 	return map[string]any{
 		"type": "function", "name": t.Name(),
+		"tags":        []string{"会話", "情報"},
 		"description": "保存済みの会話履歴（退避済みも含む）を読み取り専用で検索します。where内の条件はすべて満たす記録だけを返します。source・title・roleは完全一致、created_atはgte以上・lt未満です。orderはcreated_atの降順（既定）または昇順、limitは既定10件・最大100件です。結果はrecords配列で、本文は保存されている範囲だけ、画像などは参照情報だけを返します。",
 		"parameters": map[string]any{
 			"type": "object",

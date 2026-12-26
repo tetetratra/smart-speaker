@@ -96,6 +96,7 @@ func (t *fileDownloadTool) Name() string { return t.name }
 func (t *fileDownloadTool) Definition() map[string]any {
 	return map[string]any{
 		"type": "function", "name": t.name, "strict": true,
+		"tags":        []string{"MCP", t.server.name},
 		"description": "この接続先で取得したファイル ID を指定して原本を取得します。本文の代わりに隔離シェルで読める一時ファイルの file_path と size_bytes を返します。",
 		"parameters": map[string]any{
 			"type": "object", "additionalProperties": false,

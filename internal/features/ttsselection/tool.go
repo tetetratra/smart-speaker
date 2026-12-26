@@ -53,6 +53,6 @@ func (t *Tool) Definition() map[string]any {
 		props["provider"] = map[string]any{"type": "string", "description": "get_ttsで取得したTTSのID"}
 		required = []string{"provider"}
 	}
-	return map[string]any{"type": "function", "name": t.Name(), "description": description,
+	return map[string]any{"type": "function", "tags": []string{"会話", "システム"}, "name": t.Name(), "description": description,
 		"parameters": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}}
 }

@@ -179,11 +179,12 @@ func (r *Registry) Builtins() []actions.Action {
 		seen[name] = true
 		raw, _ := json.Marshal(e.def["parameters"])
 		description, _ := e.def["description"].(string)
+		tags, _ := e.def["tags"].([]string)
 		callable := counts[name] == 1
 		if !callable {
 			description = "名前が重複しているため実行できません。MCPのallowed_toolsやサーバー名を変更して重複を解消してください。"
 		}
-		list = append(list, actions.Action{ID: "builtin:" + name, Kind: "builtin", Spec: actions.Spec{Name: name, Description: description, Tags: []string{}, Parameters: raw, AICallable: callable}})
+		list = append(list, actions.Action{ID: "builtin:" + name, Kind: "builtin", Spec: actions.Spec{Name: name, Description: description, Tags: actions.NormalizeTags(tags), Parameters: raw, AICallable: callable}})
 	}
 	return list
 }

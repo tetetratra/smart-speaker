@@ -104,6 +104,7 @@ func (t *Tool) Definition() map[string]any {
 	}
 	return map[string]any{
 		"type":        "function",
+		"tags":        []string{"メモリ"},
 		"name":        t.Name(),
 		"description": description,
 		"parameters":  map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false},

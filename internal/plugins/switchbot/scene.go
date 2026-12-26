@@ -59,6 +59,7 @@ func (t *SceneTool) Run(ctx context.Context, args map[string]any) (map[string]an
 func (t *SceneTool) Definition() map[string]any {
 	return map[string]any{
 		"type":        "function",
+		"tags":        []string{"家電"},
 		"name":        sceneToolName,
 		"description": "SwitchBotに登録済みのシーンを、最新の名前との完全一致で実行します。シーン名はswitchbot_list_scenesで確認できます。",
 		"parameters": map[string]any{
@@ -98,6 +99,7 @@ func (t *SceneListTool) Run(ctx context.Context, args map[string]any) (map[strin
 func (t *SceneListTool) Definition() map[string]any {
 	return map[string]any{
 		"type":        "function",
+		"tags":        []string{"家電"},
 		"name":        sceneListToolName,
 		"description": "SwitchBotに登録済みの最新のシーン一覧を取得します。結果のscenesは{id,name}の配列です。シーンの実行はしません。",
 		"parameters": map[string]any{

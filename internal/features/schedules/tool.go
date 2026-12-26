@@ -190,7 +190,7 @@ func (t *Tool) Definition() map[string]any {
 		}
 		required = []string{"id", "event"}
 	}
-	return map[string]any{"type": "function", "name": t.Name(), "description": description, "strict": true, "parameters": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}}
+	return map[string]any{"type": "function", "tags": []string{"システム", "スケジュール"}, "name": t.Name(), "description": description, "strict": true, "parameters": map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}}
 }
 
 var _ tools.Handler = (*Tool)(nil)

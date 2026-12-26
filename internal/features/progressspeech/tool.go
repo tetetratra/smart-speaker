@@ -32,6 +32,7 @@ func (Tool) Run(ctx context.Context, args map[string]any) (map[string]any, error
 func (Tool) Definition() map[string]any {
 	return map[string]any{
 		"type": "function", "name": Name, "strict": true,
+		"tags":        []string{"会話"},
 		"description": "ユーザーへの作業が長引きそうと判断したときだけ、途中で短く一言伝える。1依頼につき最大1回。返事を待たず同じ作業を続け、最後は通常の返答を返す。",
 		"parameters": map[string]any{
 			"type":       "object",

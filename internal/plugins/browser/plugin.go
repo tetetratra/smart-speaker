@@ -161,7 +161,7 @@ type tool struct {
 
 func (t tool) Name() string { return t.name }
 func (t tool) Definition() map[string]any {
-	return map[string]any{"type": "function", "name": t.name, "description": t.description, "strict": false,
+	return map[string]any{"type": "function", "tags": []string{"ブラウザ"}, "name": t.name, "description": t.description, "strict": false,
 		"parameters": map[string]any{"type": "object", "properties": t.properties, "required": t.required, "additionalProperties": false}}
 }
 func (t tool) Run(ctx context.Context, args map[string]any) (map[string]any, error) {

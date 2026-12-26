@@ -71,6 +71,7 @@ func publish(ctx context.Context, deliver func(context.Context, types.Conversati
 func (t *Tool) Definition() map[string]any {
 	return map[string]any{
 		"type": "function", "name": t.Name(), "strict": true,
+		"tags":        []string{"システム"},
 		"description": "アプリの会話にイベントを今すぐ発行します。履歴に保存され、画面にも表示されます。model_should_respond=trueならAIに判断・対応を依頼し、falseなら参考情報として会話に追加します。どちらの場合もsource=custom_eventを購読するスケジュールが実行されます。日時を予約する機能ではありません。後で発行するときはpublish_event({...})を呼ぶevent引数付きの自作アクションをregister_scheduleで紐付けます。戻り値は受付結果で、AIや購読スケジュールの処理完了は待ちません。購読スケジュールから同じイベントを発行すると再発火します。",
 		"parameters": map[string]any{
 			"type": "object",

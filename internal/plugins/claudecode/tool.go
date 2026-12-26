@@ -222,6 +222,7 @@ func (t *Tool) Definition() map[string]any {
 	}
 	def := map[string]any{
 		"type":        "function",
+		"tags":        []string{"開発", t.agent().Label()},
 		"name":        t.Name(),
 		"description": t.agent().Text(description),
 		"parameters":  map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false},
