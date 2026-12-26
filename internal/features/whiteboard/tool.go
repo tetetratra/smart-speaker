@@ -1,4 +1,4 @@
-// Package whiteboard は画面に表示する最新のホワイトボードを扱う。
+// Package whiteboard はホワイトボードとウィジェットのブロック形式・保存・配信を扱う。
 package whiteboard
 
 import (

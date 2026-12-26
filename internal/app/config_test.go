@@ -189,6 +189,9 @@ func TestBuildConfigDerivesStorePathsFromMemoryStorePath(t *testing.T) {
 	if cfg.WakeModeStorePath != "/app/data/wake-mode.json" || cfg.ScheduleStorePath != "/app/data/schedules.json" {
 		t.Fatalf("store paths = %q, %q", cfg.WakeModeStorePath, cfg.ScheduleStorePath)
 	}
+	if cfg.WhiteboardStorePath != "/app/data/whiteboard.json" || cfg.WidgetStorePath != "/app/data/widget.json" {
+		t.Fatalf("board paths = %q, %q", cfg.WhiteboardStorePath, cfg.WidgetStorePath)
+	}
 }
 
 func TestBuildConfigHistoryLimits(t *testing.T) {

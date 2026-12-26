@@ -117,3 +117,13 @@
   min-height: 0;
   border: 0;
 }
+
+/* 両画面の共通レイアウト。枠間の余白を除いた高さの上1/4をウィジェットに使う。 */
+.board-area {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 3fr);
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}

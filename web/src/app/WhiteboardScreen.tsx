@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Whiteboard } from '../features/whiteboard/Whiteboard'
+import { BoardArea } from '../features/whiteboard/Whiteboard'
 import { useWhiteboard } from '../features/whiteboard/useWhiteboard'
 import { useTheme } from '../features/theme/useTheme'
 import { useMessageListeners } from '../shared/useMessageListeners'
@@ -13,7 +13,8 @@ declare const __FRONTEND_VERSION__: string
 export function WhiteboardScreen() {
   const { listen, receive } = useMessageListeners()
   const [connected, setConnected] = useState(false)
-  const board = useWhiteboard(listen)
+  const board = useWhiteboard(listen, 'whiteboard')
+  const widget = useWhiteboard(listen, 'widget')
   const theme = useTheme({ listen, connected, send: () => {} })
 
   useEffect(() => {
@@ -35,5 +36,5 @@ export function WhiteboardScreen() {
     return () => socket.close()
   }, [receive])
 
-  return <main className="whiteboard-screen"><Whiteboard board={board} theme={theme.mode} /></main>
+  return <main className="whiteboard-screen"><BoardArea widget={widget} whiteboard={board} theme={theme.mode} /></main>
 }

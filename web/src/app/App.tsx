@@ -26,7 +26,8 @@ export function App() {
   const voice = useVoiceSession(playbackVolumeGains[defaultPlaybackVolumeLevel], receive)
   const screenConnection = { listen, send: voice.send, connected: voice.state.connection === 'online' }
   const theme = useTheme(screenConnection)
-  const whiteboard = useWhiteboard(listen)
+  const whiteboard = useWhiteboard(listen, 'whiteboard')
+  const widget = useWhiteboard(listen, 'widget')
   const wakeMode = useWakeMode(screenConnection)
   const [playbackVolumeLevel, setPlaybackVolumeLevel] = usePlaybackVolume(screenConnection)
   const setVolume = voice.setVolume
@@ -37,7 +38,7 @@ export function App() {
     <PageNavigationContext.Provider value={{ navigate, menuScrollLeft }}>
       {/* メイン画面は、ホワイトボードのスクロール位置を保つために常にマウントしておき、ほかの画面を開いている間は隠す。 */}
       <div hidden={screen !== 'live'}>
-        <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} theme={theme.mode} />
+        <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} widget={widget} theme={theme.mode} />
       </div>
       {screen === 'history' && <ConversationHistoryScreen records={voice.state.records} currentConversationStartId={voice.state.currentConversationStartId} connection={voice.state.connection} onBack={goLive} />}
       {screen === 'usage' && <UsageScreen onBack={goLive} />}

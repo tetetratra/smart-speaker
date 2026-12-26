@@ -99,7 +99,7 @@ docker compose up --build
 │   │   ├── theme/                 # 画面の配色設定
 │   │   ├── ttsselection/          # 読み上げ音声の選択
 │   │   ├── wakemode/              # まどろみ状態の管理
-│   │   └── whiteboard/            # ホワイトボードへの書き込み
+│   │   └── whiteboard/            # ホワイトボード・ウィジェットへの書き込み
 │   ├── graph/                     # 処理グラフの接続と実行
 │   ├── localverify/               # 外部APIを置き換える検証用サービス
 │   ├── openaiapi/                 # OpenAI API共通のエラー処理
@@ -347,7 +347,7 @@ flowchart LR
     remindTool["remind<br/>頭脳AIへ対応を依頼<br/>スケジュールでは先行記録と同じ待機列"]
     actionTool["list_actions<br/>show_action<br/>register_action<br/>update_action<br/>delete_action<br/>自作アクションの管理"]
     customAction["自作アクション<br/>同期JavaScriptの関数本体<br/>名前で別のアクションも呼べる"]
-    whiteboardTool["set_whiteboard<br/>ホワイトボード表示"]
+    whiteboardTool["set_whiteboard / set_widget<br/>独立した表示枠への書き込み"]
 
 
     agentBridge{{"agent-bridge<br/>Claude Code・Codex連携（Mac）"}}
@@ -407,7 +407,7 @@ flowchart LR
     themeTool <-.->|"切替"| themeStore
     volumeTool <-.->|"参照・切替"| volumeStore
     scheduleTool <-.->|"登録・一覧・詳細取得・更新・削除"| scheduleStore
-    whiteboardTool ==>|"既存の /ws/chat<br/>最新のボード全体"| browser
+    whiteboardTool ==>|"既存の /ws/chat<br/>各表示枠の最新のブロック全体"| browser
 ```
 
 ### 画面（web/）
@@ -430,7 +430,7 @@ flowchart LR
     end
     subgraph screens["画面"]
         subgraph live["LiveScreen メイン画面"]
-            whiteboard["Whiteboard<br/>ホワイトボード"]
+            whiteboard["BoardArea<br/>ウィジェット・ホワイトボード"]
             bubble["SpeechBubble<br/>吹き出し"]
             textForm["TextMessageForm<br/>文字・画像の投稿"]
             userHistory["ConversationHistoryList<br/>ユーザー向けイベント履歴"]
