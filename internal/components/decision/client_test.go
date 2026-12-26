@@ -21,6 +21,9 @@ func TestDecideSelectsCombinedChoice(t *testing.T) {
 		{"ignore", "", false},
 		{"respond__short_yes", "うん。", false},
 		{"delegate__wait", "ちょっと待ってね。", true},
+		{"respond__hear_clear", "うん、聞こえてるよ。", false},
+		{"delegate__volume_up", "音量を上げるね。", true},
+		{"delegate__discussion", "一緒に考えてみよう。", true},
 	} {
 		t.Run(tc.choice, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +36,7 @@ func TestDecideSelectsCombinedChoice(t *testing.T) {
 					http.Error(w, "invalid input", 400)
 					return
 				}
-				if len(got.Questions) != 1 || len(got.Questions[0].Choices) != 81 || got.Questions[0].Name != "turn" {
+				if len(got.Questions) != 1 || len(got.Questions[0].Choices) != 151 || got.Questions[0].Name != "turn" {
 					t.Errorf("選択肢が違います: %+v", got.Questions)
 				} else if !strings.Contains(got.Questions[0].Instructions, "合成の振り分け指示") {
 					t.Error("追加の振り分け指示がありません")
@@ -70,7 +73,7 @@ func TestDecideSelectsCombinedChoice(t *testing.T) {
 
 func TestAllCombinedChoicesUseOriginalPhraseIDs(t *testing.T) {
 	cs := choices()
-	if len(cs) != 81 || cs[0].Value != "ignore" {
+	if len(cs) != 151 || cs[0].Value != "ignore" {
 		t.Fatal("選択肢の数が不正です")
 	}
 	seen := map[string]bool{"ignore": true}
@@ -145,16 +148,19 @@ func TestDecodePhrasesRejectsInvalidVariants(t *testing.T) {
 	}
 }
 
-func TestPatternsHaveFortyUniqueChoicesPerRoute(t *testing.T) {
-	if ackCount != 40 || len(patterns)-ackCount != 40 {
+func TestPatternsHaveFiftyAndHundredUniqueChoicesPerRoute(t *testing.T) {
+	if ackCount != 100 || len(patterns)-ackCount != 50 {
 		t.Fatalf("定型選択肢の数が不正です: %d, %d", len(patterns)-ackCount, ackCount)
 	}
 	seen := map[string]bool{}
-	for _, p := range patterns {
-		if seen[p.Value] || p.Text == "" {
+	texts := map[bool]map[string]bool{false: {}, true: {}}
+	for i, p := range patterns {
+		delegate := i >= len(patterns)-ackCount
+		if seen[p.Value] || p.Text == "" || texts[delegate][p.Text] {
 			t.Fatalf("重複または空の定型文: %s", p.Value)
 		}
 		seen[p.Value] = true
+		texts[delegate][p.Text] = true
 	}
 }
 
