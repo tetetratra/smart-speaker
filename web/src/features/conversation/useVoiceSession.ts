@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
-import { createVoiceSession, type VoiceSession, type AudioDiagnostics } from './voiceSession'
-import { bubbleTimeoutMs, initialSessionState, sessionReducer, type SessionState } from './sessionReducer'
-import type { AudioPlaybackMode } from './audioPlayer'
+import { createVoiceSession, type VoiceSession } from './voiceSession'
+import { initialSessionState, sessionReducer, type SessionState } from './sessionReducer'
 import { refreshDisplayNameCookie } from '../display/displayName'
 import { watchExtensionAudio } from './extensionAudio'
 
@@ -14,8 +13,6 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   connect: () => void
   send: (message: unknown) => void
   setVolume: (gain: number) => void
-  audioDiagnostics: () => Promise<AudioDiagnostics>
-  setAudioMode: (mode: AudioPlaybackMode) => void
   disconnect: () => void
   selectDisplay: (name: string) => void
   setDisplayName: (name: string) => void
@@ -34,7 +31,7 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
       initialVolume: volumeRef.current,
       frontendVersion: __FRONTEND_VERSION__,
       onVersionMismatch: () => window.location.reload(),
-      onEvent: dispatch,
+      onEvent: event => dispatch({ ...event, receivedAt: Date.now() }),
       onRawMessage: (message) => onRawMessageRef.current(message),
       beforeConnect: refreshDisplayNameCookie,
     })
@@ -54,20 +51,17 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   }, [])
 
   // 新しい発話や読み上げで期限を更新し、発話中・再生中は止める。
-  const { utterance, speech, waitingForResponse, speaking, mic } = state
+  const { utterance, speech, waitingForResponse, bubbleEvents, bubbleExpiresAt } = state
   useEffect(() => {
-    const bubble = { utterance, speech, waitingForResponse }
-    const timeout = bubbleTimeoutMs({ ...bubble, speaking, mic })
-    if (timeout === undefined) return
-    const timer = window.setTimeout(() => dispatch({ type: 'bubble_timeout', bubble }), timeout)
+    if (bubbleExpiresAt === undefined) return
+    const bubble = { utterance, speech, waitingForResponse, bubbleEvents, bubbleExpiresAt }
+    const timer = window.setTimeout(() => dispatch({ type: 'bubble_timeout', bubble, receivedAt: Date.now() }), Math.max(0, bubbleExpiresAt - Date.now()))
     return () => window.clearTimeout(timer)
-  }, [utterance, speech, waitingForResponse, speaking, mic])
+  }, [utterance, speech, waitingForResponse, bubbleEvents, bubbleExpiresAt])
 
-  const audioDiagnostics = useCallback(async () => (await sessionRef.current?.audioDiagnostics()) ?? {}, [])
-  const setAudioMode = useCallback((mode: AudioPlaybackMode) => sessionRef.current?.setAudioMode(mode), [])
   const connect = useCallback(() => sessionRef.current?.connect(), [])
   const disconnect = useCallback(() => sessionRef.current?.disconnect(), [])
   const selectDisplay = useCallback((name: string) => sessionRef.current?.selectDisplay(name), [])
   const setDisplayName = useCallback((name: string) => sessionRef.current?.setDisplayName(name), [])
-  return { state, connect, disconnect, send, setVolume, audioDiagnostics, setAudioMode, selectDisplay, setDisplayName }
+  return { state, connect, disconnect, send, setVolume, selectDisplay, setDisplayName }
 }
