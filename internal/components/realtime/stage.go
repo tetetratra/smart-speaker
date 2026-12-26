@@ -503,11 +503,7 @@ func (s *stage) tick(ctx context.Context, now time.Time) {
 	if s.vad != nil && s.cfg.Display != nil {
 		s.selectInput(ctx)
 	}
-	if p := s.voice; p != nil && !p.done && p.transcriptionTimedOut(now) {
-		p.done = true
-		s.cfg.Pause.Resume()
-		s.recordAPIError(ctx, "文字起こし", fmt.Errorf("音声の文字起こしが時間内に返りませんでした"))
-	}
+	s.expireTranscriptions(now)
 	s.expireVAD(ctx, now)
 	s.publishVADWaiting(ctx)
 	s.maybeRespond(ctx)
