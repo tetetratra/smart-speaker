@@ -3,6 +3,7 @@ const offscreenURL = chrome.runtime.getURL('offscreen.html');
 let creating;
 let configuration = Promise.resolve();
 let operations = Promise.resolve();
+let reloading = false;
 async function exists() {
   return (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [offscreenURL] })).length > 0;
 }
@@ -29,8 +30,38 @@ async function configure() {
   const response = await chrome.runtime.sendMessage({ target: 'speaker-offscreen', config });
   if (response?.error) throw new Error(response.error);
 }
-function scheduleConfigure() {
-  configuration = configuration.catch(() => {}).then(configure);
+// ローカルに配置されたビルド情報だけを読む。コードをダウンロード・実行しない。
+async function reloadIfUpdated() {
+  let version;
+  try {
+    const response = await fetch(chrome.runtime.getURL('build-info.json'), { cache: 'no-store' });
+    if (!response.ok) return false;
+    ({ version } = await response.json());
+  } catch (error) {
+    console.warn('拡張のビルド情報を取得できませんでした', error);
+    return false;
+  }
+  if (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version)) return false;
+  // sessionはWorkerの休止では残り、拡張の再読み込みでは消える。
+  const { speakerBuildVersion } = await chrome.storage.session.get('speakerBuildVersion');
+  if (speakerBuildVersion && speakerBuildVersion !== version) {
+    reloading = true;
+    chrome.runtime.reload();
+    return true;
+  }
+  if (!speakerBuildVersion) await chrome.storage.session.set({ speakerBuildVersion: version });
+  return false;
+}
+async function injectPanels() {
+  const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
+  // Chrome Web Storeなど、権限があっても注入できないページや閉じたタブはスキップする。
+  await Promise.allSettled(tabs.map(tab => chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['panel.js'] })));
+}
+function scheduleConfigure(checkUpdate = false) {
+  configuration = configuration.catch(() => {}).then(async () => {
+    if (reloading || (checkUpdate && await reloadIfUpdated())) return;
+    await configure();
+  });
   return configuration;
 }
 async function broadcast(state) {
@@ -76,9 +107,13 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   return true;
 });
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
-chrome.runtime.onInstalled.addListener(details => { if (details.reason === 'install') void chrome.runtime.openOptionsPage(); void scheduleConfigure().catch(console.error); });
-chrome.runtime.onStartup.addListener(() => { void scheduleConfigure(); });
+chrome.runtime.onInstalled.addListener(details => {
+  if (details.reason === 'install') void chrome.runtime.openOptionsPage();
+  void injectPanels().catch(console.error);
+  void scheduleConfigure(true).catch(console.error);
+});
+chrome.runtime.onStartup.addListener(() => { void scheduleConfigure(true).catch(console.error); });
 // Offscreen自体が失われた場合も、閲覧ページの操作を待たずに復旧する。
-chrome.alarms.onAlarm.addListener(() => { void scheduleConfigure().catch(console.error); });
+chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'speaker-recover') void scheduleConfigure(true).catch(console.error); });
 void chrome.alarms.create('speaker-recover', { periodInMinutes: 1 });
-void scheduleConfigure().catch(console.error);
+void scheduleConfigure(true).catch(console.error);

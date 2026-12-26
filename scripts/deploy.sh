@@ -77,3 +77,8 @@ docker builder prune -f --filter until=168h || echo "古いビルドキャッシ
 sleep 5
 docker compose "${COMPOSE_ARGS[@]}" logs --tail=30 server
 echo "ログを追うには: docker --context $CONTEXT_NAME compose ${COMPOSE_ARGS[*]} logs -f server"
+
+# Chrome拡張も同じLinux端末に読み込み済みの場合だけ、登録済みのディレクトリを更新する。
+if [[ -n "${SMART_SPEAKER_CHROME_EXTENSION_DIR:-}" ]]; then
+  ./scripts/deploy-extension.sh "$production_docker_host" "$SMART_SPEAKER_CHROME_EXTENSION_DIR"
+fi
