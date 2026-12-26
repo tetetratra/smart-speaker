@@ -13,3 +13,5 @@ package-lock.json
 web/dist
 data
 vendor
+
+/web/public/chrome-extension/

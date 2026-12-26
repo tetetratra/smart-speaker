@@ -55,6 +55,12 @@ RTC_ICE_ADVERTISE_IPS="$(
 )"
 export RTC_ICE_ADVERTISE_IPS
 
+# Composeと同じ.envを使って公開先を一度設定すれば、各端末へ個別配布する必要がない。
+extension_origin="$(docker compose "${COMPOSE_ARGS[@]}" config --environment | sed -n 's/^SMART_SPEAKER_EXTENSION_ORIGIN=//p')"
+if [[ -n "$extension_origin" ]]; then
+  npm run package:extension -- "$extension_origin"
+fi
+
 current_context="$(docker context show)"
 restore_context() {
   docker context use "$current_context"

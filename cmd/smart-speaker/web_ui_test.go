@@ -100,3 +100,40 @@ func TestHTTPServerSendsDeployedFrontendVersionOnEveryConnection(t *testing.T) {
 		}
 	}
 }
+
+func TestWebUIServesChromeExtensionRelease(t *testing.T) {
+	dir := frontendFixture(t)
+	if err := os.MkdirAll(filepath.Join(dir, "chrome-extension"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for file, content := range map[string]string{"speaker.crx": "fixture-crx", "updates.xml": "<gupdate/>", "version.json": "{}"} {
+		if err := os.WriteFile(filepath.Join(dir, "chrome-extension", file), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	if _, err := registerWebUI(mux, dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"speaker.crx", "updates.xml", "version.json", "missing.crx"} {
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/chrome-extension/"+file, nil))
+		if file == "missing.crx" {
+			if response.Code != http.StatusNotFound {
+				t.Fatal(response.Code)
+			}
+			continue
+		}
+		if response.Code != http.StatusOK {
+			t.Fatal(response.Code)
+		}
+		if file == "speaker.crx" {
+			if response.Header().Get("Content-Type") != "application/x-chrome-extension" {
+				t.Fatal(response.Header())
+			}
+		}
+		if file != "speaker.crx" && response.Header().Get("Cache-Control") != "no-cache" {
+			t.Fatal(response.Header())
+		}
+	}
+}
