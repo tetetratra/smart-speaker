@@ -61,8 +61,7 @@ type Config struct {
 func New(cfg Config) *Registry {
 	var entries []entry
 
-	progressSpeech := progressspeech.Tool{}
-	toolEntries := []entry{{def: progressSpeech.Definition(), handler: progressSpeech}}
+	var toolEntries []entry
 	for _, board := range []struct {
 		store  *whiteboard.Store
 		target whiteboard.Target
@@ -76,6 +75,8 @@ func New(cfg Config) *Registry {
 		tool := &whiteboard.Tool{Store: board.store}
 		toolEntries = append(toolEntries, entry{def: tool.Definition(), handler: tool})
 	}
+	progressSpeech := progressspeech.Tool{}
+	toolEntries = append(toolEntries, entry{def: progressSpeech.Definition(), handler: progressSpeech})
 	if cfg.History != nil {
 		t := &conversation.QueryTool{History: cfg.History}
 		toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})

@@ -52,7 +52,7 @@ purifier.addHook('uponSanitizeAttribute', (_node, data) => {
   }
 })
 
-export default function HtmlBoard({ html, theme }: { html: string; theme?: ThemeMode }) {
+export default function HtmlBoard({ html, theme, label }: { html: string; theme?: ThemeMode; label: string }) {
   const portrait = useSyncExternalStore(subscribeOrientation, isPortrait)
   const srcDoc = useMemo(() => {
     const content = purifier.sanitize(html, {
@@ -75,5 +75,5 @@ export default function HtmlBoard({ html, theme }: { html: string; theme?: Theme
   }, [html, theme, portrait])
 
   // allow-same-origin や allow-scripts は指定しない。親のDOM・ストレージへ到達できない。
-  return <iframe className="live-html-board" title="ホワイトボードのHTML" sandbox="" referrerPolicy="no-referrer" srcDoc={srcDoc} />
+  return <iframe className="live-html-board" title={`${label}のHTML`} sandbox="" referrerPolicy="no-referrer" srcDoc={srcDoc} />
 }

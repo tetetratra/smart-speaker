@@ -65,6 +65,7 @@ func TestBuiltinTagsThroughActionListAndDetails(t *testing.T) {
 		}
 	}
 	check("set_whiteboard", []string{"ホワイトボード"})
+	check("set_widget", []string{"ウィジェット"})
 	check("list_actions", []string{"システム", "アクション"})
 	check("browser_snapshot", []string{"ブラウザ"})
 	check(custom.Name, []string{"ホワイトボード"})

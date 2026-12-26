@@ -2,7 +2,7 @@ import React, { useMemo } from 'react'
 import { settingsMode as getSettingsMode } from '../features/conversation/settingsMode'
 import { ConversationHistoryList } from '../features/whiteboard/ConversationHistoryList'
 import { userHistoryEntries } from '../features/whiteboard/userHistory'
-import { Whiteboard } from '../features/whiteboard/Whiteboard'
+import { BoardArea } from '../features/whiteboard/Whiteboard'
 import type { WhiteboardState } from '../features/whiteboard/useWhiteboard'
 import type { ThemeMode } from '../features/theme/useTheme'
 import { SpeechBubble } from '../features/conversation/SpeechBubble'
@@ -20,9 +20,10 @@ export function LiveScreen(props: {
   wakeMode: WakeModeState
   navigate: (screen: Screen) => void
   whiteboard: WhiteboardState
+  widget: WhiteboardState
   theme?: ThemeMode
 }) {
-  const { session, connect, selectDisplay, wakeMode, navigate, whiteboard, theme } = props
+  const { session, connect, selectDisplay, wakeMode, navigate, whiteboard, widget, theme } = props
   const bubble = bubbleOf(session)
   const userHistory = useMemo(() => userHistoryEntries(session.records.values()), [session.records])
   const connected = session.connection === 'online'
@@ -43,7 +44,7 @@ export function LiveScreen(props: {
       <div className="live-main">
         <div className="live-left">
           <ConversationHistoryList tools={userHistory} pastTools={[]} compact />
-          <Whiteboard board={whiteboard} theme={theme} />
+          <BoardArea widget={widget} whiteboard={whiteboard} theme={theme} />
           <SpeechBubble bubble={bubble} speaking={session.speaking && session.mic !== 'detecting'} />
         </div>
         <div className="live-right">

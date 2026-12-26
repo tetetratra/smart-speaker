@@ -115,3 +115,29 @@ func TestHTMLBoardKeepsOriginalAndReplacesExistingBlocks(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestWidgetUsesSameBlockDefinitionAndValidation(t *testing.T) {
+	board, _ := NewStore("", WhiteboardTarget)
+	widget, _ := NewStore("", WidgetTarget)
+	boardTool, widgetTool := &Tool{Store: board}, &Tool{Store: widget}
+	if widgetTool.Name() != "set_widget" || boardTool.Name() != "set_whiteboard" || widget.ScreenSetting().StateType != "widget" {
+		t.Fatal(widgetTool.Name(), boardTool.Name(), widget.ScreenSetting().StateType)
+	}
+	boardParams, _ := json.Marshal(boardTool.Definition()["parameters"])
+	widgetParams, _ := json.Marshal(widgetTool.Definition()["parameters"])
+	if string(boardParams) != string(widgetParams) {
+		t.Fatal("引数の定義が異なります")
+	}
+	for _, tool := range []*Tool{boardTool, widgetTool} {
+		if _, err := tool.Run(t.Context(), map[string]any{"blocks": []any{map[string]any{"type": "html", "html": `<p>$x^2$</p>`}}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tool.Run(t.Context(), map[string]any{"blocks": []any{map[string]any{"type": "html", "html": ""}}}); err == nil {
+			t.Fatal("空HTMLが受理されました")
+		}
+		got := string(tool.Store.ScreenSetting().Snapshot()["blocks"].(json.RawMessage))
+		if !strings.Contains(got, "$x^2$") {
+			t.Fatal(got)
+		}
+	}
+}
