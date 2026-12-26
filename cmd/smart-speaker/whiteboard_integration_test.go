@@ -24,7 +24,7 @@ import (
 func TestWhiteboardToolAndScheduleUseExistingChatConnection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	board, err := whiteboard.NewStore(filepath.Join(t.TempDir(), "whiteboard.json"))
+	board, err := whiteboard.NewStore(filepath.Join(t.TempDir(), "whiteboard.json"), whiteboard.WhiteboardTarget)
 	if err != nil {
 		t.Fatal(err)
 	}

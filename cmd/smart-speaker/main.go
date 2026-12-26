@@ -121,7 +121,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	services.Whiteboard, err = whiteboard.NewStore(cfg.WhiteboardStorePath)
+	services.Whiteboard, err = whiteboard.NewStore(cfg.WhiteboardStorePath, whiteboard.WhiteboardTarget)
+	if err != nil {
+		log.Fatal(err)
+	}
+	services.Widget, err = whiteboard.NewStore(cfg.WidgetStorePath, whiteboard.WidgetTarget)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -312,6 +316,7 @@ func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *reg
 		TTS:        services.TTS,
 		Theme:      services.Theme,
 		Whiteboard: services.Whiteboard,
+		Widget:     services.Widget,
 		Displays:   services.Displays,
 		Schedules:  services.Schedules,
 		Memory:     memoryStore,

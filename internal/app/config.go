@@ -23,6 +23,7 @@ type Config struct {
 	WakeModeStorePath                                   string
 	ThemeStorePath                                      string
 	WhiteboardStorePath                                 string
+	WidgetStorePath                                     string
 	APIKey                                              string
 	ScheduleStorePath                                   string
 	ActionStorePath                                     string
@@ -300,6 +301,7 @@ func buildConfig(file configFile, getenv func(string) string) (Config, error) {
 		WakeModeStorePath:       stringOr(file.Wake.StorePath, filepath.Join(dataDir, "wake-mode.json")),
 		ThemeStorePath:          filepath.Join(dataDir, "theme.json"),
 		WhiteboardStorePath:     filepath.Join(dataDir, "whiteboard.json"),
+		WidgetStorePath:         filepath.Join(dataDir, "widget.json"),
 		ScheduleStorePath:       stringOr(file.Schedules.StorePath, filepath.Join(dataDir, "schedules.json")),
 		ActionStorePath:         stringOr(file.Actions.StorePath, filepath.Join(dataDir, "actions.json")),
 		ConversationHistoryPath: filepath.Join(dataDir, "conversation-history.json"),
