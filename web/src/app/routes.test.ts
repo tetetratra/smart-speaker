@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isWhiteboardPath, screenFromLocation, screenURL } from './routes.ts'
+import { screenFromLocation, screenURL } from './routes.ts'
 
 test('?ui= の値から画面を決める', () => {
   assert.equal(screenFromLocation('?ui=memory', '/'), 'memory')
@@ -31,11 +31,10 @@ test('画面の URL を作るとき ui 以外のクエリを残す', () => {
   assert.equal(screenURL('live', '?debug=1&ui=schedules'), '/?debug=1')
 })
 
-test('ホワイトボード専用画面はパスだけで開き、通常画面の切替先にはしない', () => {
-  assert.equal(isWhiteboardPath('/whiteboard'), true)
-  assert.equal(isWhiteboardPath('/whiteboard/'), true)
-  for (const path of ['/', '/whiteboards', '/whiteboard/other', '/settings']) {
-    assert.equal(isWhiteboardPath(path), false)
-  }
+test('旧画面に既存ナビゲーションから移動できる。専用ホワイトボード画面は廃止', () => {
+  assert.equal(screenFromLocation('?ui=legacy', '/'), 'legacy')
+  assert.equal(screenURL('legacy', '?ui=settings'), '/?ui=legacy')
+  assert.equal(screenURL('live', '?ui=legacy'), '/')
+  assert.equal(screenFromLocation('', '/whiteboard'), 'live')
   assert.equal(screenFromLocation('?ui=whiteboard', '/'), 'live')
 })

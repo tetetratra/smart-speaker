@@ -21,8 +21,8 @@ export function PageLayout({ onBack, children }: { onBack: () => void; children:
   return (
     <div className="page-layout">
       <nav ref={menu} className="page-layout-navigation" aria-label="各画面への移動" onScroll={event => { menuScrollLeft.current = event.currentTarget.scrollLeft }}>
-        <button className="page-layout-back" onClick={() => go(onBack)}>app画面</button>
-        {([['settings', '設定画面'], ['history', '会話履歴'], ['usage', 'AI利用量'], ['memory', 'メモリ'], ['actions', 'アクション'], ['schedules', 'スケジュール'], ['shell', 'シェル実行環境']] as const).map(([screen, label]) => (
+        <button className="page-layout-back" onClick={() => go(onBack)}>アプリ画面</button>
+        {([['legacy', 'アプリ画面（旧）'], ['settings', '設定画面'], ['history', '会話履歴'], ['usage', 'AI利用量'], ['memory', 'メモリ'], ['actions', 'アクション'], ['schedules', 'スケジュール'], ['shell', 'シェル実行環境']] as const).map(([screen, label]) => (
           <button key={screen} className="page-layout-back" onClick={() => go(() => navigate(screen))}>{label}</button>
         ))}
       </nav>

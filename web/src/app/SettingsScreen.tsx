@@ -109,9 +109,6 @@ export function SettingsScreen(props: {
         <SettingsSection title="MCPサーバー">
           <MCPServerList />
         </SettingsSection>
-        <SettingsSection title="表示専用画面">
-          <a className="settings-link" href="/whiteboard">ホワイトボード専用画面を開く</a>
-        </SettingsSection>
       </div>
     </PageLayout>
   )

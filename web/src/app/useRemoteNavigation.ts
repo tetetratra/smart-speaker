@@ -32,7 +32,7 @@ export function useRemoteNavigation(screen: Screen, goLive: () => void) {
     const root = document.getElementById('root')
     if (!root) return
     const elements = candidates(root)
-    focus(screen === 'live' && liveFocus.current && elements.includes(liveFocus.current)
+    focus((screen === 'live' || screen === 'legacy') && liveFocus.current && elements.includes(liveFocus.current)
       ? liveFocus.current : defaultTarget(elements))
   }, [screen])
 
@@ -44,7 +44,7 @@ export function useRemoteNavigation(screen: Screen, goLive: () => void) {
       document.documentElement.classList.remove('remote-navigation')
     }
     const onFocus = (event: FocusEvent) => {
-      if (screen === 'live' && event.target instanceof HTMLElement && event.target.closest('.live-frame')) liveFocus.current = event.target
+      if ((screen === 'live' || screen === 'legacy') && event.target instanceof HTMLElement && event.target.closest('[data-app-screen]')) liveFocus.current = event.target
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229

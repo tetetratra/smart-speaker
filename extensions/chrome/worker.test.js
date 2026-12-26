@@ -37,10 +37,10 @@ test('Worker再生成後は既存Offscreenを使い、OFFと接続先変更後�
  const home=(sender)=>new Promise(resolve=>events.message({target:'speaker-worker',action:'home'},{id:'id',...sender},resolve));
  values.serverURL='http://server-b.test:8081';
  assert.ok((await home({tab:{id:42}})).result);
- assert.deepEqual(calls.at(-1),{id:42,url:'http://server-b.test:8081/whiteboard'});
+ assert.deepEqual(calls.at(-1),{id:42,url:'http://server-b.test:8081/'});
  values.serverURL='https://server-b.test/';
  assert.ok((await home({tab:{id:17}})).result);
- assert.deepEqual(calls.at(-1),{id:17,url:'https://server-b.test/whiteboard'});
+ assert.deepEqual(calls.at(-1),{id:17,url:'https://server-b.test/'});
  const count=calls.length;
  values.serverURL='';
  assert.ok((await home({tab:{id:17}})).result);

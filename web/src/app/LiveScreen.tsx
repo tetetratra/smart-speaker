@@ -10,6 +10,7 @@ import { TextMessageForm } from '../features/conversation/TextMessageForm'
 import { bubbleOf, type SessionState } from '../features/conversation/sessionReducer'
 import type { WakeModeState } from '../features/wakemode/useWakeMode'
 import type { Screen } from './routes'
+import { characterTapActions } from './characterTapActions'
 import './LiveScreen.css'
 
 // メイン画面。ホワイトボード・吹き出し・操作ボタン・キャラクターエリアを並べる。
@@ -26,21 +27,10 @@ export function LiveScreen(props: {
   const { session, connect, selectDisplay, wakeMode, navigate, whiteboard, widget, theme } = props
   const bubble = bubbleOf(session)
   const userHistory = useMemo(() => userHistoryEntries(session.records.values()), [session.records])
-  const connected = session.connection === 'online'
-  const offline = session.connection === 'offline'
-  const self = session.displays.find((display) => display.self)
-  const active = connected && self?.active === true
-  // 未接続、非選択、会話の受付状態の順で設定ボタンの背景を決める。
   const settingsMode = getSettingsMode(session, wakeMode.mode)
-  const canSelect = connected && self !== undefined && !self.active
-  const canWake = offline || (connected && wakeMode.mode?.required === true && !wakeMode.mode.awake)
-  const handleCharacterTap = () => {
-    if (offline) connect()
-    if (canSelect) selectDisplay(self.name)
-    if (canWake) void wakeMode.wake()
-  }
+  const { canWake, canSelect, handleCharacterTap } = characterTapActions(session, connect, selectDisplay, wakeMode)
   return (
-    <div className="live-frame">
+    <div className="live-frame" data-app-screen>
       <div className="live-main">
         <div className="live-left">
           <ConversationHistoryList tools={userHistory} pastTools={[]} compact />
