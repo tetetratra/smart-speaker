@@ -151,7 +151,7 @@ export function pageOperation(action, args, connection, deadline) {
       nodes.set(ref, element);
       return { ref, role: element.getAttribute('role') || element.tagName.toLowerCase(),
         name: (element.getAttribute('aria-label') || element.getAttribute('alt') || element.innerText || element.getAttribute('placeholder') || '').slice(0, 180),
-        value: element.type === 'password' ? undefined : element.value?.slice(0, 200), disabled: element.disabled || undefined };
+        value: element.type === 'password' || typeof element.value !== 'string' ? undefined : element.value.slice(0, 200), disabled: element.disabled || undefined };
     });
     store.nodes = nodes;
     return { url: location.href, title: document.title, document: store.document,
