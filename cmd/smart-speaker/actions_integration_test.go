@@ -81,7 +81,7 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 			args["name"], args["description"], args["parameters"], args["ai_callable"] = "ai_note", "確認用の表示", `{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}`, true
 			args["script"] = `return set_whiteboard({content:args.text});`
 			if step == 2 {
-				args["script"] = `set_whiteboard({content:args.text}); return navigate_screen({screen:"actions"});`
+				args["script"] = `set_whiteboard({content:args.text}); return set_whiteboard({content:"2つ目の表示"});`
 			}
 		case 1, 3:
 			name = "ai_note"
@@ -140,7 +140,7 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 	if err := gw.Deliver(ctx, types.ConversationInput{Role: types.RoleSystem, Source: "test", Record: types.ConversationRecord{Text: "アクションを作成、実行、更新、削除してください"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}}); err != nil {
 		t.Fatal(err)
 	}
-	var before, after, navigated, finished bool
+	var before, after, second, finished bool
 	for !finished {
 		select {
 		case input := <-inputs:
@@ -155,10 +155,8 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 				if record.TextRecord().Text != "" {
 					before = before || strings.Contains(record.TextRecord().Text, "作成")
 					after = after || strings.Contains(record.TextRecord().Text, "更新")
+					second = second || strings.Contains(record.TextRecord().Text, "2つ目の表示")
 				}
-			}
-			if record.Source == "navigate_screen" {
-				navigated = strings.Contains(record.TextRecord().Text, `"screen":"actions"`)
 			}
 			if record.Source == types.BrainSource {
 				finished = true
@@ -167,8 +165,8 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 			t.Fatal("頭脳AIの処理が完了しません")
 		}
 	}
-	if !before || !after || !navigated || len(store.List()) != 0 {
-		t.Fatal(before, after, navigated, store.List())
+	if !before || !after || !second || len(store.List()) != 0 {
+		t.Fatal(before, after, second, store.List())
 	}
 }
 

@@ -16,10 +16,9 @@ import (
 )
 
 func TestRegistryRegistersCoreTools(t *testing.T) {
-	reg := New(Config{Navigate: func(context.Context, string) error { return nil }})
-	assertRegistered(t, reg, "navigate_screen")
+	reg := New(Config{})
 
-	for _, name := range []string{"write_diary", "aircon_control", "light_control", "blind_control", "switchbot_control_device"} {
+	for _, name := range []string{"navigate_screen", "write_diary", "aircon_control", "light_control", "blind_control", "switchbot_control_device"} {
 		if _, ok := reg.Handlers()[name]; ok {
 			t.Fatalf("%s should not be registered", name)
 		}

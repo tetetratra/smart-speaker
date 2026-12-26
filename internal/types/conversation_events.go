@@ -94,8 +94,3 @@ type EventScheduleTrigger struct {
 
 func (EventConversationDelivery) isEvent() {}
 func (EventScheduleTrigger) isEvent()      {}
-
-// EventScreenNavigation は接続中のブラウザに画面切替を依頼する。履歴から再生しない。
-type EventScreenNavigation struct{ Screen string }
-
-func (EventScreenNavigation) isEvent() {}

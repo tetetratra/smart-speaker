@@ -10,7 +10,7 @@ import { MemoryScreen } from '../features/memory/MemoryScreen'
 import { ActionScreen } from '../features/actions/ActionScreen'
 import { ScheduleScreen } from '../features/schedules/ScheduleScreen'
 import { defaultPlaybackVolumeLevel, playbackVolumeGains, usePlaybackVolume } from '../plugins/playbackvolume/usePlaybackVolume'
-import { screenFromMessage, useScreen } from './routes'
+import { useScreen } from './routes'
 import { LiveScreen } from './LiveScreen'
 import { ConversationHistoryScreen } from '../features/conversation/ConversationHistoryScreen'
 import { SettingsScreen } from './SettingsScreen'
@@ -18,17 +18,12 @@ import { ShellInspectorScreen } from '../plugins/shell/ShellInspectorScreen'
 import { useRemoteNavigation } from './useRemoteNavigation'
 
 // App は画面をまたいで生きる状態（音声接続・まどろみ・テーマ・再生音量）を持ち、機能どうしをつなぐ。
-// 再生音量を音声接続の音量へ、受信メッセージを画面の切り替えへつなぐ。
+// 再生音量を音声接続の音量へ、受信メッセージを各機能へつなぐ。
 export function App() {
   const [screen, navigate] = useScreen()
   const menuScrollLeft = useRef(0)
   const { listen, receive } = useMessageListeners()
-  const onMessage = useCallback((message: unknown) => {
-    receive(message)
-    const next = screenFromMessage(message)
-    if (next) navigate(next)
-  }, [receive, navigate])
-  const voice = useVoiceSession(playbackVolumeGains[defaultPlaybackVolumeLevel], onMessage)
+  const voice = useVoiceSession(playbackVolumeGains[defaultPlaybackVolumeLevel], receive)
   const screenConnection = { listen, send: voice.send, connected: voice.state.connection === 'online' }
   const theme = useTheme(screenConnection)
   const whiteboard = useWhiteboard(listen)

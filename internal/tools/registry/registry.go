@@ -13,7 +13,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/events"
 	"github.com/tetetratra/smart-speaker/internal/features/historyimage"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
-	"github.com/tetetratra/smart-speaker/internal/features/navigation"
 	"github.com/tetetratra/smart-speaker/internal/features/progressspeech"
 	"github.com/tetetratra/smart-speaker/internal/features/reminders"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
@@ -42,7 +41,6 @@ type entry struct {
 // Config はツールの生成に必要な設定を持ちます。
 type Config struct {
 	AppContext context.Context
-	Navigate   func(context.Context, string) error
 	Actions    *actions.Runtime
 	WakeMode   *wakemode.Store
 	Theme      *theme.Store
@@ -71,10 +69,6 @@ func New(cfg Config) *Registry {
 	toolEntries := []entry{
 		{def: whiteboardTool.Definition(), handler: whiteboardTool},
 		{def: progressSpeech.Definition(), handler: progressSpeech},
-	}
-	if cfg.Navigate != nil {
-		t := &navigation.Tool{Send: cfg.Navigate}
-		toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 	}
 	if cfg.History != nil {
 		t := &conversation.QueryTool{History: cfg.History}
