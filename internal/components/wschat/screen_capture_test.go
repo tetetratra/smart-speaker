@@ -108,9 +108,9 @@ func TestCaptureUsesNewestPermittedSafariAndOnlyCurrentRequest(t *testing.T) {
 	// 次の呼び出しでは許可済みの旧接続が選ばれる。
 	go func() { resultCh <- invoke() }()
 	request = read(old)
-	send(old, map[string]any{"type": "screen_capture_result", "request_id": request["request_id"], "error": "timeout"})
-	if result := <-resultCh; len(result.ImageURLs) != 0 || !strings.Contains(string(result.Output), "error") {
-		t.Fatal("取得失敗時に画像が返った")
+	send(old, map[string]any{"type": "screen_capture_result", "request_id": request["request_id"], "error": "frame_timeout"})
+	if result := <-resultCh; len(result.ImageURLs) != 0 || !strings.Contains(string(result.Output), "時間切れ") {
+		t.Fatal("取得失敗時の詳細が返らなかった、または画像が返った")
 	}
 	permission(old, false)
 	if result := invoke(); !strings.Contains(string(result.Output), "error") {
