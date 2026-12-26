@@ -1,0 +1,29 @@
+.board-home-screen {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  padding: 6px;
+}
+.board-home-settings {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 10;
+  appearance: none;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--live-line-strong);
+  border-radius: 50%;
+  background: var(--live-panel);
+  color: var(--live-text);
+  font: 24px/1 system-ui, sans-serif;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+/* 同じページでWeb側が音声を担当しているときは、拡張の表示だけを隠す。
+   音声状態を知らせる拡張のホストは残すため、拡張の復旧後は自動的に切り替わる。 */
+html:has(.app-local-speaker-panel) > #smart-speaker-extension {
+  display: none !important;
+}

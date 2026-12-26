@@ -105,7 +105,7 @@ async function handle(message, sender) {
   }
   if (message.action === 'home' && sender.tab?.id) {
     const { serverURL } = await chrome.storage.local.get('serverURL');
-    if (serverURL) await chrome.tabs.update(sender.tab.id, { url: new URL('/whiteboard', serverURL).href });
+    if (serverURL) await chrome.tabs.update(sender.tab.id, { url: new URL('/', serverURL).href });
     return {};
   }
   throw new Error('許可されていない操作です');
