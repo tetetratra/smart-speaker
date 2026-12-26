@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { resolve, dirname, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir, tmpdir } from 'node:os';
+import { releaseFiles as files } from './releaseFiles.mjs';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const root = resolve(directory, '../..');
@@ -36,8 +37,6 @@ const publicKey = createPublicKey(await readFile(keyPath)).export({ type:'spki',
 const id = createHash('sha256').update(publicKey).digest('hex').slice(0,32).replace(/[0-9a-f]/g, n => String.fromCharCode(97 + parseInt(n,16)));
 if (previous && previous.id !== id) throw new Error('前回と異なる署名鍵です');
 await import('./build.mjs');
-// 実際に配布するファイルだけをパックする。テスト・ソース・ビルドツールは含めない。
-const files = ['manifest.json','worker.js','src/browser.js','offscreen.html','options.html','options.js','voice.js','panel.js'];
 const hash=createHash('sha256').update(updateURL);
 for (const file of files) hash.update(file).update('\0').update(await readFile(resolve(directory,file))).update('\0');
 const digest=hash.digest('hex');
