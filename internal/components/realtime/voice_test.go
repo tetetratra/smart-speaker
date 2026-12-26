@@ -102,7 +102,7 @@ func TestRecentConversationDoesNotAddQuietNotice(t *testing.T) {
 	s := newTestStage(t)
 	s.lastTalk = time.Now().Add(-time.Minute)
 	startVoice(t, s, "u")
-	if !strings.Contains(s.voiceNotes(s.voice), conversation.TimeNotice(s.voice.requestedAt)) {
+	if !strings.Contains(s.voiceNotes(s.voice), conversation.TimeNotice(s.voice.latest().requestedAt)) {
 		t.Fatal("現在日時の通知がありません")
 	}
 	if strings.Contains(s.voiceNotes(s.voice), "空いています") {

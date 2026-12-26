@@ -143,7 +143,7 @@ func TestVADRejectsOldProviderSpeechBeforeNextPeerAudio(t *testing.T) {
 			}
 			s.serverEvent(ctx, []byte(`{"type":"input_audio_buffer.cleared"}`))
 			s.serverEvent(ctx, []byte(`{"type":"input_audio_buffer.speech_started","item_id":"new"}`))
-			if !s.speaking || s.voice.itemID != "new" {
+			if !s.speaking || s.voice.latest().itemID != "new" {
 				t.Fatal("確認後の新しい発話を受け取れませんでした")
 			}
 		})

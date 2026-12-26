@@ -13,18 +13,23 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
+// voicePart は Realtime が一つの発話区間に割り当てた item_id と、その非同期の文字起こし。
+type voicePart struct {
+	itemID          string
+	committed       bool
+	transcriptReady bool
+	transcript      string
+	requestedAt     time.Time
+}
+
 type voiceTurn struct {
-	itemID            string
+	parts             []voicePart // 同じ端末が判断の配送前に話し足した区間（発話順）。
 	ctx               context.Context
 	cancel            context.CancelFunc
 	generation        types.GenerationID
 	peerID            string
 	selectionRevision uint64
 	paused, done      bool
-	committed         bool
-	transcriptReady   bool
-	transcript        string
-	requestedAt       time.Time
 }
 type decisionDone struct {
 	turn       *voiceTurn
@@ -40,23 +45,78 @@ func (s *stage) cancelVoice() {
 	}
 }
 
+// startVoiceTurn は旧区間だけへの判断を取り消すが、まだ配送していない音声の内容は引き継ぐ。
+func (s *stage) startVoiceTurn(ctx context.Context, itemID string) {
+	p := &voiceTurn{generation: s.cfg.Generation.Current(), paused: s.hasPendingOutput()}
+	if old := s.voice; s.voiceCurrent() && old.latest().committed && !old.done {
+		p.parts = old.parts
+		p.paused = p.paused || old.paused
+	}
+	p.parts = append(p.parts, voicePart{itemID: itemID})
+	s.cancelVoice()
+	p.ctx, p.cancel = context.WithCancel(ctx)
+	if s.cfg.Display != nil {
+		p.peerID, p.selectionRevision = s.cfg.Display.ActiveSelection()
+	}
+	s.voice = p
+}
+
+func (p *voiceTurn) latest() *voicePart { return &p.parts[len(p.parts)-1] }
+
+func (p *voiceTurn) part(itemID string) *voicePart {
+	if p == nil {
+		return nil
+	}
+	for i := range p.parts {
+		if p.parts[i].itemID == itemID {
+			return &p.parts[i]
+		}
+	}
+	return nil
+}
+
+// fullTranscript は区間の完了通知の到着順ではなく、発話順で判断・保存する本文を作る。
+func (p *voiceTurn) fullTranscript() (string, bool) {
+	var parts []string
+	for _, part := range p.parts {
+		if !part.committed || !part.transcriptReady {
+			return "", false
+		}
+		if part.transcript != "" {
+			parts = append(parts, part.transcript)
+		}
+	}
+	return strings.Join(parts, "\n"), true
+}
+
+func (p *voiceTurn) transcriptionTimedOut(now time.Time) bool {
+	for _, part := range p.parts {
+		if part.committed && !part.transcriptReady && now.Sub(part.requestedAt) > 10*time.Second {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *stage) requestVoiceReply() {
 	p := s.voice
-	if p == nil || !s.voiceCurrent() || p.done || p.committed {
+	if p == nil || !s.voiceCurrent() || p.done || p.latest().committed {
 		return
 	}
-	p.committed = true
-	p.requestedAt = time.Now()
+	part := p.latest()
+	part.committed = true
+	part.requestedAt = time.Now()
 	s.decideVoice()
 }
 
 func (s *stage) transcriptionCompleted(ctx context.Context, e serverEvent) {
 	p := s.voice
-	if p == nil || !s.voiceCurrent() || p.itemID != e.ItemID || p.transcriptReady || p.done {
+	part := p.part(e.ItemID)
+	if part == nil || !s.voiceCurrent() || part.transcriptReady || p.done {
 		return
 	}
-	p.transcriptReady = true
-	p.transcript = strings.TrimSpace(e.Transcript)
+	part.transcriptReady = true
+	part.transcript = strings.TrimSpace(e.Transcript)
 	if e.Type == "conversation.item.input_audio_transcription.failed" {
 		p.done = true
 		s.cfg.Pause.Resume()
@@ -68,15 +128,19 @@ func (s *stage) transcriptionCompleted(ctx context.Context, e serverEvent) {
 
 func (s *stage) decideVoice() {
 	p := s.voice
-	if p == nil || !p.committed || !p.transcriptReady || p.done {
+	if p == nil || p.done {
 		return
 	}
-	if p.transcript == "" {
+	transcript, ready := p.fullTranscript()
+	if !ready {
+		return
+	}
+	if transcript == "" {
 		p.done = true
 		s.cfg.Pause.Resume()
 		return
 	}
-	history := s.decisionHistory(types.ConversationInput{Role: types.RoleUser, CreatedAt: p.requestedAt, Record: types.ConversationRecord{Text: p.transcript}})
+	history := s.decisionHistory(types.ConversationInput{Role: types.RoleUser, CreatedAt: p.latest().requestedAt, Record: types.ConversationRecord{Text: transcript}})
 	notes := s.voiceNotes(p)
 	if s.voiceDelivery != "" && s.voiceDelegated {
 		notes += "\n[委譲済]"
@@ -85,8 +149,7 @@ func (s *stage) decideVoice() {
 		notes += "\n" + detail
 	}
 	ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
-	transcript := p.transcript
-	origin := s.recordID(p.itemID)
+	origin := s.recordID(p.latest().itemID)
 	c := s.cfg.Decision
 	started := time.Now()
 	go func() {
@@ -149,14 +212,14 @@ func decisionHistoryLabel(role string) string {
 }
 
 func (s *stage) voiceNotes(p *voiceTurn) string {
-	notes := []string{conversation.TimeNotice(p.requestedAt)}
+	notes := []string{conversation.TimeNotice(p.latest().requestedAt)}
 	if p.paused {
 		notes = append(notes, "[このユーザーの話し始めで、アシスタントの読み上げを一時停止しました]")
 	}
 	if s.cfg.WakeMode == nil || !s.cfg.WakeMode.Snapshot().Awake {
 		if s.lastTalk.IsZero() {
 			notes = append(notes, "[前のやりとりから時間が空いています]")
-		} else if elapsed := p.requestedAt.Sub(s.lastTalk); elapsed >= s.cfg.QuietAfter {
+		} else if elapsed := p.latest().requestedAt.Sub(s.lastTalk); elapsed >= s.cfg.QuietAfter {
 			notes = append(notes, fmt.Sprintf("[前のやりとりから%d分空いています]", int(elapsed.Minutes())))
 		}
 	}
@@ -189,13 +252,13 @@ func (s *stage) decisionFinished(ctx context.Context, r decisionDone) {
 	result := r.result
 	s.reconnect = reconnectState{}
 	s.stopRetryTimer()
-	log.Printf("判断AI: reply=%t delegate=%t 所要=%s", result.Reply != "", result.Delegate, time.Since(p.requestedAt).Round(time.Millisecond))
+	log.Printf("判断AI: reply=%t delegate=%t 所要=%s", result.Reply != "", result.Delegate, time.Since(p.latest().requestedAt).Round(time.Millisecond))
 	if result.Delegate {
 		s.voiceDelegated = true
 	} else if result.Reply != "" {
 		s.voiceDelegated = false
 	}
-	recordID := s.recordID(p.itemID)
+	recordID := s.recordID(p.latest().itemID)
 	if result.Reply != "" || result.Delegate {
 		// 通知などの応答で先に世代を進めると、会話の進行へ配送中の返答が古いものとして捨てられる。
 		s.voiceDelivery = recordID

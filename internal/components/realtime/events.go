@@ -45,8 +45,8 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 		}
 		started := time.Now()
 		var elapsed *int64
-		if p := s.voice; p != nil && p.itemID == e.ItemID && !p.requestedAt.IsZero() {
-			started = p.requestedAt
+		if part := s.voice.part(e.ItemID); part != nil && !part.requestedAt.IsZero() {
+			started = part.requestedAt
 			ms := time.Since(started).Milliseconds()
 			elapsed = &ms
 		}
@@ -107,23 +107,17 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 
 		s.maybeRespond(ctx)
 	case "input_audio_buffer.speech_started":
-		if e.ItemID == "" || e.ItemID == s.awaitingInputCommit || (s.voice != nil && e.ItemID == s.voice.itemID) {
+		if e.ItemID == "" || e.ItemID == s.awaitingInputCommit || s.voice.part(e.ItemID) != nil {
 			return
 		}
-		s.cancelVoice()
-		voiceCtx, cancel := context.WithCancel(ctx)
-		p := &voiceTurn{itemID: e.ItemID, generation: s.cfg.Generation.Current(), ctx: voiceCtx, cancel: cancel, paused: s.hasPendingOutput()}
-		if s.cfg.Display != nil {
-			p.peerID, p.selectionRevision = s.cfg.Display.ActiveSelection()
-		}
-		s.voice = p
+		s.startVoiceTurn(ctx, e.ItemID)
 		s.awaitingInputCommit = e.ItemID
 		s.speaking = true
 		// 相槌なら以前の発話を続けるので、世代は進めず、読み上げだけ止める。
 		s.cfg.Pause.SpeechStarted()
 		s.emit(ctx, types.EventSpeechStart{})
 	case "input_audio_buffer.speech_stopped":
-		if s.voice == nil || e.ItemID != s.voice.itemID || !s.speaking {
+		if s.voice == nil || e.ItemID != s.voice.latest().itemID || !s.speaking {
 			return
 		}
 		s.speaking = false
