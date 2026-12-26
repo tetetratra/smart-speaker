@@ -43,7 +43,7 @@ func TestNamedReplyKeepsSenderAndTargetAcrossToolCall(t *testing.T) {
 	input := types.ConversationInput{ID: "external", Role: types.RoleUserPost, Sender: "検証AI", Record: types.ConversationRecord{Text: "作業を依頼する"}}
 	s.think(context.Background(), types.BrainRequest{RequestID: "named", Input: &input})
 	got := records(s)
-	if len(got) != 2 || !got[1].RetainTitleOnly || !got[1].UserAlreadyKnows || got[1].Sender != "brain" || got[1].Recipient != "検証AI" || got[1].TextRecord().Text != "受け付けた。\n## 参考\nあとで結果が届く。" || got[1].decision.Reference != "" {
+	if len(got) != 2 || !got[1].RetainTitleOnly || !got[1].UserAlreadyKnows || got[1].Title != "検証AI宛て" || got[1].Sender != "brain" || got[1].Recipient != "検証AI" || got[1].TextRecord().Text != "受け付けた。\n## 参考\nあとで結果が届く。" || got[1].decision.Reference != "" {
 		t.Fatal(got)
 	}
 	if got[1].RealtimeContext {
@@ -391,9 +391,9 @@ func TestThinkExplicitNoReply(t *testing.T) {
 		t.Fatal(got)
 	}
 	api.replies = []string{silentOutput}
-	s.think(context.Background(), types.BrainRequest{RequestID: "silent", GenerationID: s.cfg.Generation.Current()})
+	s.think(context.Background(), types.BrainRequest{RequestID: "silent", GenerationID: s.cfg.Generation.Current(), Tier: types.BrainTierLow})
 	got := records(s)[0]
-	if !got.UserAlreadyKnows || got.TextRecord().Text != "" || !got.decision.NoReply || got.decision.RequestID != "silent" {
+	if !got.UserAlreadyKnows || got.TextRecord().Text != "" || !got.decision.NoReply || got.decision.RequestID != "silent" || got.Title != "brain (low)" || got.Source != types.BrainSource {
 		t.Fatal(got)
 	}
 }
@@ -422,10 +422,17 @@ func TestProgressContinuesSameRequest(t *testing.T) {
 			light := &lightTool{}
 			s := testStage(t, api, light)
 			s.cfg.Executor = execution.New(map[string]tools.Handler{progressspeech.Name: progressspeech.Tool{}, light.Name(): light})
-			s.think(t.Context(), types.BrainRequest{RequestID: "progress", Input: &tc.input})
+			req := types.BrainRequest{RequestID: "progress", Input: &tc.input}
+			if tc.input.Source == types.RealtimeSource {
+				req.Tier = types.BrainTierMedium
+			}
+			s.think(t.Context(), req)
 			got := records(s)
 			var interim int
 			for _, r := range got {
+				if r.Role == types.RoleAgentReply && req.Tier == types.BrainTierMedium && (r.Title != "brain (medium)" || r.Source != types.BrainSource) {
+					t.Fatal(r)
+				}
 				if r.decision.Interim {
 					interim++
 					if r.TextRecord().Text != progress || r.decision.FollowUpOnSilence || r.Recipient != "" {
@@ -554,5 +561,25 @@ func TestModelSwitchKeepsHistoryCheckpointShape(t *testing.T) {
 	c, err := makeCheckpoint("endpoint", map[string]any{"model": "strong", "instructions": "変わった"}, rec, content)
 	if err != nil || a == c {
 		t.Fatal(a, c, err)
+	}
+}
+
+func TestReplyTitleUsesTierForSuccessAndError(t *testing.T) {
+	for _, tier := range []types.BrainTier{types.BrainTierLow, types.BrainTierMedium, types.BrainTierHigh, ""} {
+		for _, response := range []string{
+			`{"output":[{"type":"message","content":[{"type":"output_text","text":"{"recipient":null,"text":"確認しました。"}"}]}]}`,
+			"invalid JSON",
+		} {
+			s := testStage(t, &fakeAPI{replies: []string{response}}, &lightTool{})
+			s.think(t.Context(), types.BrainRequest{RequestID: "history-tier", Tier: tier})
+			got := records(s)
+			want := "brain"
+			if tier != "" {
+				want += " (" + string(tier) + ")"
+			}
+			if len(got) != 1 || got[0].Title != want || got[0].Source != types.BrainSource || got[0].Sender != types.BrainSource {
+				t.Fatalf("tier=%q response=%q records=%+v", tier, response, got)
+			}
+		}
 	}
 }
