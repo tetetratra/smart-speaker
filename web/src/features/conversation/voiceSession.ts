@@ -41,6 +41,7 @@ export function createVoiceSession(options: {
   // 常時稼働する利用者は、既定の10回制限の代わりに再試行間隔を指定できる。
   retryDelay?: (attempt: number) => number | undefined
   beforeConnect?: () => void
+  onConnectionEnd?: () => void
 }): VoiceSession {
   const retryDelay = options.retryDelay ?? ((attempt: number) => attempt > reconnectMaxAttempts ? undefined : reconnectInitialDelayMs * 2 ** (attempt - 1))
   const { onEvent, onRawMessage, beforeConnect, frontendVersion, onVersionMismatch } = options
@@ -115,6 +116,7 @@ export function createVoiceSession(options: {
 
   const session: VoiceSession = {
     connect() {
+      options.onConnectionEnd?.()
       socket?.close()
       stopPeer()
       // 接続ごとに一度だけ選ぶ。他端末へ切り替えられた後は奪い返さない。
@@ -135,6 +137,7 @@ export function createVoiceSession(options: {
             versionChecked = true
             // 開発用 Vite は ID を持たず、ビルド済み画面だけを更新対象にする。
             if (frontendVersion && message.version !== frontendVersion) {
+              options.onConnectionEnd?.()
               current.close()
               onVersionMismatch()
               return
@@ -172,6 +175,7 @@ export function createVoiceSession(options: {
           onEvent({ type: 'message', message })
         },
         onClose: () => {
+          options.onConnectionEnd?.()
           versionChecked = false
           audioStarted = false
           stopPeer()
@@ -193,6 +197,7 @@ export function createVoiceSession(options: {
       if (source === 'local' && socket && versionChecked) startPeer(socket)
     },
     disconnect() {
+      options.onConnectionEnd?.()
       socket?.close()
       socket = null
       versionChecked = false

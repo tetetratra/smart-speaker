@@ -148,7 +148,7 @@ func TestInspectorRefreshesForRealSyncAndAsyncShellCompletions(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	p.RegisterHTTP(mux)
-	wschat.NewStage(mux, nil, nil, "", screenupdates.Config{Watches: plugin.ResourceWatches([]plugin.Plugin{p})})
+	wschat.NewStage(mux, nil, nil, "", screenupdates.Config{Watches: plugin.ResourceWatches([]plugin.Plugin{p})}, nil)
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
