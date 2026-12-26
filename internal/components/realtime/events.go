@@ -121,13 +121,17 @@ func (s *stage) serverEvent(ctx context.Context, data []byte) {
 			return
 		}
 		s.speaking = false
+		s.voice.latest().stoppedAt = time.Now()
 		s.cfg.Pause.SpeechStopped(playbackpause.AutoResumeAfter)
 		s.emit(ctx, types.EventSpeechEnd{})
+		s.decideVoice()
 		s.maybeRespond(ctx)
 	case "input_audio_buffer.committed":
-		if e.ItemID != "" && e.ItemID == s.awaitingInputCommit {
-			s.awaitingInputCommit = ""
-			s.requestVoiceReply()
+		if e.ItemID != "" {
+			if e.ItemID == s.awaitingInputCommit {
+				s.awaitingInputCommit = ""
+			}
+			s.requestVoiceReply(e.ItemID)
 		}
 		s.maybeRespond(ctx)
 	case "conversation.item.added", "conversation.item.created":

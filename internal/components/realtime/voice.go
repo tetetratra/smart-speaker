@@ -19,17 +19,19 @@ type voicePart struct {
 	committed       bool
 	transcriptReady bool
 	transcript      string
+	failure         string
+	stoppedAt       time.Time
 	requestedAt     time.Time
 }
 
 type voiceTurn struct {
-	parts             []voicePart // 同じ端末が判断の配送前に話し足した区間（発話順）。
-	ctx               context.Context
-	cancel            context.CancelFunc
-	generation        types.GenerationID
-	peerID            string
-	selectionRevision uint64
-	paused, done      bool
+	parts                  []voicePart // 同じ端末が判断の配送前に話し足した区間（発話順）。
+	ctx                    context.Context
+	cancel                 context.CancelFunc
+	generation             types.GenerationID
+	peerID                 string
+	selectionRevision      uint64
+	paused, deciding, done bool
 }
 type decisionDone struct {
 	turn       *voiceTurn
@@ -48,7 +50,11 @@ func (s *stage) cancelVoice() {
 // startVoiceTurn は旧区間だけへの判断を取り消すが、まだ配送していない音声の内容は引き継ぐ。
 func (s *stage) startVoiceTurn(ctx context.Context, itemID string) {
 	p := &voiceTurn{generation: s.cfg.Generation.Current(), paused: s.hasPendingOutput()}
-	if old := s.voice; s.voiceCurrent() && old.latest().committed && !old.done {
+	if old := s.voice; s.voiceCurrent() && !old.done {
+		// 次の区間が始まっても、前の区間の確定通知は遅れて届きうる。
+		if old.latest().stoppedAt.IsZero() {
+			old.latest().stoppedAt = time.Now()
+		}
 		p.parts = old.parts
 		p.paused = p.paused || old.paused
 	}
@@ -76,34 +82,61 @@ func (p *voiceTurn) part(itemID string) *voicePart {
 }
 
 // fullTranscript は区間の完了通知の到着順ではなく、発話順で判断・保存する本文を作る。
-func (p *voiceTurn) fullTranscript() (string, bool) {
+func (p *voiceTurn) fullTranscript() (string, bool, bool) {
 	var parts []string
+	incomplete := false
 	for _, part := range p.parts {
+		if part.failure != "" {
+			incomplete = true
+			parts = append(parts, "["+part.failure+"]")
+			continue
+		}
 		if !part.committed || !part.transcriptReady {
-			return "", false
+			return "", false, false
 		}
 		if part.transcript != "" {
 			parts = append(parts, part.transcript)
 		}
 	}
-	return strings.Join(parts, "\n"), true
+	return strings.Join(parts, "\n"), true, incomplete
 }
 
-func (p *voiceTurn) transcriptionTimedOut(now time.Time) bool {
-	for _, part := range p.parts {
-		if part.committed && !part.transcriptReady && now.Sub(part.requestedAt) > 10*time.Second {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *stage) requestVoiceReply() {
+// expireTranscriptions は未着の区間だけを失敗とし、後続の正常な本文を待つ。
+func (s *stage) expireTranscriptions(now time.Time) {
 	p := s.voice
-	if p == nil || !s.voiceCurrent() || p.done || p.latest().committed {
+	if p == nil || p.done {
 		return
 	}
-	part := p.latest()
+	changed := false
+	for i := range p.parts {
+		part := &p.parts[i]
+		if part.failure != "" || part.committed && part.transcriptReady {
+			continue
+		}
+		deadlineStart := part.requestedAt
+		if !part.committed {
+			deadlineStart = part.stoppedAt
+		}
+		if deadlineStart.IsZero() || now.Sub(deadlineStart) <= 10*time.Second {
+			continue
+		}
+		part.failure = "文字起こしの確定が時間内に返りませんでした"
+		changed = true
+		if s.awaitingInputCommit == part.itemID {
+			s.awaitingInputCommit = ""
+		}
+	}
+	if changed {
+		s.decideVoice()
+	}
+}
+
+func (s *stage) requestVoiceReply(itemID string) {
+	p := s.voice
+	part := p.part(itemID)
+	if part == nil || !s.voiceCurrent() || p.done || part.committed || part.failure != "" {
+		return
+	}
 	part.committed = true
 	part.requestedAt = time.Now()
 	s.decideVoice()
@@ -112,27 +145,34 @@ func (s *stage) requestVoiceReply() {
 func (s *stage) transcriptionCompleted(ctx context.Context, e serverEvent) {
 	p := s.voice
 	part := p.part(e.ItemID)
-	if part == nil || !s.voiceCurrent() || part.transcriptReady || p.done {
+	if part == nil || !s.voiceCurrent() || part.transcriptReady || part.failure != "" || p.done {
 		return
 	}
 	part.transcriptReady = true
 	part.transcript = strings.TrimSpace(e.Transcript)
 	if e.Type == "conversation.item.input_audio_transcription.failed" {
-		p.done = true
-		s.cfg.Pause.Resume()
-		s.recordAPIError(ctx, "文字起こし", fmt.Errorf("入力音声の文字起こしに失敗しました"))
-		return
+		part.failure = "入力音声の文字起こしに失敗しました"
+		if s.awaitingInputCommit == part.itemID {
+			s.awaitingInputCommit = ""
+		}
 	}
 	s.decideVoice()
 }
 
 func (s *stage) decideVoice() {
 	p := s.voice
-	if p == nil || p.done {
+	if p == nil || !s.voiceCurrent() || p.done || p.deciding || s.speaking {
 		return
 	}
-	transcript, ready := p.fullTranscript()
+	transcript, ready, incomplete := p.fullTranscript()
 	if !ready {
+		return
+	}
+	if incomplete {
+		p.done = true
+		s.cfg.Pause.Resume()
+		// 欠落した指示は実行せず、認識できた区間を既存のエラー記録に残す。
+		s.recordAPIError(p.ctx, "文字起こし", fmt.Errorf("一部の発話を確定できなかったため応答しませんでした。認識結果:\n%s", transcript))
 		return
 	}
 	if transcript == "" {
@@ -140,6 +180,7 @@ func (s *stage) decideVoice() {
 		s.cfg.Pause.Resume()
 		return
 	}
+	p.deciding = true
 	history := s.decisionHistory(types.ConversationInput{Role: types.RoleUser, CreatedAt: p.latest().requestedAt, Record: types.ConversationRecord{Text: transcript}})
 	notes := s.voiceNotes(p)
 	if s.voiceDelivery != "" && s.voiceDelegated {

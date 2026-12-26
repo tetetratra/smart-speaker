@@ -85,8 +85,8 @@ func TestIncompleteEarlierPartFailsOnceAndDoesNotBlockNextTurn(t *testing.T) {
 				t.Fatalf("エラー記録の件数=%d", len(s.response.Downstream))
 			}
 			e := (<-s.response.Downstream).(types.EventConversationInput)
-			if e.ConversationInput.Error == "" {
-				t.Fatal("エラーではない", e)
+			if !strings.Contains(e.ConversationInput.Error, "実行して") {
+				t.Fatal("認識できた後半がエラー記録に残っていない", e)
 			}
 			startVoice(t, s, "next")
 			if len(s.voice.parts) != 1 || s.voice.latest().itemID != "next" || s.voice.done {
@@ -147,5 +147,52 @@ func TestContinuationWhileDecisionInFlight(t *testing.T) {
 	}
 	if len(delivered) != 1 || delivered[0] != "照明を消して、\nではなく、明るくして" {
 		t.Fatalf("委譲の対象=%q", delivered)
+	}
+}
+
+// 確定通知は別区間の発話開始より後から届いても、元の item_id に対応する。
+func TestLateCommitPreservesEarlierPart(t *testing.T) {
+	r := newRig(t)
+	send := func(kind, id, transcript string) {
+		r.send(map[string]any{"type": kind, "item_id": id, "transcript": transcript})
+	}
+	send("input_audio_buffer.speech_started", "first", "")
+	send("input_audio_buffer.speech_stopped", "first", "")
+	send("input_audio_buffer.speech_started", "last", "")
+	send("input_audio_buffer.committed", "first", "")
+	send("conversation.item.input_audio_transcription.completed", "first", "1、2、3")
+	send("input_audio_buffer.speech_stopped", "last", "")
+	send("input_audio_buffer.committed", "last", "")
+	send("conversation.item.input_audio_transcription.completed", "last", "4、5、6")
+	got := r.waitVoiceInput()
+	if got.Record.TextRecord().Text != "1、2、3\n4、5、6" {
+		t.Fatal("確定通知が遅れた先頭の文字起こしが欠落した", got)
+	}
+	r.waitRecord(got.Record.ID)
+}
+
+// 先行区間が時間切れになっても発話中の後半を捨てず、判断せずに記録する。
+func TestEarlierTimeoutDuringLaterSpeechPreservesRecognizedText(t *testing.T) {
+	s := newTestStage(t)
+	startVoice(t, s, "first")
+	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_started", "item_id": "last"})
+	s.voice.parts[0].requestedAt = time.Now().Add(-11 * time.Second)
+	s.tick(t.Context(), time.Now())
+	if s.voice.done || !s.speaking || len(s.response.Downstream) != 0 {
+		t.Fatal("後続の発話中に全体を終了した")
+	}
+	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_stopped", "item_id": "last"})
+	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.committed", "item_id": "last"})
+	serverEventForTest(s, map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": "last", "transcript": "やはり取り消して"})
+	if !s.voice.done || len(s.response.Downstream) != 1 {
+		t.Fatal("後半の確定後にエラーを記録しなかった")
+	}
+	e := (<-s.response.Downstream).(types.EventConversationInput)
+	if !strings.Contains(e.ConversationInput.Error, "やはり取り消して") || !strings.Contains(e.ConversationInput.Error, "時間内") {
+		t.Fatal("失敗区間と認識できた本文が含まれていない", e)
+	}
+	startVoice(t, s, "next")
+	if len(s.voice.parts) != 1 || s.voice.latest().itemID != "next" {
+		t.Fatal("不完全な発話を次の指示に混ぜた")
 	}
 }
