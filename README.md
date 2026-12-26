@@ -429,11 +429,12 @@ flowchart LR
         player["createAudioPlayer<br/>再生・音量"]
     end
     subgraph screens["画面"]
-        subgraph live["LiveScreen メイン画面"]
+        subgraph live["BoardHomeScreen アプリ画面 / LiveScreen アプリ画面（旧）"]
             whiteboard["BoardArea<br/>ウィジェット・ホワイトボード"]
-            bubble["SpeechBubble<br/>吹き出し"]
-            textForm["TextMessageForm<br/>文字・画像の投稿"]
-            userHistory["ConversationHistoryList<br/>ユーザー向けイベント履歴"]
+            speakerPanel["speakerPanel<br/>自端末の音声パネル（新）"]
+            bubble["SpeechBubble<br/>吹き出し（旧）"]
+            textForm["TextMessageForm<br/>文字・画像の投稿（旧）"]
+            userHistory["ConversationHistoryList<br/>ユーザー向けイベント履歴（旧）"]
         end
         subgraph settings["SettingsScreen 設定画面"]
             parts["状態表示・会話する端末・まどろみ・テーマ<br/>読み上げ音声・再生音量・会話相手・MCP サーバー"]
