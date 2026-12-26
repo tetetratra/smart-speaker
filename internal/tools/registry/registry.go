@@ -16,6 +16,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/progressspeech"
 	"github.com/tetetratra/smart-speaker/internal/features/reminders"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
+	"github.com/tetetratra/smart-speaker/internal/features/screencapture"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/ttsselection"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
@@ -40,18 +41,19 @@ type entry struct {
 
 // Config はツールの生成に必要な設定を持ちます。
 type Config struct {
-	AppContext context.Context
-	Actions    *actions.Runtime
-	WakeMode   *wakemode.Store
-	Theme      *theme.Store
-	Whiteboard *whiteboard.Store
-	Widget     *whiteboard.Store
-	Displays   *display.Store
-	Schedules  *schedules.Service
-	Memory     *memory.Store
-	History    *conversationhistory.Store
-	TTS        *tts.Selector
-	Deliver    func(context.Context, types.ConversationInput) error
+	AppContext    context.Context
+	Actions       *actions.Runtime
+	WakeMode      *wakemode.Store
+	Theme         *theme.Store
+	ScreenCapture *screencapture.Store
+	Whiteboard    *whiteboard.Store
+	Widget        *whiteboard.Store
+	Displays      *display.Store
+	Schedules     *schedules.Service
+	Memory        *memory.Store
+	History       *conversationhistory.Store
+	TTS           *tts.Selector
+	Deliver       func(context.Context, types.ConversationInput) error
 	// PluginTools は、いま使えるプラグインのツールを返す。Definitions と Handlers のたびに呼ぶ。
 	// tools.DefinitionProvider を実装しないものは登録しない。
 	PluginTools func() []tools.Handler
@@ -62,6 +64,8 @@ func New(cfg Config) *Registry {
 	var entries []entry
 
 	var toolEntries []entry
+	capture := screencapture.Tool{Store: cfg.ScreenCapture}
+	toolEntries = append(toolEntries, entry{def: capture.Definition(), handler: capture})
 	for _, board := range []struct {
 		store  *whiteboard.Store
 		target whiteboard.Target

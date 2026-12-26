@@ -60,7 +60,7 @@ func (s *settingSession) publish(send func(map[string]any), kind string, result 
 
 func (c Config) Open(r *http.Request, send func(map[string]any)) *Session {
 	ctx, cancel := context.WithCancel(r.Context())
-	s := &Session{ctx: ctx, cancel: cancel, watches: c.Watches, send: send, allowWatch: acceptsResourceOrigin(r)}
+	s := &Session{ctx: ctx, cancel: cancel, watches: c.Watches, send: send, allowWatch: AcceptsResourceOrigin(r)}
 	for _, config := range c.Settings {
 		setting := &settingSession{Setting: config}
 		s.settings = append(s.settings, setting)
@@ -142,7 +142,8 @@ func (s *Session) watch(resource string) {
 
 // 転送された内部接続は HTTP でも、ブラウザーは HTTPS のことがあるため、公開 Host を照合する。
 // 5173 → 8081 は web/src/shared/backend.ts で開発用フロントエンドが使う組み合わせ。
-func acceptsResourceOrigin(r *http.Request) bool {
+// AcceptsResourceOrigin は、機密性のあるリソースを同一オリジンの画面にだけ提供する。
+func AcceptsResourceOrigin(r *http.Request) bool {
 	origin, err := url.Parse(r.Header.Get("Origin"))
 	if err != nil || (origin.Scheme != "http" && origin.Scheme != "https") || origin.Host == "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" {
 		return false

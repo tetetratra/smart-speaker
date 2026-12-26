@@ -32,7 +32,7 @@ func TestDisplaysAreRegisteredAndSelectable(t *testing.T) {
 	mux := http.NewServeMux()
 	records := make(chan types.ConversationInput, 4)
 	operations := screenoperation.New(func(_ context.Context, input types.ConversationInput) error { records <- input; return nil })
-	stage := NewStage(mux, store, operations, "", screenupdates.Config{})
+	stage := NewStage(mux, store, operations, "", screenupdates.Config{}, nil)
 	stage.Run(ctx)
 	defer stage.CloseFn()
 	server := httptest.NewServer(mux)

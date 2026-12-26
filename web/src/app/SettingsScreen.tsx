@@ -13,6 +13,7 @@ import { MCPServerList } from '../plugins/mcp/MCPServerList'
 import type { PlaybackVolumeLevel } from '../plugins/playbackvolume/usePlaybackVolume'
 import type { AudioSource } from '../features/conversation/extensionAudio'
 import { ParticipantList } from '../features/participants/ParticipantList'
+import type { CaptureStatus } from '../features/screencapture/capture'
 import './SettingsScreen.css'
 
 const connectionLabels: Record<ConnectionStatus, string> = { offline: 'オフライン', connecting: '接続中', online: 'オンライン' }
@@ -38,6 +39,9 @@ export function SettingsScreen(props: {
   connection: ConnectionStatus
   audioConnection: AudioConnectionStatus
   audioSource: AudioSource
+  captureStatus: CaptureStatus
+  onStartCapture: () => void
+  onStopCapture: () => void
   onToggleConnection: () => void
   mic: MicStatus
   recognition: RecognitionStatus
@@ -50,7 +54,7 @@ export function SettingsScreen(props: {
   onPlaybackVolumeChange: (level: PlaybackVolumeLevel) => void
   onBack: () => void
 }) {
-  const { connection, audioConnection, audioSource, onToggleConnection, mic, recognition, wakeMode, theme, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
+  const { connection, audioConnection, audioSource, captureStatus, onStartCapture, onStopCapture, onToggleConnection, mic, recognition, wakeMode, theme, displays, onSelectDisplay, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
@@ -62,6 +66,23 @@ export function SettingsScreen(props: {
           <div className="settings-audio-connection" role="status">
             音声：{audioConnectionLabel(connection, audioSource, audioConnection, displays)}
           </div>
+        </SettingsSection>
+        <SettingsSection title="画面キャプチャ">
+          {captureStatus === 'unsupported' ? <div role="status">画面共有に対応したSafariで利用できます。</div> : <>
+            <button
+              className="live-control-btn"
+              aria-label="画面キャプチャを許可"
+              aria-pressed={captureStatus === 'on'}
+              disabled={connection !== 'online'}
+              onClick={captureStatus === 'on' || captureStatus === 'starting' ? onStopCapture : onStartCapture}
+            >
+              <span className={`live-toggle-switch ${captureStatus === 'on' ? 'on' : ''}`}></span>
+              {captureStatus === 'on' ? '共有中（停止する）' : captureStatus === 'starting' ? '許可を待っています（取り消す）' : '画面キャプチャを許可する'}
+            </button>
+            <div className="settings-audio-connection" role="status">
+              {captureStatus === 'error' ? '画面共有を開始できませんでした。' : captureStatus === 'on' ? 'AIが画面について尋ねられたときにだけ静止画を取得できます。' : '共有していません。再読み込みや切断後は再度許可してください。'}
+            </div>
+          </>}
         </SettingsSection>
         <SettingsSection title="状態">
           <div className="live-status-grid">

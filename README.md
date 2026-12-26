@@ -348,6 +348,7 @@ flowchart LR
     actionTool["list_actions<br/>show_action<br/>register_action<br/>update_action<br/>delete_action<br/>自作アクションの管理"]
     customAction["自作アクション<br/>同期JavaScriptの関数本体<br/>名前で別のアクションも呼べる"]
     whiteboardTool["set_whiteboard / set_widget<br/>独立した表示枠への書き込み"]
+    captureTool["capture_screen<br/>許可済みSafariの現在画面"]
 
 
     agentBridge{{"agent-bridge<br/>Claude Code・Codex連携（Mac）"}}
@@ -383,7 +384,7 @@ flowchart LR
     executor --> claudeCodeTool & codexTool & shellTool & mcpTool & switchBotTool
     executor --> memoryTool & wakeModeTool & ttsTool & themeTool & displayTool & volumeTool
     executor --> scheduleTool & historyQueryTool & historyImageTool & progressSpeechTool & eventTool & remindTool
-    executor --> actionTool & customAction & whiteboardTool
+    executor --> actionTool & customAction & whiteboardTool & captureTool
     scheduler -->|"紐付いたアクションをevent引数で実行"| runner
     runner -->|"スクリプトからのツール呼び出し"| executor
 
@@ -408,6 +409,7 @@ flowchart LR
     volumeTool <-.->|"参照・切替"| volumeStore
     scheduleTool <-.->|"登録・一覧・詳細取得・更新・削除"| scheduleStore
     whiteboardTool ==>|"既存の /ws/chat<br/>各表示枠の最新のブロック全体"| browser
+    captureTool <==>|"既存の /ws/chat<br/>許可状態・要求ごとの静止画"| browser
 ```
 
 ### 画面（web/）
