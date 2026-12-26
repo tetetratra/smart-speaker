@@ -3,11 +3,14 @@ package conversationhistory
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	types "github.com/tetetratra/smart-speaker/internal/types"
@@ -368,7 +371,7 @@ func TestRetentionDecisionIsIndependentOfRoleSourceAndBody(t *testing.T) {
 		return types.ConversationInput{ID: id, Role: "independent-role", Source: "not-a-title", Title: title, Record: types.ConversationRecord{Text: "本文の先頭\n続き"}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: titleOnly}}
 	}
 	got := []types.ConversationInput{policy("full", "見出し", false), policy("compact", "完成済みの見出し", true), policy("empty", "", true)}
-	omitPastDetails(got)
+	omitPastDetails(got, time.Now())
 	if len(got) != 3 || got[0].TextRecord().Text != "本文の先頭\n続き" || got[1].ID != "compact" || got[1].Title != "完成済みの見出し" || got[1].TextRecord().Text != "" || got[2].ID != "empty" || got[2].TextRecord().Text != "" {
 		t.Fatalf("保持方針どおりでない: %+v", got)
 	}
@@ -445,5 +448,87 @@ func TestOldReferenceIsReadAsSeparateRecordWithoutChangingBoundaryOrArchive(t *t
 			}
 			check(open(), 3)
 		})
+	}
+}
+
+// 仮想時計で境界の1ns前・ちょうど・1ns後を、両方の公開読み出しから確かめる。
+func TestModelHistoryRequiresPastFlagAndSixHours(t *testing.T) {
+	for _, age := range []time.Duration{-time.Hour, 6*time.Hour - time.Nanosecond, 6 * time.Hour, 6*time.Hour + time.Nanosecond} {
+		for _, past := range []bool{false, true} {
+			for _, flag := range []bool{false, true} {
+				for _, pending := range []bool{false, true} {
+					name := fmt.Sprintf("age=%s/past=%t/flag=%t/pending=%t", age, past, flag, pending)
+					t.Run(name, func(t *testing.T) {
+						synctest.Test(t, func(t *testing.T) {
+							now := time.Now()
+							store, path := newTestStore(t)
+							original := types.ConversationInput{ID: "record", CreatedAt: now.Add(-age), Role: types.RoleTool, Source: "arbitrary", Title: "見出し", Error: "失敗の詳細", Record: types.ConversationRecord{Text: "本文"}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: flag}}
+							if err := store.Append(original); err != nil {
+								t.Fatal(err)
+							}
+							next := types.ConversationInput{ID: "next", Role: types.RoleUserPost, CreatedAt: original.CreatedAt.Add(ChunkGap), Record: types.ConversationRecord{Text: "次の質問"}}
+							if past && !pending {
+								if err := store.Append(next); err != nil {
+									t.Fatal(err)
+								}
+							}
+							before, err := os.ReadFile(path)
+							if err != nil {
+								t.Fatal(err)
+							}
+							var got []types.ConversationInput
+							var count int
+							var start string
+							if pending {
+								if !past {
+									next.CreatedAt = original.CreatedAt.Add(ChunkGap - time.Nanosecond)
+								}
+								got, count, start = store.ModelConversationSnapshotForInput(next)
+							} else {
+								got, count, start = store.ModelConversationSnapshot()
+							}
+							wantCount, wantStart := 0, original.ID
+							if past {
+								wantCount, wantStart = 1, next.ID
+							}
+							if count != wantCount || start != wantStart {
+								t.Fatalf("会話境界: %d %s", count, start)
+							}
+							want := original
+							if past && flag && age >= 6*time.Hour {
+								want.Record = types.ConversationRecord{}
+								want.Error = ""
+							}
+							if !reflect.DeepEqual(got[0], want) {
+								t.Fatalf("読み出し=%+v、期待=%+v", got[0], want)
+							}
+							for _, open := range []bool{false, true} {
+								if open {
+									store, err = NewStore(path)
+									if err != nil {
+										t.Fatal(err)
+									}
+								}
+								if !reflect.DeepEqual(store.Snapshot()[0], original) {
+									t.Fatal("画面用原本が変わった")
+								}
+								if err := store.WalkOriginals(func(row types.ConversationInput) bool {
+									if row.ID == original.ID && !reflect.DeepEqual(row, original) {
+										t.Fatal("検索用原本が変わった")
+									}
+									return true
+								}); err != nil {
+									t.Fatal(err)
+								}
+							}
+							after, err := os.ReadFile(path)
+							if err != nil || !bytes.Equal(before, after) {
+								t.Fatal("保存ファイルが変わった", err)
+							}
+						})
+					})
+				}
+			}
+		}
 	}
 }

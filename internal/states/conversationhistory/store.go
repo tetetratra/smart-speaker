@@ -101,7 +101,7 @@ func (s *Store) ConversationSnapshot() (records []types.ConversationInput, pastC
 	return s.conversationSnapshotLocked()
 }
 
-// ModelConversationSnapshot はモデルに渡す履歴を返す。過去の会話の見出しだけ残す指定は、
+// ModelConversationSnapshot はモデルに渡す履歴を返す。過去の会話で記録から6時間以上経過した行の見出しだけ残す指定は、
 // 読み出したコピーに適用し、保存済みの記録・画面・履歴検索には影響させない。
 func (s *Store) ModelConversationSnapshot() (records []types.ConversationInput, pastCount int, currentStartID string) {
 	return s.modelConversationSnapshot(nil)
@@ -121,7 +121,7 @@ func (s *Store) modelConversationSnapshot(input *types.ConversationInput) (recor
 		currentStartID = input.ID
 	}
 	s.mu.RUnlock()
-	omitPastDetails(records[:pastCount])
+	omitPastDetails(records[:pastCount], time.Now())
 	return
 }
 
@@ -170,12 +170,12 @@ func (s *Store) AppendToConversation(input types.ConversationInput) (currentStar
 	return currentStartID, s.saveLocked(s.records)
 }
 
-// omitPastDetails はモデル向けのコピーのうち、見出しだけ渡す指定のある行の詳細を空にする。
-func omitPastDetails(records []types.ConversationInput) {
+// omitPastDetails は過去の会話のモデル向けコピーのうち、見出しだけ渡す指定があり、記録から6時間以上経過した行の詳細を空にする。
+func omitPastDetails(records []types.ConversationInput, now time.Time) {
 	for i := range records {
 		input := &records[i]
 		record, ok := input.Record.(types.ConversationRecord)
-		if !ok || !input.RetainTitleOnly {
+		if !ok || !input.RetainTitleOnly || now.Sub(input.CreatedAt) < 6*time.Hour {
 			continue
 		}
 		record.Text = ""
