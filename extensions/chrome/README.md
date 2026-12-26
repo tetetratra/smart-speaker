@@ -19,10 +19,10 @@ Chromeの `chrome://extensions` でデベロッパーモードを有効にし、
 
 デベロッパーモードはオンのままにします。初回にこの自動更新対応版へ移行するときは、従来どおりビルド済みのファイルを読み込み済みディレクトリに配置し、拡張管理画面で一度再読み込みします。以降は `npm run build:extension` で生成したファイルを配置すると、拡張が既存の毎分の復旧チェックでローカルの `build-info.json` を読み、ビルドIDが変わった場合だけ自動再読み込みします。読み込み済みタブには表示スクリプトを再注入するため、ページの再読み込みは不要です。更新中は音声・ブラウザ操作接続が一時切断されますが、自動で接続を再開します。設定は保持します。
 
-本番サーバーと同じLinux端末に拡張を読み込んでいる場合は、登録済みディレクトリを指定すればサーバーデプロイと同時に更新できます。
+本番サーバーと同じLinux端末に拡張を読み込んでいる場合は、`.env` に登録済みディレクトリの絶対パスを一度設定すれば、以降は通常の `./scripts/deploy.sh` だけで毎回拡張も更新します。
 
-```sh
-SMART_SPEAKER_CHROME_EXTENSION_DIR=/path/to/loaded-extension ./scripts/deploy.sh
+```dotenv
+SMART_SPEAKER_CHROME_EXTENSION_DIR=/path/to/loaded-extension
 ```
 
 拡張だけを更新する場合は `./scripts/deploy-extension.sh ssh://user@host /path/to/loaded-extension` を実行します。いずれもビルド情報はファイル配置の最後に更新します。配布するJavaScriptはすべて拡張に同梱し、サーバーから実行コードを取得しません。
