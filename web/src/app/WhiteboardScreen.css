@@ -1,0 +1,10 @@
+.whiteboard-screen {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+}
+.whiteboard-screen > .live-board {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}

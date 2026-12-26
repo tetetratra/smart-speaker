@@ -33,7 +33,7 @@ func TestWebUIRevalidatesHTMLByBuildVersion(t *testing.T) {
 	if err != nil || version != "test-build" {
 		t.Fatalf("ビルド情報: %q, %v", version, err)
 	}
-	for _, path := range []string{"/", "/?ui=settings", "/settings", "/index.html"} {
+	for _, path := range []string{"/", "/?ui=settings", "/settings", "/whiteboard", "/whiteboard/", "/index.html"} {
 		for _, cached := range []string{"", `"previous-build"`, `"test-build"`} {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			if cached != "" {
