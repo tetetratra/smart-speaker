@@ -99,3 +99,12 @@ test('頭脳AIの返答と実際の発話をRoleだけで区別し、失敗は�
   ])
   assert.deepEqual(entries.map(entryTone), ['agent_reply', 'agent', 'background', 'failed'])
 })
+
+
+test('頭脳AIの難易度は見出しに表示し、Sourceの表示はbrainのままにする', () => {
+  const entries = historyEntries(['low', 'medium', 'high'].map(tier =>
+    record(tier, { role: 'agent_reply', source: 'brain', title: `brain (${tier})` })))
+  assert.deepEqual(entries.map(entry => [entry.name, entry.title]), [
+    ['brain', 'brain (low)'], ['brain', 'brain (medium)'], ['brain', 'brain (high)'],
+  ])
+})

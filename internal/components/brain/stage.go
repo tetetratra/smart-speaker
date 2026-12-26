@@ -250,7 +250,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 				// 音声から委譲された場合だけ、待機を解除するための背景記録を流す。
 				s.emit(ctx, types.EventBrainDecision{RequestID: req.RequestID, GenerationID: req.GenerationID, NoReply: true,
 					Record: types.ConversationInput{ID: "brain/" + req.RequestID + "/no-reply", Role: types.RoleBackground,
-						Title: types.BrainSource, Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(),
+						Title: replyTitle(req.Tier, ""), Source: types.BrainSource, Sender: types.BrainSource, CreatedAt: time.Now(),
 						Record: types.ConversationRecord{}, ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true, RetainTitleOnly: true}}})
 				return
 			}
@@ -334,6 +334,17 @@ func (s *stage) reply(ctx context.Context, req types.BrainRequest, text, referen
 	s.emitReply(ctx, req, text, reference, recipient, responseError, followUp, false)
 }
 
+// replyTitle は履歴の見出しに音声依頼の難易度を添える。Source と宛先の見出しは変えない。
+func replyTitle(tier types.BrainTier, recipient string) string {
+	if recipient != "" {
+		return recipient + "宛て"
+	}
+	if tier != "" {
+		return types.BrainSource + " (" + string(tier) + ")"
+	}
+	return types.BrainSource
+}
+
 // emitReply は途中・最終の返答を同じ記録・発話経路へ渡す。
 func (s *stage) emitReply(ctx context.Context, req types.BrainRequest, text, reference, recipient, responseError string, followUp, interim bool) {
 	if req.Silence != nil && responseError == "" && text != "" && strings.TrimSpace(req.Silence.Reply.TextRecord().Text) == strings.TrimSpace(text) {
@@ -357,10 +368,7 @@ func (s *stage) emitReply(ctx context.Context, req types.BrainRequest, text, ref
 		}
 	}
 	log.Printf("brain: 依頼 %s 応答 %q", req.RequestID, text)
-	title := types.BrainSource
-	if recipient != "" {
-		title = recipient + "宛て"
-	}
+	title := replyTitle(req.Tier, recipient)
 	now := time.Now()
 	flags := types.ConversationFlags{ModelAlreadyKnows: true, UserAlreadyKnows: true, RetainTitleOnly: true}
 	if reference != "" {

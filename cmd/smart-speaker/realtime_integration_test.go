@@ -540,6 +540,28 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		}
 	}
 	checkSaved.Store(false)
+	// 画面と同じ会話履歴 API に、判断AIの選んだ medium が保存・配信される。
+	historyResponse := postJSON(http.MethodGet, "/api/conversation?since=0001-01-01T00:00:00Z", "", http.StatusOK)
+	var historyResult struct {
+		Records []struct{ Source, Role, Title, Text string }
+	}
+	if err := json.NewDecoder(historyResponse.Body).Decode(&historyResult); err != nil {
+		t.Fatal(err)
+	}
+	foundTier := false
+	for i := len(historyResult.Records) - 1; i >= 0; i-- {
+		record := historyResult.Records[i]
+		if record.Source == types.BrainSource && record.Role == types.RoleAgentReply && strings.Contains(record.Text, "ホワイトボードに書いたよ") {
+			if record.Title != "brain (medium)" {
+				t.Fatal(record.Title)
+			}
+			foundTier = true
+			break
+		}
+	}
+	if !foundTier {
+		t.Fatal("会話履歴APIに頭脳AIの難易度付き返答がありません")
+	}
 	ttsMu.Lock()
 	synthesized := strings.Join(ttsTexts, "")
 	ttsMu.Unlock()
