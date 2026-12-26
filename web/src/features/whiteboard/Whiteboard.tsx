@@ -23,8 +23,15 @@ export function Whiteboard({ board, theme, label }: { board: WhiteboardState; th
 }
 
 // 2つの独立した表示を同じ描画・スクロール処理に通す。
-export function BoardArea({ widget, whiteboard, theme }: { widget: WhiteboardState; whiteboard: WhiteboardState; theme?: ThemeMode }) {
-  return <div className="board-area">
+export function BoardArea({ widget, whiteboard, theme, onBoardTap }: { widget: WhiteboardState; whiteboard: WhiteboardState; theme?: ThemeMode; onBoardTap?: () => void }) {
+  // 通常のクリックだけを親へ渡し、リンク・ボタン・テキスト選択等の操作を妨げない。
+  const handleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!onBoardTap || event.defaultPrevented || event.button !== 0 || window.getSelection()?.toString()) return
+    if (!(event.target instanceof Element) || !event.target.closest('.live-block-board')) return
+    if (event.target.closest('a, button, input, textarea, select, summary, [role="button"], [contenteditable]')) return
+    onBoardTap()
+  }
+  return <div className="board-area" onClick={onBoardTap ? handleClick : undefined}>
     <Whiteboard board={widget} theme={theme} label="ウィジェット" />
     <Whiteboard board={whiteboard} theme={theme} label="ホワイトボード" />
   </div>

@@ -44,7 +44,8 @@ export function BoardHomeScreen({ session, connect, selectDisplay, wakeMode, nav
   const { handleCharacterTap } = characterTapActions(session, connect, selectDisplay, wakeMode)
   return (
     <main className="board-home-screen" data-app-screen>
-      <BoardArea widget={widget} whiteboard={whiteboard} theme={theme} />
+      <BoardArea widget={widget} whiteboard={whiteboard} theme={theme}
+        onBoardTap={session.audioSource === 'local' ? handleCharacterTap : undefined} />
       <button type="button" className="board-home-settings" aria-label="設定画面" title="設定画面" onClick={() => navigate('settings')}>
         <span aria-hidden="true">⚙</span>
       </button>
