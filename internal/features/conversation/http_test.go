@@ -125,7 +125,7 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	at := time.Now()
+	at := time.Now().Add(-7 * time.Hour)
 	for _, record := range []types.ConversationInput{
 		{ID: "user", Role: types.RoleUser, CreatedAt: at, Record: types.ConversationRecord{Text: "買い物メモを書いて"}},
 		{ID: "agent", Role: types.RoleAgent, CreatedAt: at, Record: types.ConversationRecord{Text: "書いたよ"}},

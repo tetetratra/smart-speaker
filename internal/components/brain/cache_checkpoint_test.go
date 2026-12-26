@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
@@ -314,4 +315,70 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 		t.Fatal(rollover)
 	}
 
+}
+
+func TestSixHourOmissionInvalidatesOnlyChangedCachePrefix(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "history.json")
+		history, err := conversationhistory.NewStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now()
+		appendRow := func(id, role, text string, at time.Time, compact bool) {
+			t.Helper()
+			if err := history.Append(types.ConversationInput{ID: id, Role: role, CreatedAt: at, Title: id, Record: types.ConversationRecord{Text: text}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: compact}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		appendRow("past", types.RoleTool, "過去の詳細", now.Add(-2*time.Hour), true)
+		appendRow("current", types.RoleUserPost, "現在の詳細", now.Add(-time.Hour), true)
+		cfg := Config{History: history, Model: "fixture", Instructions: "固定の指示", HistoryCheckpointPath: filepath.Join(t.TempDir(), "prefix.json")}
+		fresh := func() *stage { s := &stage{cfg: cfg}; s.checkpoint.load(cfg.HistoryCheckpointPath); return s }
+		s := fresh()
+		settings := s.requestSettings(nil)
+		prompt := func(s *stage) ([]map[string]any, checkpointCandidate) {
+			t.Helper()
+			raw, candidate, err := s.prompt(types.BrainRequest{}, settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var input struct{ Content []map[string]any }
+			if err := json.Unmarshal(raw, &input); err != nil {
+				t.Fatal(err)
+			}
+			s.checkpoint.commit(candidate)
+			return input.Content, candidate
+		}
+		first, c1 := prompt(s)
+		same, c2 := prompt(s)
+		if c1.value != c2.value || !reflect.DeepEqual(first[:3], same[:3]) {
+			t.Fatal("6時間未満の同一履歴が変わった")
+		}
+		appendRow("continuation", types.RoleAgent, "続き", now, false)
+		stable, c3 := prompt(s)
+		if stable[2]["prompt_cache_breakpoint"] == nil || c3.value.Finalized != c1.value.Finalized {
+			t.Fatal("変更のない過去・履歴末尾を再利用できない", stable)
+		}
+		time.Sleep(4 * time.Hour)
+		appendRow("after", types.RoleAgent, "さらに続き", time.Now(), false)
+		expired, c4 := prompt(s)
+		if strings.Contains(expired[1]["text"].(string), "過去の詳細") || !strings.Contains(expired[2]["text"].(string), "現在の詳細") {
+			t.Fatal("過去の本文だけを6時間で省略していない", expired)
+		}
+		if c4.value.Finalized == c3.value.Finalized || expired[3]["prompt_cache_breakpoint"] != nil {
+			t.Fatal("本文が変わった以前のキャッシュ境界を再利用した", expired)
+		}
+		history, err = conversationhistory.NewStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.History = history
+		appendRow("restart", types.RoleAgent, "再起動後", time.Now(), false)
+		recovered, _ := prompt(fresh())
+		if recovered[4]["prompt_cache_breakpoint"] == nil {
+			t.Fatal("省略後の一致した入力を再起動後に再利用できない", recovered)
+		}
+		t.Log("6時間未満は入力接頭辞が一致。6時間経過で本文のある接頭辞の照合が不一致になり、古い境界を再利用しない。省略後は再起動後も再利用できる。実サービスのヒット数は未計測。")
+	})
 }
