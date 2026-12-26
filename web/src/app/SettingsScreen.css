@@ -55,16 +55,3 @@
   font-size: 13px;
   color: var(--live-text);
 }
-
-.settings-orientation-select {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--live-line-strong);
-  border-radius: 8px;
-  background: var(--live-panel);
-  color: var(--live-text);
-  font: inherit;
-  font-size: 13px;
-}
