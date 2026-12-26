@@ -10,7 +10,20 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 )
 
+// Target は同じブロック形式を使う独立した表示先を表す。
+type Target struct {
+	stateType string
+	label     string
+	guidance  string
+}
+
+var (
+	WhiteboardTarget = Target{"whiteboard", "ホワイトボード", "会話に応じた説明・相談結果などを表示します。"}
+	WidgetTarget     = Target{"widget", "ウィジェット", "天気・予定など、会話が変わっても表示しておきたい情報を上部の固定枠に表示します。"}
+)
+
 type Store struct {
+	target      Target
 	mu          sync.Mutex
 	path        string
 	blocks      json.RawMessage
@@ -18,8 +31,8 @@ type Store struct {
 }
 
 // NewStore は会話履歴とは独立して公開中のボードを復元する。
-func NewStore(path string) (*Store, error) {
-	s := &Store{path: path, blocks: json.RawMessage("[]"), subscribers: make(map[chan struct{}]struct{})}
+func NewStore(path string, target Target) (*Store, error) {
+	s := &Store{target: target, path: path, blocks: json.RawMessage("[]"), subscribers: make(map[chan struct{}]struct{})}
 	if path == "" {
 		return s, nil
 	}
@@ -87,7 +100,7 @@ func (s *Store) subscribe() (<-chan struct{}, func()) {
 // ScreenSetting は既存の画面状態配信で常に最新のボード全体を送る。
 func (s *Store) ScreenSetting() screenupdates.Setting {
 	return screenupdates.Setting{
-		StateType: "whiteboard",
+		StateType: s.target.stateType,
 		Subscribe: s.subscribe,
 		Snapshot: func() map[string]any {
 			s.mu.Lock()

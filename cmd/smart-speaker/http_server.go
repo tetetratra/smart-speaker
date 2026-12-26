@@ -19,6 +19,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
+	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -39,8 +40,10 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 		Settings: plugin.ScreenSettings(services.Plugins),
 		Watches:  plugin.ResourceWatches(services.Plugins),
 	}
-	if services.Whiteboard != nil {
-		screens.Settings = append(screens.Settings, services.Whiteboard.ScreenSetting())
+	for _, board := range []*whiteboard.Store{services.Whiteboard, services.Widget} {
+		if board != nil {
+			screens.Settings = append(screens.Settings, board.ScreenSetting())
+		}
 	}
 	if services.Theme != nil {
 		screens.Settings = append(screens.Settings, services.Theme.ScreenSetting(operations))

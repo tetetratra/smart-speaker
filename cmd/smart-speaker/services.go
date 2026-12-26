@@ -36,6 +36,7 @@ type runtimeServices struct {
 	// Theme は全画面で共通の色（ライト・ダーク）。
 	Theme      *theme.Store
 	Whiteboard *whiteboard.Store
+	Widget     *whiteboard.Store
 	// Displays は接続中の端末と、会話の音声を受け持つ端末。nil なら全端末で音声をやりとりする。
 	Displays  *display.Store
 	Schedules *schedules.Service

@@ -45,6 +45,7 @@ type Config struct {
 	WakeMode   *wakemode.Store
 	Theme      *theme.Store
 	Whiteboard *whiteboard.Store
+	Widget     *whiteboard.Store
 	Displays   *display.Store
 	Schedules  *schedules.Service
 	Memory     *memory.Store
@@ -60,15 +61,20 @@ type Config struct {
 func New(cfg Config) *Registry {
 	var entries []entry
 
-	board := cfg.Whiteboard
-	if board == nil {
-		board, _ = whiteboard.NewStore("")
-	}
-	whiteboardTool := &whiteboard.Tool{Store: board}
 	progressSpeech := progressspeech.Tool{}
-	toolEntries := []entry{
-		{def: whiteboardTool.Definition(), handler: whiteboardTool},
-		{def: progressSpeech.Definition(), handler: progressSpeech},
+	toolEntries := []entry{{def: progressSpeech.Definition(), handler: progressSpeech}}
+	for _, board := range []struct {
+		store  *whiteboard.Store
+		target whiteboard.Target
+	}{
+		{cfg.Whiteboard, whiteboard.WhiteboardTarget},
+		{cfg.Widget, whiteboard.WidgetTarget},
+	} {
+		if board.store == nil {
+			board.store, _ = whiteboard.NewStore("", board.target)
+		}
+		tool := &whiteboard.Tool{Store: board.store}
+		toolEntries = append(toolEntries, entry{def: tool.Definition(), handler: tool})
 	}
 	if cfg.History != nil {
 		t := &conversation.QueryTool{History: cfg.History}

@@ -42,7 +42,7 @@ func TestHTTPQuestionRetainsPreviousBoardForSixHours(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		board, err := whiteboard.NewStore(filepath.Join(dir, "whiteboard.json"))
+		board, err := whiteboard.NewStore(filepath.Join(dir, "whiteboard.json"), whiteboard.WhiteboardTarget)
 		if err != nil {
 			t.Fatal(err)
 		}

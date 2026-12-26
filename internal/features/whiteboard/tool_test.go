@@ -11,7 +11,7 @@ func TestWhiteboardReplacesThenReopensWithoutConversationHistory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "whiteboard.json")
 	open := func() *Store {
 		t.Helper()
-		s, err := NewStore(path)
+		s, err := NewStore(path, WhiteboardTarget)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -52,7 +52,11 @@ func TestWhiteboardReplacesThenReopensWithoutConversationHistory(t *testing.T) {
 }
 
 func TestDefinitionExampleUsesSupportedBlocks(t *testing.T) {
-	description := (&Tool{}).Definition()["description"].(string)
+	store, err := NewStore("", WhiteboardTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	description := (&Tool{Store: store}).Definition()["description"].(string)
 	_, example, ok := strings.Cut(description, "JSON例: ")
 	if !ok {
 		t.Fatal("ツールの説明に JSON 例がありません")
@@ -73,7 +77,7 @@ func TestDefinitionExampleUsesSupportedBlocks(t *testing.T) {
 // HTMLは従来のブロックと同じ配信・保存形式で保持される。
 func TestHTMLBoardKeepsOriginalAndReplacesExistingBlocks(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "whiteboard.json")
-	store, err := NewStore(path)
+	store, err := NewStore(path, WhiteboardTarget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +87,7 @@ func TestHTMLBoardKeepsOriginalAndReplacesExistingBlocks(t *testing.T) {
 	if _, err := tool.Run(t.Context(), input); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := NewStore(path)
+	reopened, err := NewStore(path, WhiteboardTarget)
 	if err != nil {
 		t.Fatal(err)
 	}
