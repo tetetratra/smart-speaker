@@ -31,9 +31,9 @@ export function createSpeakerPanel(themeCSS: string, historyToneCSS: string, onH
     p{flex:none;box-sizing:border-box;margin:0;padding:10px 14px;max-width:100%;max-height:25dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;border:1px solid #ddd;border-radius:12px;box-shadow:0 2px 10px #0002;pointer-events:auto}
     p:empty{display:none}
     #utterance{font-size:12px;color:#505050;background:#eeeeee}
-    #events{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;min-width:0;flex:none}
+    #events{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px;width:100%;min-width:0;flex:none}
     #events:empty{display:none}
-    #events li{box-sizing:border-box;width:100%;min-width:0;padding:3px 8px;border-width:1px;border-style:solid;border-radius:6px;font-size:12px;line-height:1.2;font-weight:700}
+    #events li{box-sizing:border-box;max-width:100%;min-width:0;padding:3px 8px;border-width:1px;border-style:solid;border-radius:6px;font-size:12px;line-height:1.2;font-weight:700}
     #events li span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere;white-space:normal}
     button{pointer-events:auto}
     ${historyToneCSS}
