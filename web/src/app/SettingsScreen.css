@@ -49,3 +49,10 @@
   color: var(--live-text);
   white-space: nowrap;
 }
+
+.settings-link {
+  justify-self: start;
+  color: var(--live-text);
+  font-size: 14px;
+  text-decoration: underline;
+}
