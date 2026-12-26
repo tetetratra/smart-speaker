@@ -5,7 +5,7 @@ set -euo pipefail
 # docker context create production --docker "host=ssh://<user>@<ip>"
 
 CONTEXT_NAME="production"
-COMPOSE_FILE="docker-compose.yml"
+COMPOSE_ARGS=(-f docker-compose.yml -f docker-compose.shell.yml)
 
 # config.yaml はイメージに含めて本番へ送る。無くてもビルドは通り、本番が既定値で動いてしまうため、ここで止める。
 if [[ ! -f config.yaml ]]; then
@@ -63,7 +63,7 @@ restore_context() {
 trap restore_context EXIT
 
 docker context use "$CONTEXT_NAME"
-docker compose -f "$COMPOSE_FILE" up -d --build --remove-orphans
+docker compose "${COMPOSE_ARGS[@]}" up -d --build --remove-orphans
 
 # デプロイのたびに増える、使われなくなったイメージと古いビルドキャッシュを消す。
 # 本番の Docker はビルドキャッシュを自動では消さないため、放っておくとディスクを使い切る（#341）。
@@ -75,5 +75,5 @@ docker builder prune -f --filter until=168h || echo "古いビルドキャッシ
 # 起動直後のログを少しだけ見せて終える。ログを流し続けると、スクリプトが終わらず、終わったことを機械的に判断できない。
 # 起動を待つため、数秒おいてから出す。続けて見たいときは、表示する案内のコマンドで追う。
 sleep 5
-docker compose -f "$COMPOSE_FILE" logs --tail=30 server
-echo "ログを追うには: docker --context $CONTEXT_NAME compose -f $COMPOSE_FILE logs -f server"
+docker compose "${COMPOSE_ARGS[@]}" logs --tail=30 server
+echo "ログを追うには: docker --context $CONTEXT_NAME compose ${COMPOSE_ARGS[*]} logs -f server"
