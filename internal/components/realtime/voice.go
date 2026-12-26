@@ -82,23 +82,33 @@ func (p *voiceTurn) part(itemID string) *voicePart {
 }
 
 // fullTranscript は区間の完了通知の到着順ではなく、発話順で判断・保存する本文を作る。
-func (p *voiceTurn) fullTranscript() (string, bool, bool) {
-	var parts []string
-	incomplete := false
+func (p *voiceTurn) fullTranscript() (string, bool, []string) {
+	var parts, failures []string
 	for _, part := range p.parts {
 		if part.failure != "" {
-			incomplete = true
-			parts = append(parts, "["+part.failure+"]")
+			failures = append(failures, part.failure)
 			continue
 		}
 		if !part.committed || !part.transcriptReady {
-			return "", false, false
+			return "", false, nil
 		}
 		if part.transcript != "" {
 			parts = append(parts, part.transcript)
 		}
 	}
-	return strings.Join(parts, "\n"), true, incomplete
+	return strings.Join(parts, "\n"), true, failures
+}
+
+// decisionPart は判断と履歴を最後に認識できた区間に対応付ける。
+// 文字起こし確定前に時間の知らせを作る場合は、現在の区間を使う。
+func (p *voiceTurn) decisionPart() *voicePart {
+	for i := len(p.parts) - 1; i >= 0; i-- {
+		part := &p.parts[i]
+		if part.failure == "" && part.committed && part.transcriptReady && part.transcript != "" {
+			return part
+		}
+	}
+	return p.latest()
 }
 
 // expireTranscriptions は未着の区間だけを失敗とし、後続の正常な本文を待つ。
@@ -121,6 +131,7 @@ func (s *stage) expireTranscriptions(now time.Time) {
 			continue
 		}
 		part.failure = "文字起こしの確定が時間内に返りませんでした"
+		log.Printf("Realtime: 文字起こし区間 %s: %s", part.itemID, part.failure)
 		changed = true
 		if s.awaitingInputCommit == part.itemID {
 			s.awaitingInputCommit = ""
@@ -152,6 +163,10 @@ func (s *stage) transcriptionCompleted(ctx context.Context, e serverEvent) {
 	part.transcript = strings.TrimSpace(e.Transcript)
 	if e.Type == "conversation.item.input_audio_transcription.failed" {
 		part.failure = "入力音声の文字起こしに失敗しました"
+		if detail := strings.TrimSpace(e.Error.Error()); detail != "" {
+			part.failure += ": " + detail
+		}
+		log.Printf("Realtime: 文字起こし区間 %s: %s", part.itemID, part.failure)
 		if s.awaitingInputCommit == part.itemID {
 			s.awaitingInputCommit = ""
 		}
@@ -164,24 +179,23 @@ func (s *stage) decideVoice() {
 	if p == nil || !s.voiceCurrent() || p.done || p.deciding || s.speaking {
 		return
 	}
-	transcript, ready, incomplete := p.fullTranscript()
+	transcript, ready, failures := p.fullTranscript()
 	if !ready {
-		return
-	}
-	if incomplete {
-		p.done = true
-		s.cfg.Pause.Resume()
-		// 欠落した指示は実行せず、認識できた区間を既存のエラー記録に残す。
-		s.recordAPIError(p.ctx, "文字起こし", fmt.Errorf("一部の発話を確定できなかったため応答しませんでした。認識結果:\n%s", transcript))
 		return
 	}
 	if transcript == "" {
 		p.done = true
 		s.cfg.Pause.Resume()
+		// 認識できた本文がない場合だけ応答せず、APIの失敗理由を調査用に残す。
+		if len(failures) > 0 {
+			s.recordAPIError(p.ctx, "文字起こし", fmt.Errorf("認識できた発話がないため応答しませんでした: %s", strings.Join(failures, "\n")))
+		}
 		return
 	}
+	// 失敗した区間は判断にも履歴のユーザー本文にも混ぜない。
+	last := p.decisionPart()
 	p.deciding = true
-	history := s.decisionHistory(types.ConversationInput{Role: types.RoleUser, CreatedAt: p.latest().requestedAt, Record: types.ConversationRecord{Text: transcript}})
+	history := s.decisionHistory(types.ConversationInput{Role: types.RoleUser, CreatedAt: last.requestedAt, Record: types.ConversationRecord{Text: transcript}})
 	notes := s.voiceNotes(p)
 	if s.voiceDelivery != "" && s.voiceDelegated {
 		notes += "\n[委譲済]"
@@ -190,7 +204,7 @@ func (s *stage) decideVoice() {
 		notes += "\n" + detail
 	}
 	ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
-	origin := s.recordID(p.latest().itemID)
+	origin := s.recordID(last.itemID)
 	c := s.cfg.Decision
 	started := time.Now()
 	go func() {
@@ -253,14 +267,15 @@ func decisionHistoryLabel(role string) string {
 }
 
 func (s *stage) voiceNotes(p *voiceTurn) string {
-	notes := []string{conversation.TimeNotice(p.latest().requestedAt)}
+	requestedAt := p.decisionPart().requestedAt
+	notes := []string{conversation.TimeNotice(requestedAt)}
 	if p.paused {
 		notes = append(notes, "[このユーザーの話し始めで、アシスタントの読み上げを一時停止しました]")
 	}
 	if s.cfg.WakeMode == nil || !s.cfg.WakeMode.Snapshot().Awake {
 		if s.lastTalk.IsZero() {
 			notes = append(notes, "[前のやりとりから時間が空いています]")
-		} else if elapsed := p.latest().requestedAt.Sub(s.lastTalk); elapsed >= s.cfg.QuietAfter {
+		} else if elapsed := requestedAt.Sub(s.lastTalk); elapsed >= s.cfg.QuietAfter {
 			notes = append(notes, fmt.Sprintf("[前のやりとりから%d分空いています]", int(elapsed.Minutes())))
 		}
 	}
@@ -293,13 +308,13 @@ func (s *stage) decisionFinished(ctx context.Context, r decisionDone) {
 	result := r.result
 	s.reconnect = reconnectState{}
 	s.stopRetryTimer()
-	log.Printf("判断AI: reply=%t delegate=%t 所要=%s", result.Reply != "", result.Delegate, time.Since(p.latest().requestedAt).Round(time.Millisecond))
+	log.Printf("判断AI: reply=%t delegate=%t 所要=%s", result.Reply != "", result.Delegate, time.Since(p.decisionPart().requestedAt).Round(time.Millisecond))
 	if result.Delegate {
 		s.voiceDelegated = true
 	} else if result.Reply != "" {
 		s.voiceDelegated = false
 	}
-	recordID := s.recordID(p.latest().itemID)
+	recordID := s.recordID(p.decisionPart().itemID)
 	if result.Reply != "" || result.Delegate {
 		// 通知などの応答で先に世代を進めると、会話の進行へ配送中の返答が古いものとして捨てられる。
 		s.voiceDelivery = recordID

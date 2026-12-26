@@ -62,37 +62,79 @@ func TestOverlappingTranscriptionsPreserveSpokenOrder(t *testing.T) {
 	}
 }
 
-// 先の区間の失敗や未着があっても、後半だけでユーザーの指示を実行しない。
-func TestIncompleteEarlierPartFailsOnceAndDoesNotBlockNextTurn(t *testing.T) {
-	for _, tc := range []string{"failed", "timeout"} {
-		t.Run(tc, func(t *testing.T) {
-			s := newTestStage(t)
-			s.cfg.RotateAfter = time.Hour
-			startVoice(t, s, "first")
-			startVoice(t, s, "last")
-			serverEventForTest(s, map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": "last", "transcript": "実行して"})
-			if tc == "failed" {
-				serverEventForTest(s, map[string]any{"type": "conversation.item.input_audio_transcription.failed", "item_id": "first"})
-			} else {
-				s.voice.parts[0].requestedAt = time.Now().Add(-11 * time.Second)
-				s.tick(t.Context(), time.Now())
+// 失敗した区間の位置や通知順に関わらず、正常な本文を発話順で判断・保存する。
+func TestFailedTranscriptionPartsAreSkipped(t *testing.T) {
+	for _, failed := range []int{0, 1, 2} {
+		t.Run(fmt.Sprintf("failed-%d", failed), func(t *testing.T) {
+			r := newRig(t)
+			parts := []string{"先頭", "中間", "末尾"}
+			id := func(i int) string { return fmt.Sprintf("part-%d", i) }
+			for i := range parts {
+				r.utterance(id(i))
 			}
-			if !s.voice.done {
-				t.Fatal("未完成の発話を打ち切っていない")
+			for _, i := range []int{2, 0, 1} {
+				if i == failed {
+					r.send(map[string]any{"type": "conversation.item.input_audio_transcription.failed", "item_id": id(i), "error": map[string]string{"code": "credit_balance_exhausted", "message": "fixture"}})
+					// 失敗確定後の遅延した通知は採用しない。
+					r.send(map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": id(i), "transcript": "失敗区間"})
+				} else {
+					r.send(map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": id(i), "transcript": parts[i]})
+				}
 			}
-			serverEventForTest(s, map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": "first", "transcript": "取り消して"})
-			if len(s.response.Downstream) != 1 {
-				t.Fatalf("エラー記録の件数=%d", len(s.response.Downstream))
+			var successful []string
+			for i, part := range parts {
+				if i != failed {
+					successful = append(successful, part)
+				}
 			}
-			e := (<-s.response.Downstream).(types.EventConversationInput)
-			if !strings.Contains(e.ConversationInput.Error, "実行して") {
-				t.Fatal("認識できた後半がエラー記録に残っていない", e)
+			want := strings.Join(successful, "\n")
+			got := r.waitVoiceInput()
+			if got.Record.TextRecord().Text != want {
+				t.Fatalf("判断後の本文 = %q, want %q", got.Record.TextRecord().Text, want)
 			}
-			startVoice(t, s, "next")
-			if len(s.voice.parts) != 1 || s.voice.latest().itemID != "next" || s.voice.done {
-				t.Fatal("失敗した区間を次の発話へ持ち越した")
+			if input := <-r.decisionInputs; !strings.Contains(input, strings.ReplaceAll(want, "\n", `\n`)) || strings.Contains(input, "credit_balance_exhausted") || strings.Contains(input, "失敗区間") {
+				t.Fatal("成功した本文だけが判断に渡っていない", input)
+			}
+			r.waitRecord(got.Record.ID)
+			r.utterance("next")
+			r.voiceReply("", "次の発話", "", nil)
+			next := r.waitVoiceInput()
+			if next.Record.TextRecord().Text != "次の発話" {
+				t.Fatal("配送済みの本文を持ち越した", next)
+			}
+			r.waitRecord(next.Record.ID)
+			var texts []string
+			for _, row := range r.records() {
+				if row.Role == types.RoleUser {
+					texts = append(texts, row.TextRecord().Text)
+				}
+				if row.Error != "" {
+					t.Fatal("部分失敗で全体のエラーを保存した", row)
+				}
+			}
+			if len(texts) != 2 || texts[0] != want || texts[1] != "次の発話" {
+				t.Fatalf("保存した発話 = %q", texts)
 			}
 		})
+	}
+}
+
+func TestAllTranscriptionPartsFailedDoesNotCallDecision(t *testing.T) {
+	s := newTestStage(t)
+	startVoice(t, s, "first")
+	startVoice(t, s, "last")
+	serverEventForTest(s, map[string]any{"type": "conversation.item.input_audio_transcription.failed", "item_id": "first", "error": map[string]string{"code": "credit_balance_exhausted", "message": "fixture"}})
+	serverEventForTest(s, map[string]any{"type": "conversation.item.input_audio_transcription.failed", "item_id": "last"})
+	if !s.voice.done || s.voice.deciding || len(s.response.Downstream) != 1 {
+		t.Fatal("全失敗で判断を始めたか、エラーを記録しなかった")
+	}
+	e := (<-s.response.Downstream).(types.EventConversationInput)
+	if !strings.Contains(e.ConversationInput.Error, "credit_balance_exhausted") {
+		t.Fatal("APIの失敗理由を保存していない", e)
+	}
+	startVoice(t, s, "next")
+	if len(s.voice.parts) != 1 || s.voice.latest().itemID != "next" {
+		t.Fatal("失敗区間を持ち越した")
 	}
 }
 
@@ -171,28 +213,82 @@ func TestLateCommitPreservesEarlierPart(t *testing.T) {
 	r.waitRecord(got.Record.ID)
 }
 
-// 先行区間が時間切れになっても発話中の後半を捨てず、判断せずに記録する。
+// 先行区間の時間切れ中に後続の発話をしていても、後続の本文が届くまで待って判断する。
 func TestEarlierTimeoutDuringLaterSpeechPreservesRecognizedText(t *testing.T) {
 	s := newTestStage(t)
+	s.queue = eventqueue.New[incoming](nil)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"answers":[{"name":"turn","type":"choice","choice":"delegate__check_request"}]}`)
+	}))
+	defer api.Close()
+	s.cfg.Decision = decision.Client{APIKey: "test", Endpoint: api.URL}
 	startVoice(t, s, "first")
 	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_started", "item_id": "last"})
 	s.voice.parts[0].requestedAt = time.Now().Add(-11 * time.Second)
 	s.tick(t.Context(), time.Now())
-	if s.voice.done || !s.speaking || len(s.response.Downstream) != 0 {
+	if s.voice.done || s.voice.deciding || !s.speaking || len(s.response.Downstream) != 0 {
 		t.Fatal("後続の発話中に全体を終了した")
 	}
 	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_stopped", "item_id": "last"})
 	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.committed", "item_id": "last"})
 	serverEventForTest(s, map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": "last", "transcript": "やはり取り消して"})
-	if !s.voice.done || len(s.response.Downstream) != 1 {
-		t.Fatal("後半の確定後にエラーを記録しなかった")
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	in, ok := s.queue.Pop(ctx)
+	if !ok {
+		t.Fatal("正常な後半の判断を開始していない")
 	}
-	e := (<-s.response.Downstream).(types.EventConversationInput)
-	if !strings.Contains(e.ConversationInput.Error, "やはり取り消して") || !strings.Contains(e.ConversationInput.Error, "時間内") {
-		t.Fatal("失敗区間と認識できた本文が含まれていない", e)
+	s.decisionFinished(ctx, in.event.(decisionDone))
+	if !s.voice.done || len(s.response.Downstream) != 0 {
+		t.Fatal("部分失敗で全体をエラー扱いした")
+	}
+	var result []types.EventVoiceDecision
+	for len(s.input.Downstream) > 0 {
+		if d, ok := (<-s.input.Downstream).(types.EventVoiceDecision); ok {
+			result = append(result, d)
+		}
+	}
+	if len(result) != 1 || result[0].Record.TextRecord().Text != "やはり取り消して" || !result[0].DelegateToBrain {
+		t.Fatalf("判断に渡した発話=%v", result)
 	}
 	startVoice(t, s, "next")
 	if len(s.voice.parts) != 1 || s.voice.latest().itemID != "next" {
-		t.Fatal("不完全な発話を次の指示に混ぜた")
+		t.Fatal("配送済みの発話を次に混ぜた")
 	}
+}
+
+// 最後の区間のcommitが届かない場合でも、成功した先行区間に判断・履歴を対応付ける。
+func TestLastUncommittedTimeoutUsesSuccessfulPart(t *testing.T) {
+	s := newTestStage(t)
+	s.queue = eventqueue.New[incoming](nil)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"answers":[{"name":"turn","type":"choice","choice":"delegate__check_request"}]}`)
+	}))
+	defer api.Close()
+	s.cfg.Decision = decision.Client{APIKey: "test", Endpoint: api.URL}
+	startVoice(t, s, "first")
+	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_started", "item_id": "last"})
+	serverEventForTest(s, map[string]any{"type": "conversation.item.input_audio_transcription.completed", "item_id": "first", "transcript": "明日の予定を教えて"})
+	serverEventForTest(s, map[string]any{"type": "input_audio_buffer.speech_stopped", "item_id": "last"})
+	s.voice.latest().stoppedAt = time.Now().Add(-11 * time.Second)
+	s.tick(t.Context(), time.Now())
+	if part := s.voice.decisionPart(); part.itemID != "first" || part.requestedAt.IsZero() {
+		t.Fatal("認識に成功した区間と対応付いていない", part)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	in, ok := s.queue.Pop(ctx)
+	if !ok {
+		t.Fatal("先行区間の判断を開始していない")
+	}
+	s.decisionFinished(ctx, in.event.(decisionDone))
+	for len(s.input.Downstream) > 0 {
+		if d, ok := (<-s.input.Downstream).(types.EventVoiceDecision); ok {
+			if d.Record.ID != s.recordID("first") || d.Record.TextRecord().Text != "明日の予定を教えて" {
+				t.Fatal("履歴と本文が成功区間と対応していない", d)
+			}
+			return
+		}
+	}
+	t.Fatal("判断が配送されていない")
 }
