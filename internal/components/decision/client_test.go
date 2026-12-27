@@ -296,3 +296,43 @@ func TestSelectedPhraseChoosesSavedVariant(t *testing.T) {
 		}
 	}
 }
+
+// 確認への返事を、元の依頼・発話済みの質問・委譲状態と一緒に判定へ渡す。
+func TestConfirmationAsContinuationOfTask(t *testing.T) {
+	history := "U: 資料の項目を表にして。\nA: 一件だけ分かったよ。\nA: それだけでまとめればいい？"
+	notes := "[委譲済]"
+	transcript := "はい、大丈夫です。"
+	count := 0
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Questions []question
+			Input     []struct{ Content []struct{ Text string } }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Error(err)
+			return
+		}
+		count++
+		if len(payload.Input) != 1 || len(payload.Input[0].Content) != 1 || payload.Input[0].Content[0].Text != history+"\n"+notes+"\nuser: "+transcript {
+			t.Errorf("確認質問と返事が同じ入力にありません: %+v", payload.Input)
+		}
+		q := payload.Questions[0]
+		choice := "medium"
+		if count == 1 {
+			if len(q.Choices) != 5 || !strings.Contains(q.Instructions, "未回答の確認質問") || !strings.Contains(q.Instructions, "未読本文") || !strings.Contains(q.Instructions, "必ず low/medium/high で委譲する") {
+				t.Error("確認への返事と相槌を区別する指示がありません")
+			}
+		} else {
+			choice = "delegate__operation_request"
+			if len(q.Choices) != ackCount {
+				t.Errorf("委譲時の一次応答の候補数が違います: %d", len(q.Choices))
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": choice}}})
+	}))
+	defer api.Close()
+	got, err := (Client{Endpoint: api.URL, APIKey: "fixture"}).Decide(t.Context(), history, notes, transcript, "")
+	if err != nil || !got.Delegate || got.Tier != types.BrainTierMedium || got.Reply == "" || count != 2 {
+		t.Fatal(got, err, count)
+	}
+}
