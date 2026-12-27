@@ -13,7 +13,7 @@ function readImage(file: File): Promise<Attachment> {
   })
 }
 
-export function TextMessageForm({ multiline = false, micButton }: { multiline?: boolean; micButton?: React.ReactNode } = {}) {
+export function TextMessageForm({ micButton }: { micButton: React.ReactNode }) {
   const [text, setText] = useState('')
   const [images, setImages] = useState<Attachment[]>([])
   const [reading, setReading] = useState(false)
@@ -31,7 +31,7 @@ export function TextMessageForm({ multiline = false, micButton }: { multiline?: 
     resize()
     window.addEventListener('resize', resize)
     return () => window.removeEventListener('resize', resize)
-  }, [text, multiline])
+  }, [text])
 
   const attach = async (files: File[]) => {
     setError('')
@@ -73,7 +73,7 @@ export function TextMessageForm({ multiline = false, micButton }: { multiline?: 
   }
 
   return (
-    <form className={`text-message-form${multiline ? ' text-message-multiline' : ''}`} onSubmit={submit}>
+    <form className="text-message-form text-message-multiline" onSubmit={submit}>
       <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden
         aria-label="添付する画像" disabled={sending || reading}
         onChange={event => {
@@ -85,25 +85,11 @@ export function TextMessageForm({ multiline = false, micButton }: { multiline?: 
       <button type="button" className="text-message-attach" aria-label="画像を添付" disabled={sending || reading}
         onClick={() => fileInput.current?.click()}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          {multiline ? <path d="M12 5v14M5 12h14" /> : <>
-            <rect x="3" y="3" width="18" height="18" rx="2" />
-            <circle cx="8.5" cy="8.5" r="1.5" />
-            <path d="m21 15-5-5L5 21" />
-          </>}
+          <path d="M12 5v14M5 12h14" />
         </svg>
       </button>
-      {multiline ? <textarea ref={textarea} rows={1} aria-label="AIに伝えたいこと" placeholder="メッセージを入力"
-        value={text} disabled={sending || reading} onChange={event => { setText(event.target.value); setError('') }} /> : <input
-        type="text"
-        aria-label="AIに伝えたいこと"
-        value={text}
-        disabled={sending || reading}
-        onKeyDown={event => {
-          // 日本語変換を確定するEnterでは、フォームを送信しない。
-          if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault()
-        }}
-        onChange={event => { setText(event.target.value); setError('') }}
-      />}
+      <textarea ref={textarea} rows={1} aria-label="AIに伝えたいこと" placeholder="メッセージを入力"
+        value={text} disabled={sending || reading} onChange={event => { setText(event.target.value); setError('') }} />
       {micButton}
       <button type="submit" aria-label="送信" aria-busy={sending} disabled={!canSubmit}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -13,7 +13,6 @@ import { ActionScreen } from '../features/actions/ActionScreen'
 import { ScheduleScreen } from '../features/schedules/ScheduleScreen'
 import { defaultPlaybackVolumeLevel, playbackVolumeGains, usePlaybackVolume } from '../plugins/playbackvolume/usePlaybackVolume'
 import { useScreen } from './routes'
-import { LiveScreen } from './LiveScreen'
 import { ChatScreen } from './ChatScreen'
 import { BoardHomeScreen } from './BoardHomeScreen'
 import { ConversationHistoryScreen } from '../features/conversation/ConversationHistoryScreen'
@@ -25,9 +24,9 @@ import { useRemoteNavigation } from './useRemoteNavigation'
 // 再生音量を音声接続の音量へ、受信メッセージを各機能へつなぐ。
 export function App() {
   const [screen, navigate] = useScreen()
-  const lastAppScreen = useRef<'live' | 'legacy' | 'chat'>('live')
-  const appScreen = screen === 'live' || screen === 'legacy' || screen === 'chat'
-  if (screen === 'live' || screen === 'legacy' || screen === 'chat') lastAppScreen.current = screen
+  const lastAppScreen = useRef<'live' | 'chat'>('live')
+  const appScreen = screen === 'live' || screen === 'chat'
+  if (screen === 'live' || screen === 'chat') lastAppScreen.current = screen
   const [chatMic, setChatMic] = useState(false)
   useEffect(() => { if (screen !== 'chat') setChatMic(false) }, [screen])
   const audioEnabled = lastAppScreen.current !== 'chat' || (screen === 'chat' && chatMic)
@@ -48,13 +47,11 @@ export function App() {
   useRemoteNavigation(screen, goLive)
   return (
     <PageNavigationContext.Provider value={{ navigate, menuScrollLeft }}>
-      {/* 最後に開いたアプリ画面は設定を開いている間も維持する。新旧切り替え時には同じ状態を使う。 */}
+      {/* 最後に開いたアプリ画面は設定を開いている間も維持する。画面切り替え時には同じ状態を使う。 */}
       <div hidden={!appScreen}>
         {lastAppScreen.current === 'chat'
           ? <ChatScreen history={history} session={voice.state} micEnabled={chatMic} onToggleMic={() => setChatMic(value => !value)} navigate={navigate} whiteboard={whiteboard} theme={theme.mode} />
-          : lastAppScreen.current === 'live'
-          ? <BoardHomeScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} widget={widget} theme={theme.mode} />
-          : <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} widget={widget} theme={theme.mode} />}
+          : <BoardHomeScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} widget={widget} theme={theme.mode} />}
       </div>
       {screen === 'history' && <ConversationHistoryScreen history={history} onBack={goLive} />}
       {screen === 'usage' && <UsageScreen onBack={goLive} />}

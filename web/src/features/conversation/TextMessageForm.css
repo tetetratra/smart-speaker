@@ -3,16 +3,6 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 8px;
 }
-.text-message-form input[type="text"] {
-  width: 100%;
-  min-width: 0;
-  border: 1px solid var(--live-line-strong);
-  border-radius: 8px;
-  padding: 10px 12px;
-  font: inherit;
-  font-size: 16px;
-  line-height: 1.5;
-}
 .text-message-status {
   grid-column: 1 / -1;
   color: var(--live-muted);
