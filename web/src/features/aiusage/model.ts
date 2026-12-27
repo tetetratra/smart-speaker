@@ -2,7 +2,7 @@ export type NumberStat = {value: number, unknown: number}
 export type Flow = {input: NumberStat, output: NumberStat}
 export type Stats = {
   duration?: {seconds: number, unknown: number},
-  calls: number, models?: string[], unknown_model?: number, input: NumberStat, output: NumberStat, cache: NumberStat,
+  calls: number, models?: string[], model_reasoning_efforts?: Record<string, string[]>, unknown_model?: number, input: NumberStat, output: NumberStat, cache: NumberStat,
   cost: number, unknown_cost: number, by_class?: Record<string, Flow>,
 }
 type Tokens = {text_tokens?: number, audio_tokens?: number, image_tokens?: number}
@@ -13,7 +13,7 @@ type Usage = {
   output_token_details?: Tokens, output_tokens_details?: {reasoning_tokens?: number}
 }
 export type Call = {
-  id: string, ai: string, model: string, purpose: string, status: string, class: string, started_at: string,
+  id: string, ai: string, model: string, reasoning_effort?: string, purpose: string, status: string, class: string, started_at: string,
   elapsed_ms?: number, usage?: Usage, cost_usd?: number, web_search?: boolean, rate_version?: string,
 }
 export type UsageRow = {
@@ -55,10 +55,27 @@ export function formatCost(value: number | undefined, unknown: number) {
     yen: `(${yen.format(value * DISPLAY_JPY_PER_USD)}円)`,
   }
 }
-export function usageModelLabels(stats?: Pick<Stats, 'calls' | 'models' | 'unknown_model'>) {
+export function usageModelLabels(stats?: Pick<Stats, 'calls' | 'models' | 'model_reasoning_efforts' | 'unknown_model'>) {
   if (!stats?.calls) return ['なし']
-  const models = stats.models ?? []
+  const models = (stats.models ?? []).map(model => {
+    const efforts = stats.model_reasoning_efforts?.[model] ?? []
+    return efforts.length ? model + ' (' + efforts.map(effort => effort || '未記録').join(', ') + ')' : model
+  })
   return stats.unknown_model || !models.length ? [...models, '不明'] : models
+}
+
+// 会話ごとに実際に呼び出したAIだけ並べる。失敗などでトークン0・不明でも呼び出しは残す。
+const groupOrder = ['transcription', 'decision', 'brain', 'realtime', 'memory', 'phrase_generation']
+export function activeUsageGroups(ai: UsageRow['ai']) {
+  const keys = [...groupOrder, ...Object.keys(ai).filter(key => !groupOrder.includes(key))]
+  return keys.flatMap(key => ai[key]?.calls > 0 ? [{ ai: key, stats: ai[key] }] : [])
+}
+
+// 文字起こしは時間課金。他のAIと異なりトークン・キャッシュ・用途別内訳は表示しない。
+export function usageMetricCells(ai: string, stats: Stats) {
+  if (ai === 'transcription') return [formatDuration(stats.duration), '', '', '', '', '', '', '']
+  return ['', formatTokens(stats.input), formatTokens(stats.cache), formatCache(stats), formatTokens(stats.output),
+    formatFlow(stats.by_class?.ordinary), formatFlow(stats.by_class?.tool), formatFlow(stats.by_class?.mixed)]
 }
 
 export const formatCache = (stats?: Stats) => {

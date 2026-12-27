@@ -211,7 +211,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 		if step != 0 {
 			settings = s.requestSettings(recipients, model)
 		}
-		metric := s.measureRequest(req, step, model.Model)
+		metric := s.measureRequest(req, step, model)
 		out, err := s.call(ctx, input, previous, settings, metric)
 		if err != nil {
 			if ctx.Err() != nil {

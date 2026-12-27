@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/progressspeech"
@@ -526,12 +527,21 @@ func TestVoiceTierUsesSameModelAcrossToolCalls(t *testing.T) {
 			}}
 			tool := &contextTool{}
 			s := testStage(t, api, tool)
+			usageCtx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			usage, err := aiusage.Open(usageCtx, filepath.Join(t.TempDir(), "usage.jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.cfg.Usage = usage
+			usage.Activate("voice", "tier-input")
 			s.cfg.VoiceModels = map[types.BrainTier]ModelSettings{
 				types.BrainTierLow:    {Model: "cheap", ReasoningEffort: "none"},
 				types.BrainTierMedium: {Model: "cheap", ReasoningEffort: "medium"},
 				types.BrainTierHigh:   {Model: "strong", ReasoningEffort: "high"},
 			}
-			s.think(t.Context(), types.BrainRequest{RequestID: "tier-test", Tier: tc.tier})
+			s.think(t.Context(), types.BrainRequest{RequestID: "tier-test", Tier: tc.tier,
+				Input: &types.ConversationInput{ID: "tier-input", Role: types.RoleUser, Source: types.RealtimeSource, Record: types.ConversationRecord{Text: "確認して"}}})
 			if len(api.payloads) != 2 {
 				t.Fatal(api.payloads)
 			}
@@ -543,6 +553,33 @@ func TestVoiceTierUsesSameModelAcrossToolCalls(t *testing.T) {
 			if api.payloads[1]["previous_response_id"] != "response1" {
 				t.Fatal(api.payloads[1])
 			}
+			// 送信された推論強度が実際のAPI利用量の詳細にも記録されることを確認する。
+			mux := http.NewServeMux()
+			aiusage.RegisterHTTP(mux, usage)
+			deadline := time.Now().Add(2 * time.Second)
+			for {
+				w := httptest.NewRecorder()
+				mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/ai-usage", nil))
+				var report aiusage.Report
+				if err := json.Unmarshal(w.Body.Bytes(), &report); err != nil {
+					t.Fatal(err)
+				}
+				if len(report.Rows) == 1 {
+					summary := report.Rows[0].AI[aiusage.Brain]
+					if summary != nil && summary.Calls == 2 {
+						efforts := summary.ModelReasoningEfforts[tc.model]
+						if len(efforts) != 1 || efforts[0] != tc.effort {
+							t.Fatal(summary)
+						}
+						break
+					}
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("利用量に推論強度が記録されていない")
+				}
+				time.Sleep(time.Millisecond)
+			}
+
 		})
 	}
 }

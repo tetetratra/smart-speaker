@@ -1,32 +1,27 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { PageLayout } from '../../shared/ui/PageLayout'
 import { requestJSON } from '../../shared/backend'
-import { DISPLAY_JPY_PER_USD, aiNames, classNames, formatCache, formatCost, formatDuration, formatFlow, formatTokens, formatUsagePeriod, purposeNames, sourceNames, statusNames, usageModelLabels } from './model'
+import { DISPLAY_JPY_PER_USD, aiNames, classNames, formatCost, formatDuration, formatUsagePeriod, purposeNames, sourceNames, statusNames, usageModelLabels, activeUsageGroups, usageMetricCells } from './model'
 import type { Call, Report, Stats, UsageRow } from './model'
 import './usage.css'
 
 const callStamp = new Intl.DateTimeFormat('ja-JP', {hour: '2-digit', minute: '2-digit', second: '2-digit'})
-const summaryHeaders = ['モデルID', 'API回数', '入力', 'キャッシュ入力', '率', '出力', '推定USD']
-const classHeaders = ['通常', 'ツール', '混在・不明']
-const groupOrder = ['transcription', 'decision', 'brain', 'realtime', 'memory', 'phrase_generation'] as const
-const durationHeaders = ['モデルID', 'API回数', '課金音声時間', '推定USD']
+const conversationHeaders = ['開始・終了', '会話の推定USD', '音声', '文字', '画像', 'AI返答', '追い発話']
+const featureHeaders = ['AI', 'モデルID（推論強度）', 'API回数', '課金音声時間', '入力', 'キャッシュ入力', '率', '出力', '通常', 'ツール', '混在・不明', '推定USD']
 
 function CostDisplay({value, unknown = 0}: {value?: number, unknown?: number}) {
   const cost = formatCost(value, unknown)
-  return <>{cost.usd}{cost.yen && <span className="usage-muted">{cost.yen}</span>}</>
+  return <>{cost.usd}{cost.yen && <span className="usage-cost-yen"> {cost.yen}</span>}</>
 }
 
-function statsCells(value?: Stats, duration = false) {
-  if (duration) return [
-    <div className="usage-models">{usageModelLabels(value).map((model, i) => <div key={i}>{model}</div>)}</div>,
-    value?.calls ?? 0, formatDuration(value?.duration), <CostDisplay value={value?.cost ?? 0} unknown={value?.unknown_cost} />,
-  ]
-  return [
-    <div className="usage-models">{usageModelLabels(value).map((model, i) => <div key={i}>{model}</div>)}</div>,
-    value?.calls ?? 0, formatTokens(value?.input), formatTokens(value?.cache), formatCache(value), formatTokens(value?.output),
-    <CostDisplay value={value?.cost ?? 0} unknown={value?.unknown_cost} />, formatFlow(value?.by_class?.ordinary),
-    formatFlow(value?.by_class?.tool), formatFlow(value?.by_class?.mixed),
-  ]
+function FeatureCells({ai, stats}: {ai: string, stats: Stats}) {
+  return <>
+    <td className={`usage-feature usage-feature-${ai}`}>{aiNames[ai] ?? ai}</td>
+    <td className="usage-models">{usageModelLabels(stats).map(label => <div key={label}>{label}</div>)}</td>
+    <td>{stats.calls}</td>
+    {usageMetricCells(ai, stats).map((value, i) => <td key={i}>{value}</td>)}
+    <td><CostDisplay value={stats.cost} unknown={stats.unknown_cost} /></td>
+  </>
 }
 
 function CallUsage({ call }: {call: Call}) {
@@ -61,7 +56,7 @@ function UsageDetails({ row, partial, onClose }: {row: UsageRow, partial: boolea
       <thead><tr>{['時刻', 'AI・モデル', '用途', '状態', '使用量', 'API所要', '推定USD'].map(h => <th key={h}>{h}</th>)}</tr></thead>
       <tbody>{row.calls.map(call => <tr key={call.id}>
         <td>{callStamp.format(new Date(call.started_at))}</td>
-        <td>{aiNames[call.ai]}<span className="usage-muted">{call.model}</span></td>
+        <td>{aiNames[call.ai] ?? call.ai}<span className="usage-muted">{call.model}{call.reasoning_effort ? ` (${call.reasoning_effort})` : call.ai === 'brain' ? ' (未記録)' : ''}</span></td>
         <td>{purposeNames[call.purpose] ?? '不明'}<span className="usage-muted">{classNames[call.class] ?? '不明'}{call.web_search && '・Web検索'}</span></td>
         <td>{statusNames[call.status] ?? '不明'}</td>
         <td><CallUsage call={call} /></td>
@@ -86,7 +81,6 @@ export function UsageScreen({onBack}: {onBack: () => void}) {
     catch (e) {setError(e instanceof Error ? e.message : '詳細を取得できませんでした')}
   }
   const rows = report?.rows ?? []
-  const groups = groupOrder.filter(ai => ai === "transcription" || ai === "decision" || ai === "brain" || rows.some(row => row.ai[ai]?.calls))
   const partial = report !== null && (report.degraded || report.dropped > 0)
   return <PageLayout onBack={onBack}>
     <main className="usage-page">
@@ -99,29 +93,29 @@ export function UsageScreen({onBack}: {onBack: () => void}) {
       </header>
       {error && <p role="alert" className="error-banner">{error}</p>}
       {partial && <p role="status">計測の一部を保存できませんでした。表示は部分集計です。</p>}
-      <div className="usage-scroll"><table className="usage-table" aria-label="会話ごとのAI利用量">
-        <thead>
-          <tr>
-            {['開始・終了', '会話の推定USD', '音声', '文字', '画像', 'AI返答', '追い発話'].map(label => <th rowSpan={2} key={label}>{label}</th>)}
-            {groups.map(ai => <th colSpan={ai === "transcription" ? durationHeaders.length : summaryHeaders.length + classHeaders.length} key={ai} scope="colgroup" className={`usage-group usage-group-${ai}`}>{aiNames[ai]}</th>)}
-          </tr>
-          <tr>{groups.flatMap(ai => [
-            ...(ai === "transcription" ? durationHeaders : summaryHeaders).map((label, i) => <th key={ai + label} scope="col" className={i === 0 ? 'usage-group-edge' : ''}>{label}</th>),
-            ...(ai === "transcription" ? [] : classHeaders).map(label => <th key={ai + label} scope="col">{label}<span className="usage-muted">入力／出力</span></th>),
-          ])}
-          </tr>
-        </thead>
-        <tbody>{rows.map(row => {
+      <div className="usage-scroll"><table className="usage-table usage-summary-table" aria-label="会話ごとのAI利用量">
+        <thead><tr>
+          {conversationHeaders.map(label => <th key={label} scope="col">{label}</th>)}
+          {featureHeaders.map(label => <th key={label} scope="col">{label}{['通常', 'ツール', '混在・不明'].includes(label) && <span className="usage-muted">入力／出力</span>}</th>)}
+        </tr></thead>
+        {rows.map(row => {
           const period = formatUsagePeriod(row, partial)
-          return <tr key={row.id}>
-            <td><button className="usage-link" onClick={() => void show(row.id)}>{period.startLabel}：{period.start}</button>
+          const groups = activeUsageGroups(row.ai)
+          const span = Math.max(1, groups.length)
+          const conversationCells = <>
+            <td rowSpan={span} className="usage-conversation-cell"><button className="usage-link" onClick={() => void show(row.id)}>{period.startLabel}：{period.start}</button>
               <span className="usage-muted">終了：{period.end}</span>
               <span className="usage-muted">{sourceNames[row.source] ?? '会話'}</span></td>
-            <td title={row.unknown_cost ? `金額不明：${row.unknown_cost}件` : undefined}><CostDisplay value={row.cost} unknown={row.unknown_cost} /></td>
-            {[row.voice, row.text, row.images, row.answers, row.followups].map((n, i) => <td key={i}>{n}</td>)}
-            {groups.flatMap(ai => statsCells(row.ai[ai], ai === "transcription").map((x, i) => <td key={ai + i} className={i === 0 ? 'usage-group-edge' : ''}>{x}</td>))}
-          </tr>
-        })}</tbody>
+            <td rowSpan={span} className="usage-conversation-cell" title={row.unknown_cost ? `金額不明：${row.unknown_cost}件` : undefined}><CostDisplay value={row.cost} unknown={row.unknown_cost} /></td>
+            {[row.voice, row.text, row.images, row.answers, row.followups].map((n, i) => <td rowSpan={span} className="usage-conversation-cell" key={i}>{n}</td>)}
+          </>
+          return <tbody key={row.id}>
+            {groups.length ? groups.map(({ai, stats}, index) => <tr key={ai}>
+              {index === 0 && conversationCells}
+              <FeatureCells ai={ai} stats={stats} />
+            </tr>) : <tr>{conversationCells}<td colSpan={featureHeaders.length} className="usage-empty-features">AI呼び出しなし</td></tr>}
+          </tbody>
+        })}
       </table></div>
       {report && rows.length === 0 && <p className="usage-muted">計測された会話はまだありません。計測前の履歴は表示しません。</p>}
       <p className="usage-muted">「＋?」は一部未計測。金額は公式API標準単価のモデル利用分の推定で、検索の別料金・音声合成・外部サービスは含みません。円は 1 USD = {DISPLAY_JPY_PER_USD} 円での参考換算です。用途別トークンは呼び出し全体を分類しています。文字起こしのAPI所要は発話確定から結果受信まで測れた場合のみ表示します。</p>

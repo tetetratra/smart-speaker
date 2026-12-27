@@ -32,16 +32,17 @@ type Flow struct {
 }
 
 type Summary struct {
-	Duration     *DurationStat    `json:"duration,omitempty"`
-	Calls        int              `json:"calls"`
-	Models       []string         `json:"models,omitempty"`
-	UnknownModel int              `json:"unknown_model,omitempty"`
-	Input        Number           `json:"input"`
-	Cache        Number           `json:"cache"`
-	Output       Number           `json:"output"`
-	Cost         float64          `json:"cost"`
-	UnknownCost  int              `json:"unknown_cost"`
-	ByClass      map[string]*Flow `json:"by_class"`
+	Duration              *DurationStat       `json:"duration,omitempty"`
+	Calls                 int                 `json:"calls"`
+	Models                []string            `json:"models,omitempty"`
+	ModelReasoningEfforts map[string][]string `json:"model_reasoning_efforts,omitempty"`
+	UnknownModel          int                 `json:"unknown_model,omitempty"`
+	Input                 Number              `json:"input"`
+	Cache                 Number              `json:"cache"`
+	Output                Number              `json:"output"`
+	Cost                  float64             `json:"cost"`
+	UnknownCost           int                 `json:"unknown_cost"`
+	ByClass               map[string]*Flow    `json:"by_class"`
 }
 
 func (s *Summary) add(c *Call) {
@@ -50,6 +51,17 @@ func (s *Summary) add(c *Call) {
 		s.UnknownModel++
 	} else if i, found := slices.BinarySearch(s.Models, c.Model); !found {
 		s.Models = slices.Insert(s.Models, i, c.Model)
+	}
+	// モデルIDの一覧はそのまま、各モデルに設定した推論強度を組み合わせて保持する。
+	// 頭脳AIの過去の記録に強度がなければ空文字を残し、現在の設定からは推測しない。
+	if c.Model != "" && (c.AI == Brain || c.ReasoningEffort != "") {
+		if s.ModelReasoningEfforts == nil {
+			s.ModelReasoningEfforts = map[string][]string{}
+		}
+		efforts := s.ModelReasoningEfforts[c.Model]
+		if i, found := slices.BinarySearch(efforts, c.ReasoningEffort); !found {
+			s.ModelReasoningEfforts[c.Model] = slices.Insert(efforts, i, c.ReasoningEffort)
+		}
 	}
 	if c.Cost == nil {
 		s.UnknownCost++
