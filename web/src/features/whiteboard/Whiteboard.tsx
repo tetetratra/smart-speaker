@@ -57,17 +57,7 @@ export function Whiteboard({ board, theme, label }: { board: WhiteboardState; th
       seekLatest(updated && !reducedMotion ? 'smooth' : 'auto')
     }
   }, [revision, historyIds])
-  const navigatePage = (direction: -1 | 1) => {
-    const element = frame.current
-    if (!element) return
-    const padding = parseFloat(getComputedStyle(element).paddingTop) || 0
-    const positions = [...element.querySelectorAll<HTMLElement>('.live-board-page')].map(page => Math.max(0, page.offsetTop - padding))
-    const target = direction < 0
-      ? positions.filter(position => position < element.scrollTop - 4).at(-1)
-      : positions.find(position => position > element.scrollTop + 4)
-    if (target !== undefined) element.scrollTo({ top: target, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-  }
-  const content = <div className={`live-board live-block-board${history ? ' live-board-history' : ''}`} aria-label={label} ref={frame}
+  return <div className={`live-board live-block-board${history ? ' live-board-history' : ''}`} aria-label={label} ref={frame}
     tabIndex={blocks.length > 0 || !!history?.length ? 0 : -1} data-remote-scroll
     onScroll={history ? () => {
       const element = frame.current
@@ -83,15 +73,7 @@ export function Whiteboard({ board, theme, label }: { board: WhiteboardState; th
       </section>
     </> : <BoardContent blocks={blocks} theme={theme} label={label} revision={revision} />}
   </div>
-  // 隔離したHTMLの上から親へタッチ操作を転送できないため、親側の余白と移動ボタンを残す。
-  if (!history) return content
-  return <div className="board-history-frame">
-    {content}
-    {!!history.length && <nav className="board-history-navigation" aria-label="ホワイトボード履歴の移動">
-      <button type="button" onClick={() => navigatePage(-1)} aria-label="以前のホワイトボードへ" title="以前のホワイトボードへ">↑</button>
-      <button type="button" onClick={() => navigatePage(1)} aria-label="新しいホワイトボードへ" title="新しいホワイトボードへ">↓</button>
-    </nav>}
-  </div>
+
 }
 
 // 2つの独立した表示を同じ描画・スクロール処理に通す。

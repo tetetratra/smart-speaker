@@ -129,38 +129,6 @@
   min-height: var(--board-page-height, 100%);
   display: flow-root;
 }
-.live-board-page + .live-board-page {
-  border-top: 1px solid var(--live-line);
-  padding-top: 8px;
-}
 .live-board-page .live-html-board {
-  height: calc(var(--board-page-height, 100%) - 9px);
-}
-
-.board-history-frame {
-  position: relative;
-  min-height: 0;
-  min-width: 0;
-  height: 100%;
-}
-.board-history-frame:has(.board-history-navigation) .live-board-history {
-  padding-right: 44px;
-}
-.board-history-navigation {
-  position: absolute;
-  top: 10px;
-  right: 8px;
-  display: grid;
-  gap: 6px;
-  z-index: 2;
-}
-.board-history-navigation button {
-  width: 34px;
-  height: 36px;
-  border: 1px solid var(--live-line-strong);
-  border-radius: 8px;
-  background: var(--live-panel);
-  color: var(--live-text);
-  cursor: pointer;
-  font-size: 20px;
+  height: var(--board-page-height, 100%);
 }
