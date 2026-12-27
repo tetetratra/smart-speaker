@@ -92,6 +92,23 @@ func (b *Backend) Say(text string) error {
 	}
 	return nil
 }
+
+// RealtimeEvents は偽Realtime APIから、遅延・失敗・重複を含むイベント列を
+// 指定された順に送る。外部APIを使わず長い発話の通知順を再現する。
+func (b *Backend) RealtimeEvents(events ...map[string]any) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.conn == nil {
+		return fmt.Errorf("Realtime接続がまだありません")
+	}
+	for _, event := range events {
+		if err := b.send(event); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (b *Backend) send(v any) error {
 	ctx, cancel := context.WithTimeout(b.ctx, 3*time.Second)
 	defer cancel()
