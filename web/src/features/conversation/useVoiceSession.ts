@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { createVoiceSession, type VoiceSession } from './voiceSession'
 import { initialSessionState, sessionReducer, type SessionState } from './sessionReducer'
 import { refreshDisplayNameCookie } from '../display/displayName'
-import { watchExtensionAudio } from './extensionAudio'
+import { requestedAudioSource, watchExtensionAudio, type AudioSource } from './extensionAudio'
 import { createScreenCapture, safariCaptureSupported, type CaptureStatus } from '../screencapture/capture'
 
 declare const __FRONTEND_VERSION__: string
 
 // useVoiceSession は音声接続（createVoiceSession）を持ち、その出来事から画面に出す会話の状態を作る。
 // initialVolume は初期の再生音量の倍率。onRawMessage には受け取ったメッセージを加工前のまま渡す。
-export function useVoiceSession(initialVolume: number, onRawMessage: (message: unknown) => void): {
+export function useVoiceSession(initialVolume: number, onRawMessage: (message: unknown) => void, audioEnabled = true): {
   state: SessionState
   captureStatus: CaptureStatus
   startCapture: () => void
@@ -29,13 +29,23 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   const onRawMessageRef = useRef(onRawMessage)
   onRawMessageRef.current = onRawMessage
   const volumeRef = useRef(initialVolume)
+  const audioEnabledRef = useRef(audioEnabled)
+  const extensionSourceRef = useRef<AudioSource>('checking')
+  useLayoutEffect(() => {
+    audioEnabledRef.current = audioEnabled
+    sessionRef.current?.setAudioSource(requestedAudioSource(extensionSourceRef.current, audioEnabled))
+  }, [audioEnabled])
 
   useEffect(() => {
-    const extensionAudio = watchExtensionAudio(source => sessionRef.current?.setAudioSource(source))
+    const extensionAudio = watchExtensionAudio(source => {
+      extensionSourceRef.current = source
+      sessionRef.current?.setAudioSource(requestedAudioSource(source, audioEnabledRef.current))
+    })
+    extensionSourceRef.current = extensionAudio.initial
     const capture = createScreenCapture(message => sessionRef.current?.send(message), setCaptureStatus)
     captureRef.current = capture
     const session = createVoiceSession({
-      audioSource: extensionAudio.initial,
+      audioSource: requestedAudioSource(extensionAudio.initial, audioEnabledRef.current),
       initialVolume: volumeRef.current,
       frontendVersion: __FRONTEND_VERSION__,
       onVersionMismatch: () => window.location.reload(),

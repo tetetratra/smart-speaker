@@ -583,3 +583,34 @@ test('12時間の音声担当切替とタイマー遅延を経ても古い吹き
     env.restore()
   }
 })
+
+test('表示専用から明示的に音声ONにしたときだけ端末を選び、OFFでマイクを止める', async () => {
+  const env = setup()
+  let state = initialSessionState()
+  const session = createVoiceSession({ initialVolume: 1, audioSource: 'disabled', frontendVersion: 'test-version',
+    onVersionMismatch() {}, onEvent(event) { state = sessionReducer(state, event) }, onRawMessage() {} })
+  try {
+    session.connect()
+    const display = env.sockets[0]
+    display.open()
+    display.receive({ type: 'displays', displays: [{ name: '別端末', active: true, self: false }] })
+    display.receive({ type: 'conversation_records', records: [{ id: 'text', role: 'user_post', source: 'text_input', text: '質問', created_at: '2026-01-01T00:00:00Z' }] })
+    assert.equal(state.records.size, 1)
+    assert.equal(env.microphones.length, 0)
+    assert.deepEqual(display.sent, [])
+    session.setAudioSource('local')
+    env.microphones[0].resolve(env.stream(1))
+    await flush()
+    display.receive({ type: 'displays', displays: [{ name: '別端末', active: true, self: false }, { name: 'Web', active: false, self: true }] })
+    assert.deepEqual(display.sent, [{ type: 'webrtc.offer', sdp: 'offer-sdp' }, { type: 'select_display', name: 'Web' }])
+    session.setAudioSource('disabled')
+    assert.deepEqual(env.stoppedTracks, [1])
+    assert.equal(display.readyState, 3)
+    env.sockets[1].open()
+    env.sockets[1].receive({ type: 'displays', displays: [{ name: '別端末', active: true, self: false }] })
+    assert.equal(env.microphones.length, 1)
+    assert.deepEqual(env.sockets[1].sent, [])
+    assert.equal(state.audioSource, 'disabled')
+    assert.equal(state.records.size, 1)
+  } finally { session.disconnect(); env.restore() }
+})

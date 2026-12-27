@@ -6,7 +6,12 @@ export const extensionVoiceLeaseMs = 8_000
 export const extensionVoiceRefreshMs = 2_500
 const waitMs = 5_000
 
-export type AudioSource = 'local' | 'checking' | 'extension'
+export type AudioSource = 'local' | 'checking' | 'extension' | 'disabled'
+// 画面だけを使う場合は、拡張の状態に関係なくこのページの音声接続を作らない。
+export function requestedAudioSource(source: AudioSource, enabled: boolean): AudioSource {
+  return enabled ? source : 'disabled'
+}
+
 export type VoiceAnnouncement = 'ready' | 'pending' | 'unavailable'
 type Decision = { source: AudioSource; deadline?: number }
 

@@ -34,3 +34,11 @@ test('拡張の切断、状態の期限切れ、再試行と復帰を区別し�
   assert.equal(decideAudioSource(local, 'ready', 15000).source, 'extension')
   assert.equal(decideAudioSource(extension, 'unavailable', 8000).source, 'local')
 })
+
+test('表示専用は拡張の起動・停止に関係なく音声接続を開始しない', async () => {
+  const { requestedAudioSource } = await import('./extensionAudio.ts')
+  for (const source of ['local', 'checking', 'extension'] as const) {
+    assert.equal(requestedAudioSource(source, false), 'disabled')
+    assert.equal(requestedAudioSource(source, true), source)
+  }
+})

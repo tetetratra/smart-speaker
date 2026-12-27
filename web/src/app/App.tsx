@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVoiceSession } from '../features/conversation/useVoiceSession'
 import { useWakeMode } from '../features/wakemode/useWakeMode'
 import { useMessageListeners } from '../shared/useMessageListeners'
@@ -14,6 +14,7 @@ import { ScheduleScreen } from '../features/schedules/ScheduleScreen'
 import { defaultPlaybackVolumeLevel, playbackVolumeGains, usePlaybackVolume } from '../plugins/playbackvolume/usePlaybackVolume'
 import { useScreen } from './routes'
 import { LiveScreen } from './LiveScreen'
+import { ChatScreen } from './ChatScreen'
 import { BoardHomeScreen } from './BoardHomeScreen'
 import { ConversationHistoryScreen } from '../features/conversation/ConversationHistoryScreen'
 import { SettingsScreen } from './SettingsScreen'
@@ -24,12 +25,15 @@ import { useRemoteNavigation } from './useRemoteNavigation'
 // 再生音量を音声接続の音量へ、受信メッセージを各機能へつなぐ。
 export function App() {
   const [screen, navigate] = useScreen()
-  const lastAppScreen = useRef<'live' | 'legacy'>('live')
-  const appScreen = screen === 'live' || screen === 'legacy'
-  if (screen === 'live' || screen === 'legacy') lastAppScreen.current = screen
+  const lastAppScreen = useRef<'live' | 'legacy' | 'chat'>('live')
+  const appScreen = screen === 'live' || screen === 'legacy' || screen === 'chat'
+  if (screen === 'live' || screen === 'legacy' || screen === 'chat') lastAppScreen.current = screen
+  const [chatMic, setChatMic] = useState(false)
+  useEffect(() => { if (screen !== 'chat') setChatMic(false) }, [screen])
+  const audioEnabled = lastAppScreen.current !== 'chat' || (screen === 'chat' && chatMic)
   const menuScrollLeft = useRef(0)
   const { listen, receive } = useMessageListeners()
-  const voice = useVoiceSession(playbackVolumeGains[defaultPlaybackVolumeLevel], receive)
+  const voice = useVoiceSession(playbackVolumeGains[defaultPlaybackVolumeLevel], receive, audioEnabled)
   const screenConnection = { listen, send: voice.send, connected: voice.state.connection === 'online' }
   const theme = useTheme(screenConnection)
   const board = useWhiteboard(listen, 'whiteboard')
@@ -46,7 +50,9 @@ export function App() {
     <PageNavigationContext.Provider value={{ navigate, menuScrollLeft }}>
       {/* 最後に開いたアプリ画面は設定を開いている間も維持する。新旧切り替え時には同じ状態を使う。 */}
       <div hidden={!appScreen}>
-        {lastAppScreen.current === 'live'
+        {lastAppScreen.current === 'chat'
+          ? <ChatScreen history={history} session={voice.state} micEnabled={chatMic} onToggleMic={() => setChatMic(value => !value)} navigate={navigate} whiteboard={whiteboard} theme={theme.mode} />
+          : lastAppScreen.current === 'live'
           ? <BoardHomeScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} widget={widget} theme={theme.mode} />
           : <LiveScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} widget={widget} theme={theme.mode} />}
       </div>
