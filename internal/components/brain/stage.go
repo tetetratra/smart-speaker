@@ -316,7 +316,7 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 						imageRecord.Title += "（画像）"
 						imageRecord.Record = images[i]
 						s.emit(ctx, types.EventConversationInput{ConversationInput: imageRecord})
-						imageText += "\n" + images[i].ReferenceText()
+						imageText += "\n" + images[i].ReferenceText() + " 表示用URL: " + images[i].ImagePath()
 					}
 					parts = append(parts, map[string]any{"type": "input_image", "image_url": url})
 				}
