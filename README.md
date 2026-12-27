@@ -35,7 +35,7 @@ cp .env.sample .env  # OPENAI_API_KEY に OpenAI の API キーを書く
 docker compose up --build
 ```
 
-`http://localhost:5173` を開きます。
+`http://localhost:5173/app` を開きます。
 設定や外部サービスとの連携は、下の手順書を参照してください。
 
 ## 手順書
@@ -431,16 +431,16 @@ flowchart LR
         player["createAudioPlayer<br/>再生・音量"]
     end
     subgraph screens["画面"]
-        subgraph live["BoardHomeScreen アプリ画面"]
+        subgraph live["BoardHomeScreen アプリ画面 /app"]
             whiteboard["BoardArea<br/>ウィジェット・ホワイトボード"]
             speakerPanel["speakerPanel<br/>自端末の音声パネル"]
         end
-        subgraph settings["SettingsScreen 設定画面"]
+        subgraph settings["SettingsScreen 設定画面 /settings"]
             parts["状態表示・会話する端末・まどろみ・テーマ<br/>読み上げ音声・再生音量・会話相手・MCP サーバー"]
         end
         pages["ほかの画面<br/>メモリ・スケジュール・アクション"]
         history["ConversationHistoryScreen<br/>会話履歴"]
-        subgraph chatScreen["ChatScreen チャット画面"]
+        subgraph chatScreen["ChatScreen チャット画面 /chat"]
             textForm["TextMessageForm<br/>文字・画像の投稿"]
         end
         usage["UsageScreen<br/>AI利用量"]
@@ -463,7 +463,7 @@ flowchart LR
     voice <-.->|"出来事を反映"| state
     state -.->|"SessionState"| live
     state -.-> settings & history & chatScreen
-    chatScreen -->|"音声ON/OFF（初期はOFF）"| voice
+    live -->|"アプリ画面だけ音声接続を有効化"| voice
     wake -->|"WakeModeState"| live
     wake --> settings
     theme -->|"ThemeState<br/>ライト・ダークの切替"| settings

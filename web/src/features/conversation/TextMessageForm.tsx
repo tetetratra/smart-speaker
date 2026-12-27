@@ -13,7 +13,7 @@ function readImage(file: File): Promise<Attachment> {
   })
 }
 
-export function TextMessageForm({ micButton }: { micButton: React.ReactNode }) {
+export function TextMessageForm() {
   const [text, setText] = useState('')
   const [images, setImages] = useState<Attachment[]>([])
   const [reading, setReading] = useState(false)
@@ -90,7 +90,6 @@ export function TextMessageForm({ micButton }: { micButton: React.ReactNode }) {
       </button>
       <textarea ref={textarea} rows={1} aria-label="AIに伝えたいこと" placeholder="メッセージを入力"
         value={text} disabled={sending || reading} onChange={event => { setText(event.target.value); setError('') }} />
-      {micButton}
       <button type="submit" aria-label="送信" aria-busy={sending} disabled={!canSubmit}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 19V5M5 12l7-7 7 7" />

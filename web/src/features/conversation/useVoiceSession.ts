@@ -21,7 +21,7 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   selectDisplay: (name: string) => void
   setDisplayName: (name: string) => void
 } {
-  const [state, dispatch] = useReducer(sessionReducer, undefined, () => ({ ...initialSessionState(), audioSource: 'checking' as const }))
+  const [state, dispatch] = useReducer(sessionReducer, undefined, () => ({ ...initialSessionState(), audioSource: audioEnabled ? 'checking' as const : 'disabled' as const }))
   const sessionRef = useRef<VoiceSession | null>(null)
   const captureRef = useRef<ReturnType<typeof createScreenCapture> | null>(null)
   const [captureStatus, setCaptureStatus] = useState<CaptureStatus>(() => safariCaptureSupported(navigator.userAgent, navigator.mediaDevices?.getDisplayMedia) ? 'off' : 'unsupported')

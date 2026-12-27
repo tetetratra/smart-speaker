@@ -37,11 +37,10 @@ test('タグを重複なく取得し、クエリから選択条件を復元す�
   assert.equal(tagsFromActions(tagged).length, 2)
   assert.deepEqual(parseTags(' SwitchBotシーン \n外出\n外出\n\nタグ,名称'), ['SwitchBotシーン', '外出', 'タグ,名称'])
   const state = { query: '照明', tag: 'SwitchBotシーン', kind: 'custom', ai: 'restricted' } as const
-  const search = searchWithFilters('?ui=actions&device=bedroom', state)
+  const search = searchWithFilters('?device=bedroom', state)
   assert.deepEqual(filtersFromSearch(search), state)
   assert.equal(new URLSearchParams(search).get('device'), 'bedroom')
-  assert.equal(new URLSearchParams(search).get('ui'), 'actions')
-  assert.equal(searchWithFilters(search, { query: '', tag: '', kind: 'all', ai: 'all' }), 'ui=actions&device=bedroom')
+  assert.equal(searchWithFilters(search, { query: '', tag: '', kind: 'all', ai: 'all' }), 'device=bedroom')
 })
 
 test('内蔵ツールと自作アクションの共通タグで絞り込む', () => {

@@ -171,7 +171,7 @@ func TestOAuthFlow(t *testing.T) {
 	// コールバック: 認可コードをトークンに換えて保存する。
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth/mcp/callback?code=the-code&state="+url.QueryEscape(q.Get("state")), nil))
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != settingsPath {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/settings" {
 		t.Fatalf("callback: %d %s", rec.Code, rec.Body.String())
 	}
 	// 認可したら、再起動せずにその場でツールを読み込み、使える状態になる。認可の URL はもう出さない。
@@ -297,7 +297,7 @@ func TestOAuthFlowWithConfiguredClient(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth/mcp/callback?code=c&state="+url.QueryEscape(q.Get("state")), nil))
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != settingsPath {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/settings" {
 		t.Fatalf("callback: %d %s", rec.Code, rec.Body.String())
 	}
 

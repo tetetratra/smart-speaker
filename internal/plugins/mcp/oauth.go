@@ -21,7 +21,7 @@ import (
 )
 
 // settingsPath は、認可が終わったあとに戻す設定画面のパス。
-const settingsPath = "/?ui=settings"
+const settingsPath = "/settings"
 
 // authRequiredError は、認可されていないか、認可が切れているときのエラー。会話モデルにもそのまま返す。
 type authRequiredError struct {

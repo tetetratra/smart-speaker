@@ -33,7 +33,7 @@ func TestWebUIRevalidatesHTMLByBuildVersion(t *testing.T) {
 	if err != nil || version != "test-build" {
 		t.Fatalf("ビルド情報: %q, %v", version, err)
 	}
-	for _, path := range []string{"/", "/?ui=settings", "/settings", "/chat", "/whiteboard", "/whiteboard/", "/index.html"} {
+	for _, path := range []string{"/app", "/settings", "/chat", "/actions", "/schedules", "/memory", "/history", "/usage", "/shell", "/whiteboard", "/whiteboard/", "/index.html"} {
 		for _, cached := range []string{"", `"previous-build"`, `"test-build"`} {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			if cached != "" {
@@ -52,6 +52,22 @@ func TestWebUIRevalidatesHTMLByBuildVersion(t *testing.T) {
 			}
 			if response.Code != want || response.Header().Get("Cache-Control") != "no-cache" || response.Header().Get("ETag") != `"test-build"` {
 				t.Fatalf("%s キャッシュ=%s: status=%d headers=%v", path, cached, response.Code, response.Header())
+			}
+		}
+	}
+}
+
+func TestWebUIRedirectsRootToApp(t *testing.T) {
+	mux := http.NewServeMux()
+	if _, err := registerWebUI(mux, frontendFixture(t)); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, path := range []string{"/", "/?ui=settings"} {
+			response := httptest.NewRecorder()
+			mux.ServeHTTP(response, httptest.NewRequest(method, path, nil))
+			if response.Code != http.StatusFound || response.Header().Get("Location") != "/app" || response.Header().Get("Cache-Control") != "no-cache" {
+				t.Fatalf("%s %s: status=%d headers=%v", method, path, response.Code, response.Header())
 			}
 		}
 	}

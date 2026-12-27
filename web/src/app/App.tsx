@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useVoiceSession } from '../features/conversation/useVoiceSession'
 import { useWakeMode } from '../features/wakemode/useWakeMode'
 import { useMessageListeners } from '../shared/useMessageListeners'
@@ -27,9 +27,8 @@ export function App() {
   const lastAppScreen = useRef<'live' | 'chat'>('live')
   const appScreen = screen === 'live' || screen === 'chat'
   if (screen === 'live' || screen === 'chat') lastAppScreen.current = screen
-  const [chatMic, setChatMic] = useState(false)
-  useEffect(() => { if (screen !== 'chat') setChatMic(false) }, [screen])
-  const audioEnabled = lastAppScreen.current !== 'chat' || (screen === 'chat' && chatMic)
+  // 表示専用画面ではWebSocketだけを維持し、音声接続はアプリ画面に限る。
+  const audioEnabled = screen === 'live'
   const menuScrollLeft = useRef(0)
   const { listen, receive } = useMessageListeners()
   const voice = useVoiceSession(playbackVolumeGains[defaultPlaybackVolumeLevel], receive, audioEnabled)
@@ -50,7 +49,7 @@ export function App() {
       {/* 最後に開いたアプリ画面は設定を開いている間も維持する。画面切り替え時には同じ状態を使う。 */}
       <div hidden={!appScreen}>
         {lastAppScreen.current === 'chat'
-          ? <ChatScreen history={history} session={voice.state} micEnabled={chatMic} onToggleMic={() => setChatMic(value => !value)} navigate={navigate} whiteboard={whiteboard} theme={theme.mode} />
+          ? <ChatScreen history={history} navigate={navigate} whiteboard={whiteboard} theme={theme.mode} />
           : <BoardHomeScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} widget={widget} theme={theme.mode} />}
       </div>
       {screen === 'history' && <ConversationHistoryScreen history={history} onBack={goLive} />}
