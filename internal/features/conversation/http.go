@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/conversation/attachments"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 func RegisterHTTP(mux *http.ServeMux, service *Service) {
@@ -49,7 +50,7 @@ func RegisterHTTP(mux *http.ServeMux, service *Service) {
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"accepted_at": accepted})
 	})
-	mux.HandleFunc("GET /api/conversation/images/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+types.ConversationImagePathPrefix+"{id}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		data, mediaType, err := service.History.Image(r.PathValue("id"))
 		if err != nil {

@@ -141,3 +141,27 @@ func TestWidgetUsesSameBlockDefinitionAndValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestConversationImagePathInBothBoards(t *testing.T) {
+	const image = "/api/conversation/images/00000000-0000-4000-8000-000000000001"
+	for _, target := range []Target{WhiteboardTarget, WidgetTarget} {
+		store, err := NewStore("", target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tool := &Tool{Store: store}
+		for _, path := range []string{image, "https://example.invalid/image.png"} {
+			if _, err := tool.Run(t.Context(), map[string]any{"blocks": []any{map[string]any{"type": "image", "image_url": path, "alt_text": "添付画像"}}}); err != nil {
+				t.Fatal(path, err)
+			}
+			if got := string(store.ScreenSetting().Snapshot()["blocks"].(json.RawMessage)); !strings.Contains(got, path) {
+				t.Fatal(got)
+			}
+		}
+		for _, path := range []string{"/settings", "//evil.invalid" + image, image + "?x=1", image + "/../foo", image + "#x", image + "\n", "/api/conversation/images/not-a-uuid"} {
+			if _, err := tool.Run(t.Context(), map[string]any{"blocks": []any{map[string]any{"type": "image", "image_url": path, "alt_text": "添付画像"}}}); err == nil {
+				t.Fatal("許可しないパス", path)
+			}
+		}
+	}
+}

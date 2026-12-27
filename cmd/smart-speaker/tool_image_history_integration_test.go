@@ -24,6 +24,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/features/screencapture"
 	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
+	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
@@ -60,6 +61,19 @@ func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
 			writeJSON(w, 200, map[string]any{"id": "capture-first", "output": []any{map[string]any{"type": "function_call", "call_id": "capture", "name": "capture_screen", "arguments": "{}"}}})
 			return
 		}
+		if payload["previous_response_id"] == "capture-first" {
+			parts := payload["input"].([]any)[0].(map[string]any)["output"].([]any)
+			text := parts[0].(map[string]any)["text"].(string)
+			_, path, ok := strings.Cut(text, "表示用URL: ")
+			if !ok || !strings.HasPrefix(path, types.ConversationImagePathPrefix) {
+				t.Error("画面取得結果に表示用URLがありません")
+				http.Error(w, "missing image URL", 400)
+				return
+			}
+			args, _ := json.Marshal(map[string]any{"blocks": []any{map[string]any{"type": "image", "image_url": path, "alt_text": "取得画面"}}})
+			writeJSON(w, 200, map[string]any{"id": "capture-board", "output": []any{map[string]any{"type": "function_call", "call_id": "board", "name": "set_whiteboard", "arguments": string(args)}}})
+			return
+		}
 		answer := "確認できたよ。"
 		if payload["previous_response_id"] == nil {
 			answer = "続きだよ。"
@@ -69,7 +83,11 @@ func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
 	}))
 	defer api.Close()
 	gw, gen := gateway.New(), generation.NewStore()
-	services := runtimeServices{History: history, Deliver: gw.Deliver, ScreenCapture: capture}
+	board, err := whiteboard.NewStore(filepath.Join(t.TempDir(), "board.json"), whiteboard.WhiteboardTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	services := runtimeServices{History: history, Deliver: gw.Deliver, ScreenCapture: capture, Whiteboard: board}
 	reg := buildToolRegistry(nil, services)
 	flow, err := conversationflow.NewStage(conversationflow.Config{Generation: gen, Pause: playbackpause.NewStore()})
 	if err != nil {
@@ -81,7 +99,7 @@ func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	registerConversationHTTP(mux, services)
-	chat := wschat.NewStage(mux, nil, nil, "", screenupdates.Config{}, capture)
+	chat := wschat.NewStage(mux, nil, nil, "", screenupdates.Config{Settings: []screenupdates.Setting{board.ScreenSetting()}}, capture)
 	g := graph.New()
 	wireGraph(g, appStages{gateway: gw.Stage(), recorder: conversationrecorder.NewStage(conversationrecorder.Config{History: history}), flow: flow, brain: brainStage, chat: chat})
 	done := make(chan error, 1)
@@ -145,6 +163,17 @@ func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
 	if result["previous_response_id"] != "capture-first" || output[1].(map[string]any)["image_url"] != url {
 		t.Fatal("取得した画像を同じ依頼へ渡していない")
 	}
+	boardReply := next()
+	if boardReply["previous_response_id"] != "capture-board" || boardReply["input"].([]any)[0].(map[string]any)["output"] != "{}" {
+		t.Fatal("取得画像のホワイトボード更新に失敗", boardReply)
+	}
+	var boardPayload []byte
+	for {
+		boardPayload, _ = json.Marshal(readType("whiteboard")["blocks"])
+		if bytes.Contains(boardPayload, []byte(types.ConversationImagePathPrefix)) {
+			break
+		}
+	}
 	waitRecord := func(want string) types.ConversationMediaRecord {
 		t.Helper()
 		for ctx.Err() == nil {
@@ -170,7 +199,10 @@ func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
 		return types.ConversationMediaRecord{}
 	}
 	media := waitRecord("確認できたよ。")
-	if !strings.Contains(output[0].(map[string]any)["text"].(string), media.MediaID) {
+	if !bytes.Contains(boardPayload, []byte(media.ImagePath())) || bytes.Contains(boardPayload, []byte("data:image/")) {
+		t.Fatal("既存WebSocketに画像参照が届かない", string(boardPayload))
+	}
+	if !strings.Contains(output[0].(map[string]any)["text"].(string), media.MediaID) || !strings.Contains(output[0].(map[string]any)["text"].(string), media.ImagePath()) {
 		t.Fatal("画像IDがAIへの結果にない")
 	}
 	w := httptest.NewRecorder()
@@ -182,6 +214,13 @@ func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+media.MediaID, nil))
 	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), buf.Bytes()) {
 		t.Fatal("画像表示APIから元のJPEGを取得できない", w.Code)
+	}
+	for _, path := range []string{"/api/conversation/images/00000000-0000-4000-8000-000000000000", "/api/conversation/images/invalid"} {
+		w = httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("存在しない画像は404: %s: %d", path, w.Code)
+		}
 	}
 	post("続きについて教えて")
 	follow := next()

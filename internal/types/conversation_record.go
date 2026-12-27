@@ -48,6 +48,12 @@ type ConversationMediaRecord struct {
 	SizeBytes int    `json:"sizeBytes"`
 }
 
+// ConversationImagePathPrefix は既存の保存済み画像取得APIのパスです。
+const ConversationImagePathPrefix = "/api/conversation/images/"
+
+// ImagePath はブラウザが画像を表示するための、同一サーバー上の相対URLです。
+func (r ConversationMediaRecord) ImagePath() string { return ConversationImagePathPrefix + r.MediaID }
+
 // ReferenceText は画像本体をモデルへ送らないときにも、必要に応じて再取得できるよう残す参照。
 func (r ConversationMediaRecord) ReferenceText() string {
 	return "[添付画像: " + r.MediaID + "]"
