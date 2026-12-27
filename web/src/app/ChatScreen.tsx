@@ -9,6 +9,7 @@ import { chatRows } from '../features/conversation/chatHistory'
 import { entryTone, type HistoryEntry } from '../features/whiteboard/history'
 import { apiURL } from '../shared/backend'
 import type { Screen } from './routes'
+import { bindChatViewport } from './chatViewport'
 import './ChatScreen.css'
 
 const time = new Intl.DateTimeFormat('ja-JP', { hour: '2-digit', minute: '2-digit' })
@@ -30,20 +31,10 @@ export function ChatScreen({ history, session, micEnabled, onToggleMic, navigate
 }) {
   const [boardOpen, setBoardOpen] = useState(true)
   const screenRef = useRef<HTMLElement>(null)
-  // iOSではキーボードが開いてもレイアウト用viewportが縮まらない場合がある。
-  // 実際に見える高さを使い、入力欄がキーボードの下へ隠れないようにする。
   useLayoutEffect(() => {
-    const viewport = window.visualViewport
-    const resize = () => {
-      if (!viewport || viewport.scale !== 1) {
-        screenRef.current?.style.removeProperty('--chat-visible-height')
-        return
-      }
-      screenRef.current?.style.setProperty('--chat-visible-height', `${viewport.height}px`)
-    }
-    resize()
-    viewport?.addEventListener('resize', resize)
-    return () => viewport?.removeEventListener('resize', resize)
+    const screen = screenRef.current
+    if (!screen) return
+    return bindChatViewport(screen.style, window.visualViewport, window)
   }, [])
   const rows = useMemo(() => chatRows(history.records.values()), [history.records])
   const list = useRef<HTMLDivElement>(null)
