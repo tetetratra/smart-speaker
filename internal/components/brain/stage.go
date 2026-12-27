@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/tetetratra/smart-speaker/internal/conversation"
+	"github.com/tetetratra/smart-speaker/internal/conversation/attachments"
 	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
@@ -288,17 +289,38 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 			}
 			log.Printf("brain: 依頼 %s ツール %s 引数=%s 結果=%s", req.RequestID, c.Name, arguments, head(output))
 			// ツールの実行はユーザーがまだ知らないので、画面に出す。
-			s.emit(ctx, types.EventConversationInput{ConversationInput: types.ConversationInput{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool,
+			record := types.ConversationInput{ID: "brain/" + req.RequestID + "/tool/" + c.CallID, Role: types.RoleTool,
 				Source: c.Name, CreatedAt: time.Now(), Title: s.cfg.Executor.Title(c.Name, json.RawMessage(c.Arguments)),
 				Error: types.OutputError(output), Record: types.ConversationRecord{Text: c.Name + ": " + arguments + " → " + output},
-				ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true}}})
+				ConversationFlags: types.ConversationFlags{ModelAlreadyKnows: true, RetainTitleOnly: true}}
+			var images []types.ConversationMediaRecord
+			if len(result.ImageURLs) > 0 {
+				prepared, err := attachments.Prepare(result.ImageURLs, 0)
+				if err == nil {
+					images, err = s.cfg.History.SaveImages(prepared)
+				}
+				if err != nil {
+					record.Error = "添付画像の履歴保存に失敗"
+					log.Printf("brain: ツール %s の添付画像の保存に失敗: %v", c.Name, err)
+				}
+			}
+			s.emit(ctx, types.EventConversationInput{ConversationInput: record})
 			var responseOutput any = output
 			if len(result.ImageURLs) > 0 {
-				content := []any{map[string]any{"type": "input_text", "text": output}}
-				for _, url := range result.ImageURLs {
-					content = append(content, map[string]any{"type": "input_image", "image_url": url})
+				var parts []any
+				imageText := output
+				for i, url := range result.ImageURLs {
+					if i < len(images) {
+						imageRecord := record
+						imageRecord.ID += "/media/" + strconv.Itoa(i+1)
+						imageRecord.Title += "（画像）"
+						imageRecord.Record = images[i]
+						s.emit(ctx, types.EventConversationInput{ConversationInput: imageRecord})
+						imageText += "\n" + images[i].ReferenceText()
+					}
+					parts = append(parts, map[string]any{"type": "input_image", "image_url": url})
 				}
-				responseOutput = content
+				responseOutput = append([]any{map[string]any{"type": "input_text", "text": imageText}}, parts...)
 			}
 			item, _ := json.Marshal(map[string]any{"type": "function_call_output", "call_id": c.CallID, "output": responseOutput})
 			input = append(input, item)
@@ -387,13 +409,13 @@ func (s *stage) emitReply(ctx context.Context, req types.BrainRequest, text, ref
 			Record: types.ConversationRecord{Text: text}, ConversationFlags: flags}})
 }
 
-// prompt は、長期メモリ、記録ごとの本文、今回の会話の添付画像、今回の依頼を順に1件の入力へ入れる。
+// prompt は、長期メモリ、モデル向けに整えた記録と添付画像、今回の依頼を順に1件の入力へ入れる。
 // 会話が増えても前回の並びが変わらないよう、添付画像はその記録の直後に置く。
 func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.RawMessage, checkpointCandidate, error) {
 	order, previous := s.checkpoint.snapshot()
 	candidate := checkpointCandidate{order: order}
 	records, pastCount, _ := s.cfg.History.ModelConversationSnapshot()
-	imageURLs, err := s.cfg.History.ImageURLs(records[pastCount:])
+	imageURLs, err := s.cfg.History.ImageURLs(records)
 	if err != nil {
 		return nil, candidate, err
 	}
@@ -420,11 +442,9 @@ func (s *stage) prompt(req types.BrainRequest, settings map[string]any) (json.Ra
 			heading = "\n" + heading
 		}
 		content = append(content, map[string]any{"type": "input_text", "text": heading})
-		for i, record := range records {
+		for _, record := range records {
 			content = append(content, map[string]any{"type": "input_text", "text": conversation.ContextRecord(record) + "\n"})
-			if i >= pastCount {
-				content = append(content, conversation.ImageContent([]types.ConversationInput{record}, imageURLs)...)
-			}
+			content = append(content, conversation.ImageContent([]types.ConversationInput{record}, imageURLs)...)
 			ends = append(ends, len(content))
 		}
 		candidate.value.historyCheckpoint, err = makeCheckpoint(s.cfg.Endpoint, settings, records, content)

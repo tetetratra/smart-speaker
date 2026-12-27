@@ -37,6 +37,7 @@ func (t Tool) Run(ctx context.Context, args map[string]any) (map[string]any, err
 		return nil, fmt.Errorf("履歴への追加だけを行う呼び出しでは、画像を添付して応答を依頼できません")
 	}
 	input.UserAlreadyKnows = true
+	input.RetainTitleOnly = true
 	if err := execution.DeliverInput(types.WithDeliveryReplyTo(ctx, execution.DeliveryContext(ctx)), t.Deliver, input); err != nil {
 		return nil, err
 	}

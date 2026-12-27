@@ -122,6 +122,12 @@ func (s *Store) modelConversationSnapshot(input *types.ConversationInput) (recor
 	}
 	s.mu.RUnlock()
 	omitPastDetails(records[:pastCount], time.Now())
+	for i := range records {
+		// ツールの応答で渡した画像は、次の依頼では参照だけを渡す。本文の会話履歴は従来どおり残す。
+		if media, ok := records[i].Record.(types.ConversationMediaRecord); ok && records[i].ModelAlreadyKnows {
+			records[i].Record = types.ConversationRecord{Text: media.ReferenceText()}
+		}
+	}
 	return
 }
 
@@ -174,13 +180,16 @@ func (s *Store) AppendToConversation(input types.ConversationInput) (currentStar
 func omitPastDetails(records []types.ConversationInput, now time.Time) {
 	for i := range records {
 		input := &records[i]
-		record, ok := input.Record.(types.ConversationRecord)
-		if !ok || !input.RetainTitleOnly || now.Sub(input.CreatedAt) < 6*time.Hour {
+		if !input.RetainTitleOnly || now.Sub(input.CreatedAt) < 6*time.Hour {
 			continue
 		}
-		record.Text = ""
+		switch record := input.Record.(type) {
+		case types.ConversationRecord:
+			input.Record = types.ConversationRecord{}
+		case types.ConversationMediaRecord:
+			input.Record = types.ConversationRecord{Text: record.ReferenceText()}
+		}
 		input.Error = ""
-		input.Record = record
 	}
 }
 

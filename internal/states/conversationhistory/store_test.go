@@ -394,7 +394,7 @@ func TestPreviousV3HistoryKeepsTextErrorAndMediaButDoesNotRewriteRemovedFields(t
 	}
 	rows, past, boundary := store.ConversationSnapshot()
 	if len(rows) != 2 || past != 0 || boundary != "tool" || rows[0].TextRecord().Text != "web_search: {} → 結果" || rows[0].Error != "失敗" ||
-		rows[1].Record != (types.ConversationMediaRecord{MediaID: "old-photo", MediaType: "image/png", SizeBytes: 8}) {
+		!rows[1].RetainTitleOnly || rows[1].Record != (types.ConversationMediaRecord{MediaID: "old-photo", MediaType: "image/png", SizeBytes: 8}) {
 		t.Fatal(rows, past, boundary)
 	}
 	if err := store.Append(types.ConversationInput{ID: "new", Record: types.ConversationRecord{Text: "追加"}}); err != nil {
