@@ -57,10 +57,15 @@ func readHistory(raw []byte) (filePayload, error) {
 				return filePayload{}, err
 			}
 			var old struct {
-				Record struct{ Reference string } `json:"record"`
+				Record          struct{ Reference string } `json:"record"`
+				RetainTitleOnly *bool                      `json:"retain_title_only"`
 			}
 			if err := json.Unmarshal(wire.Input, &old); err != nil {
 				return filePayload{}, err
+			}
+			// 旧版では画像を常に過去の詳細省略対象にしていた。指定を保存していない画像だけ、その意図を引き継ぐ。
+			if _, ok := record.Input.Record.(types.ConversationMediaRecord); ok && old.RetainTitleOnly == nil {
+				record.Input.RetainTitleOnly = true
 			}
 			result.Records = appendWithReference(result.Records, record, old.Record.Reference)
 		}
@@ -98,7 +103,7 @@ func (record legacyRecord) inputs() []storedRecord {
 			media.ID = fmt.Sprintf("%s/media/%d", record.ID, i+1)
 		}
 		media.Title = "画像"
-		media.ConversationFlags = types.ConversationFlags{UserAlreadyKnows: true}
+		media.ConversationFlags = types.ConversationFlags{UserAlreadyKnows: true, RetainTitleOnly: true}
 		media.Record = types.ConversationMediaRecord{MediaID: image.ID, MediaType: image.MediaType, SizeBytes: image.Size}
 		result = append(result, storedRecord{Input: media, Archived: record.Archived})
 	}

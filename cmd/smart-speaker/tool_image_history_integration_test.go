@@ -1,0 +1,201 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"image"
+	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/components/brain"
+	"github.com/tetetratra/smart-speaker/internal/components/conversationflow"
+	"github.com/tetetratra/smart-speaker/internal/components/conversationrecorder"
+	"github.com/tetetratra/smart-speaker/internal/components/gateway"
+	"github.com/tetetratra/smart-speaker/internal/components/wschat"
+	"github.com/tetetratra/smart-speaker/internal/features/generation"
+	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
+	"github.com/tetetratra/smart-speaker/internal/features/screencapture"
+	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
+	"github.com/tetetratra/smart-speaker/internal/graph"
+	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
+	"github.com/tetetratra/smart-speaker/internal/tools/execution"
+	"github.com/tetetratra/smart-speaker/internal/types"
+	"nhooyr.io/websocket"
+	"nhooyr.io/websocket/wsjson"
+)
+
+// 実際の画面共有WebSocket、投稿HTTP、頭脳AI、記録係から画像の取得と再送抑制を確認する。
+func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	path := filepath.Join(t.TempDir(), "history.json")
+	history, err := conversationhistory.NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capture := screencapture.NewStore()
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 16, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	url := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+	calls := make(chan map[string]any, 4)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			http.Error(w, "invalid", 400)
+			return
+		}
+		calls <- payload
+		raw, _ := json.Marshal(payload["input"])
+		if payload["previous_response_id"] == nil && bytes.Contains(raw, []byte("現在の画面を確認して")) && !bytes.Contains(raw, []byte("添付画像:")) {
+			writeJSON(w, 200, map[string]any{"id": "capture-first", "output": []any{map[string]any{"type": "function_call", "call_id": "capture", "name": "capture_screen", "arguments": "{}"}}})
+			return
+		}
+		answer := "確認できたよ。"
+		if payload["previous_response_id"] == nil {
+			answer = "続きだよ。"
+		}
+		msg, _ := json.Marshal(map[string]any{"recipient": nil, "text": answer})
+		writeJSON(w, 200, map[string]any{"id": "answer", "output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(msg)}}}}})
+	}))
+	defer api.Close()
+	gw, gen := gateway.New(), generation.NewStore()
+	services := runtimeServices{History: history, Deliver: gw.Deliver, ScreenCapture: capture}
+	reg := buildToolRegistry(nil, services)
+	flow, err := conversationflow.NewStage(conversationflow.Config{Generation: gen, Pause: playbackpause.NewStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	brainStage, err := brain.NewStage(brain.Config{APIKey: "local", Model: "local", Endpoint: api.URL, Client: api.Client(), History: history, Generation: gen, Tools: reg.Definitions, Executor: execution.NewDynamic(reg.AIHandlers)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	registerConversationHTTP(mux, services)
+	chat := wschat.NewStage(mux, nil, nil, "", screenupdates.Config{}, capture)
+	g := graph.New()
+	wireGraph(g, appStages{gateway: gw.Stage(), recorder: conversationrecorder.NewStage(conversationrecorder.Config{History: history}), flow: flow, brain: brainStage, chat: chat})
+	done := make(chan error, 1)
+	go func() { done <- g.Run(ctx) }()
+	defer func() { cancel(); <-done; g.Close() }()
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 Version/27.0 Mobile/15E148 Safari/604.1"
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/ws/chat", &websocket.DialOptions{HTTPHeader: http.Header{"User-Agent": {safari}, "Origin": {server.URL}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	readType := func(kind string) map[string]any {
+		t.Helper()
+		for {
+			var msg map[string]any
+			if err := wsjson.Read(ctx, conn, &msg); err != nil {
+				t.Fatal(err)
+			}
+			if msg["type"] == kind {
+				return msg
+			}
+		}
+	}
+	send := func(msg map[string]any) {
+		t.Helper()
+		if err := wsjson.Write(ctx, conn, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(map[string]any{"type": "screen_capture_permission", "enabled": true})
+	if got := readType("screen_capture_status"); got["enabled"] != true {
+		t.Fatal(got)
+	}
+	post := func(text string) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]string{"text": text})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/conversation/user", bytes.NewReader(raw)))
+		if w.Code != http.StatusAccepted {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	next := func() map[string]any {
+		t.Helper()
+		select {
+		case payload := <-calls:
+			return payload
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+			return nil
+		}
+	}
+	post("現在の画面を確認して")
+	next()
+	request := readType("screen_capture_request")
+	send(map[string]any{"type": "screen_capture_result", "request_id": request["request_id"], "image": url})
+	result := next()
+	output := result["input"].([]any)[0].(map[string]any)["output"].([]any)
+	if result["previous_response_id"] != "capture-first" || output[1].(map[string]any)["image_url"] != url {
+		t.Fatal("取得した画像を同じ依頼へ渡していない")
+	}
+	waitRecord := func(want string) types.ConversationMediaRecord {
+		t.Helper()
+		for ctx.Err() == nil {
+			var img types.ConversationMediaRecord
+			var found bool
+			for _, r := range history.Snapshot() {
+				if m, ok := r.Record.(types.ConversationMediaRecord); ok && r.Source == "capture_screen" {
+					if r.Role != types.RoleTool || !r.ModelAlreadyKnows || !r.RetainTitleOnly || r.UserAlreadyKnows || r.ModelShouldRespond {
+						t.Fatal(r)
+					}
+					img = m
+				}
+				if r.TextRecord().Text == want {
+					found = true
+				}
+			}
+			if found && img.MediaID != "" {
+				return img
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatal("履歴に画像と返答が保存されていない")
+		return types.ConversationMediaRecord{}
+	}
+	media := waitRecord("確認できたよ。")
+	if !strings.Contains(output[0].(map[string]any)["text"].(string), media.MediaID) {
+		t.Fatal("画像IDがAIへの結果にない")
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation?since=1970-01-01T00:00:00Z", nil))
+	if w.Code != 200 || !bytes.Contains(w.Body.Bytes(), []byte(media.MediaID)) || bytes.Contains(w.Body.Bytes(), []byte("data:image/")) {
+		t.Fatal("履歴APIに画像参照がない")
+	}
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/conversation/images/"+media.MediaID, nil))
+	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), buf.Bytes()) {
+		t.Fatal("画像表示APIから元のJPEGを取得できない", w.Code)
+	}
+	post("続きについて教えて")
+	follow := next()
+	wire, _ := json.Marshal(follow["input"])
+	if bytes.Contains(wire, []byte("data:image/")) || !bytes.Contains(wire, []byte(media.MediaID)) {
+		t.Fatal("後続依頼に画像が再送されたかIDが消えた")
+	}
+	waitRecord("続きだよ。")
+	files, err := os.ReadDir(filepath.Join(filepath.Dir(path), "conversation-images"))
+	if err != nil || len(files) != 1 || files[0].Name() != media.MediaID {
+		t.Fatal("画像ファイルが重複している", err)
+	}
+	disk, err := os.ReadFile(path)
+	if err != nil || bytes.Contains(disk, []byte("data:image/")) {
+		t.Fatal("画像本体が履歴JSONに入った", err)
+	}
+}

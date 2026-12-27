@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// ImageResult はツールが返す画像。Executorが文章の結果から分け、頭脳AIへの次の入力にだけ添付する。
+// ImageResult はツールが返す画像。Executorが文章の結果から分け、頭脳AIが添付画像として保存・送信する。
 // MCPなどの任意のJSON結果を画像と誤認しないよう、Goの型で区別する。
 type ImageResult struct{ URL string }
 

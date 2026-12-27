@@ -217,7 +217,7 @@ func testImageResponse(t *testing.T, respond *bool) {
 	for _, row := range rows[:2] {
 		image, ok := row.Record.(types.ConversationMediaRecord)
 		if !ok || row.Role != types.RoleUserPost || row.Title != "画像" || row.ModelShouldRespond || !row.UserAlreadyKnows ||
-			row.ModelAlreadyKnows || row.Subscribable || row.RealtimeContext || row.RetainTitleOnly {
+			row.ModelAlreadyKnows || row.Subscribable || row.RealtimeContext || !row.RetainTitleOnly {
 			t.Fatal("画像は本文と分け、応答を求めず記録する想定です", row)
 		}
 		media = append(media, image)
@@ -484,10 +484,10 @@ func checkImageGateway(t *testing.T, archived bool) {
 	}
 	id := images[0].MediaID
 	wantURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
-	// 40分前に画像を受け取った状態から、同じ入口へ今の投稿が届くと会話が切り替わる。
+	// 6時間経過した画像から、新しい会話への切り替えと詳細省略を確認する。
 	if err := history.Append(types.ConversationInput{
-		ID: "photo", Role: types.RoleUserPost, Title: "画像", CreatedAt: time.Now().Add(-40 * time.Minute), Record: images[0],
-		ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true},
+		ID: "photo", Role: types.RoleUserPost, Title: "画像", CreatedAt: time.Now().Add(-7 * time.Hour), Record: images[0],
+		ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true, RetainTitleOnly: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -662,7 +662,7 @@ func checkImageGateway(t *testing.T, archived bool) {
 		case r.Source == "read_conversation_image" && r.Role == types.RoleBackground && isMedia:
 			attachments++
 			if media != images[0] || !r.ModelShouldRespond || !r.UserAlreadyKnows || r.ModelAlreadyKnows ||
-				r.Subscribable || r.RealtimeContext || r.RetainTitleOnly || r.Title != "画像" {
+				r.Subscribable || r.RealtimeContext || !r.RetainTitleOnly || r.Title != "画像" {
 				t.Fatal("元の画像参照と一致しません")
 			}
 		case r.Role == types.RoleTool && r.Source == "read_conversation_image":

@@ -48,6 +48,11 @@ type ConversationMediaRecord struct {
 	SizeBytes int    `json:"sizeBytes"`
 }
 
+// ReferenceText は画像本体をモデルへ送らないときにも、必要に応じて再取得できるよう残す参照。
+func (r ConversationMediaRecord) ReferenceText() string {
+	return "[添付画像: " + r.MediaID + "]"
+}
+
 // PreparedConversationImage は入力の検証・前処理を終えた添付画像。MediaType は Data の画像形式。
 type PreparedConversationImage struct {
 	Data      []byte
@@ -56,7 +61,7 @@ type PreparedConversationImage struct {
 
 // ToolResultRecord は tool 実行結果を履歴へ保存するための payload です。
 type ToolResultRecord struct {
-	// ImageURLsは次のAI入力にだけ使い、文章の履歴や永続化には含めない。
+	// ImageURLsは文章の結果から分離して運ぶ。頭脳AIが添付画像の実体を保存し、次のAPI入力へ渡す。
 	ImageURLs    []string `json:"-"`
 	StartedAt    time.Time
 	ToolCallID   string

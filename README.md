@@ -267,7 +267,7 @@ flowchart LR
     brain <==>|"HTTPS<br/>推論・ツール呼び出しの指示・組み込みの Web 検索"| openaiResponses
     browser -->|"文字・画像の投稿"| userAPI
     userAPI -->|"Deliver<br/>文字への応答依頼・応答を求めない情報の追加"| gateway
-    userAPI -.->|"添付画像の保存"| historyStore
+    userAPI & brain -.->|"添付画像の保存"| historyStore
     participant <==>|"HTTP<br/>名前付きの投稿・履歴と返答の取得"| conversationAPI
     conversationAPI -->|"Deliver<br/>名前付きの投稿への応答依頼"| gateway
     conversationAPI -.->|"相手の名前の登録"| participantStore

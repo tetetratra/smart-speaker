@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -89,7 +88,7 @@ func ContextRecord(record types.ConversationInput) string {
 			line += ": " + body.Text
 		}
 	case types.ConversationMediaRecord:
-		line += fmt.Sprintf("\n[添付画像: %s]", body.MediaID)
+		line += "\n" + body.ReferenceText()
 	}
 	return line
 }

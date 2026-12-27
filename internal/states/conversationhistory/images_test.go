@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -202,5 +203,70 @@ func TestLegacyImagesBecomeSeparateRecordsWithoutCopyingFiles(t *testing.T) {
 	files, err := os.ReadDir(filepath.Join(dir, "conversation-images"))
 	if err != nil || len(files) != 1 || files[0].Name() != image.MediaID {
 		t.Fatal("画像ファイルが改名または複製されました", files, err)
+	}
+}
+
+// 画像も本文と同じ過去・時間・フラグの条件で詳細を省き、既知の画像は現在の会話でも再送しない。
+func TestModelImageDetailFlags(t *testing.T) {
+	for _, age := range []time.Duration{6*time.Hour - time.Second, 6 * time.Hour, 7 * time.Hour} {
+		for _, past := range []bool{false, true} {
+			for _, retain := range []bool{false, true} {
+				for _, known := range []bool{false, true} {
+					t.Run(fmt.Sprintf("age=%v/past=%t/retain=%t/known=%t", age, past, retain, known), func(t *testing.T) {
+						store, path := newTestStore(t)
+						prepared, err := attachments.Prepare([]string{imageURL(t)}, 0)
+						if err != nil {
+							t.Fatal(err)
+						}
+						images, err := store.SaveImages(prepared)
+						if err != nil {
+							t.Fatal(err)
+						}
+						// 6時間の境界は実時計のわずかなずれを避けるため過去1秒前とちょうどのケースで検証する。
+						now := time.Now()
+						original := types.ConversationInput{ID: "photo", Role: types.RoleUserPost, CreatedAt: now.Add(-age), Title: "画像", Record: images[0], ConversationFlags: types.ConversationFlags{RetainTitleOnly: retain, ModelAlreadyKnows: known}}
+						if err := store.Append(original); err != nil {
+							t.Fatal(err)
+						}
+						if past {
+							if err := store.Append(types.ConversationInput{ID: "next", Role: types.RoleUserPost, CreatedAt: now, Record: types.ConversationRecord{Text: "質問"}}); err != nil {
+								t.Fatal(err)
+							}
+						}
+						for _, reopened := range []bool{false, true} {
+							if reopened {
+								store, err = NewStore(path)
+								if err != nil {
+									t.Fatal(err)
+								}
+							}
+							rows, count, _ := store.ModelConversationSnapshot()
+							wantRef := known || past && retain && age >= 6*time.Hour
+							if (count > 0) != past {
+								t.Fatal("境界", count)
+							}
+							if wantRef {
+								if rows[0].TextRecord().Text != images[0].ReferenceText() {
+									t.Fatal("参照がありません", rows[0])
+								}
+							} else if rows[0].Record != images[0] {
+								t.Fatal("画像を省略してはいけません", rows[0])
+							}
+							urls, err := store.ImageURLs(rows)
+							if err != nil || len(urls) != map[bool]int{false: 1, true: 0}[wantRef] {
+								t.Fatal("画像の送信可否", err, len(urls))
+							}
+							got := store.Snapshot()[0]
+							if got.Record != images[0] || got.RetainTitleOnly != retain || got.ModelAlreadyKnows != known {
+								t.Fatal("原本を変更しました", got)
+							}
+							if _, _, err := store.Image(images[0].MediaID); err != nil {
+								t.Fatal(err)
+							}
+						}
+					})
+				}
+			}
+		}
 	}
 }

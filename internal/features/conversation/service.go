@@ -75,7 +75,7 @@ func (s *Service) SubmitUser(ctx context.Context, text string, modelShouldRespon
 		input := types.ConversationInput{
 			ID: "input/" + uuid.NewString(), Role: types.RoleUserPost, Source: types.TextInputSource,
 			Title: "画像", CreatedAt: accepted, Record: image,
-			ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true},
+			ConversationFlags: types.ConversationFlags{UserAlreadyKnows: true, RetainTitleOnly: true},
 		}
 		if err := s.Deliver(ctx, input); err != nil {
 			return accepted, errors.Join(err, s.History.DiscardImages(images[i:]))
