@@ -118,7 +118,7 @@
   min-height: 0;
 }
 
-/* 各更新を表示枠一面に並べる。長いMarkdownは自然に伸び、HTMLは従来通り隔離する。 */
+/* 過去の更新は内容の高さに詰めて並べ、現在のボードだけ表示枠一面を確保する。 */
 .live-board-history {
   position: relative;
   overflow-anchor: none;
@@ -126,8 +126,10 @@
   scrollbar-gutter: stable;
 }
 .live-board-page {
-  min-height: var(--board-page-height, 100%);
   display: flow-root;
+}
+.live-board-page:last-child {
+  min-height: var(--board-page-height, 100%);
 }
 .live-board-page .live-html-board {
   height: var(--board-page-height, 100%);

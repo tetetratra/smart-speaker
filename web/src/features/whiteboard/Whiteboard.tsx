@@ -17,9 +17,11 @@ function BoardContent({ blocks, theme, label, revision }: { blocks: WhiteboardBl
 export function Whiteboard({ board, theme, label }: { board: WhiteboardState; theme?: ThemeMode; label: string }) {
   const { blocks, revision, history } = board
   const frame = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   const latest = useRef<HTMLElement>(null)
   const previousRevision = useRef<number>()
   const following = useRef(true)
+  const followMode = useRef<ScrollBehavior>('auto')
   const historyIds = history?.map(entry => entry.id).join('\0')
   const seekLatest = (behavior: ScrollBehavior) => {
     const element = frame.current
@@ -36,11 +38,14 @@ export function Whiteboard({ board, theme, label }: { board: WhiteboardState; th
       const height = element.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0)
       if (height <= 0) return
       element.style.setProperty('--board-page-height', `${height}px`)
-      if (following.current && latest.current) seekLatest('auto')
+      if (following.current && latest.current) seekLatest(followMode.current)
     }
     const observer = new ResizeObserver(resize)
     resize()
     observer.observe(element)
+    // 過去のボードは内容に応じた高さになる。遅延読み込みや画像の描画後も、
+    // 最新を見ている間だけ新しい位置に追従する。
+    if (content.current) observer.observe(content.current)
     return () => observer.disconnect()
   }, [])
   useLayoutEffect(() => {
@@ -54,7 +59,8 @@ export function Whiteboard({ board, theme, label }: { board: WhiteboardState; th
     if (updated || following.current) {
       following.current = true
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      seekLatest(updated && !reducedMotion ? 'smooth' : 'auto')
+      followMode.current = updated && !reducedMotion ? 'smooth' : 'auto'
+      seekLatest(followMode.current)
     }
   }, [revision, historyIds])
   return <div className={`live-board live-block-board${history ? ' live-board-history' : ''}`} aria-label={label} ref={frame}
@@ -62,16 +68,20 @@ export function Whiteboard({ board, theme, label }: { board: WhiteboardState; th
     onScroll={history ? () => {
       const element = frame.current
       const page = latest.current
-      if (element && page) following.current = element.scrollTop >= page.offsetTop - (parseFloat(getComputedStyle(element).paddingTop) || 0) - 32
+      if (element && page) {
+        const offset = Math.max(0, page.offsetTop - (parseFloat(getComputedStyle(element).paddingTop) || 0))
+        following.current = Math.abs(element.scrollTop - offset) <= 32
+        if (following.current) followMode.current = 'auto'
+      }
     } : undefined}>
-    {history ? <>
+    {history ? <div ref={content}>
       {history.map(entry => <section key={entry.id} className="live-board-page" aria-label="以前のホワイトボード">
         <BoardContent blocks={entry.blocks} theme={theme} label={label} revision={entry.id} />
       </section>)}
       <section ref={latest} className="live-board-page" aria-label="現在のホワイトボード">
         <BoardContent blocks={blocks} theme={theme} label={label} revision={revision} />
       </section>
-    </> : <BoardContent blocks={blocks} theme={theme} label={label} revision={revision} />}
+    </div> : <BoardContent blocks={blocks} theme={theme} label={label} revision={revision} />}
   </div>
 
 }
