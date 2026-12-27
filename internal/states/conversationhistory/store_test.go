@@ -340,7 +340,7 @@ func TestModelHistoryOmitsPastDetailsWithoutChangingOriginals(t *testing.T) {
 	if got, _, _ := s.ModelConversationSnapshot(); got[3].TextRecord().Text != "長い結果" || got[4].TextRecord().Text != "元の本文" || got[5].TextRecord().Text != "最初の行\n詳細" {
 		t.Fatal("現在の会話が変更された")
 	}
-	save(types.ConversationInput{ID: "next", Role: types.RoleUserPost, Record: types.ConversationRecord{}}, 2*time.Hour, false)
+	save(types.ConversationInput{ID: "next", Role: types.RoleUserPost, Record: types.ConversationRecord{}}, 8*time.Hour, false)
 	s, err = NewStore(path)
 	if err != nil {
 		t.Fatal(err)
@@ -466,7 +466,7 @@ func TestModelHistoryRequiresPastFlagAndSixHours(t *testing.T) {
 							if err := store.Append(original); err != nil {
 								t.Fatal(err)
 							}
-							next := types.ConversationInput{ID: "next", Role: types.RoleUserPost, CreatedAt: original.CreatedAt.Add(ChunkGap), Record: types.ConversationRecord{Text: "次の質問"}}
+							next := types.ConversationInput{ID: "next", Role: types.RoleUserPost, CreatedAt: original.CreatedAt.Add(max(ChunkGap, age)), Record: types.ConversationRecord{Text: "次の質問"}}
 							if past && !pending {
 								if err := store.Append(next); err != nil {
 									t.Fatal(err)

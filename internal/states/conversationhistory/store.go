@@ -101,8 +101,8 @@ func (s *Store) ConversationSnapshot() (records []types.ConversationInput, pastC
 	return s.conversationSnapshotLocked()
 }
 
-// ModelConversationSnapshot はモデルに渡す履歴を返す。過去の会話で記録から6時間以上経過した行の見出しだけ残す指定は、
-// 読み出したコピーに適用し、保存済みの記録・画面・履歴検索には影響させない。
+// ModelConversationSnapshot はモデルに渡す履歴を返す。現在の会話の開始時点で6時間以上経過した過去の記録だけ、見出しだけ残す指定を
+// 読み出したコピーに適用する。保存済みの記録・画面・履歴検索には影響させない。
 func (s *Store) ModelConversationSnapshot() (records []types.ConversationInput, pastCount int, currentStartID string) {
 	return s.modelConversationSnapshot(nil)
 }
@@ -116,12 +116,20 @@ func (s *Store) ModelConversationSnapshotForInput(input types.ConversationInput)
 func (s *Store) modelConversationSnapshot(input *types.ConversationInput) (records []types.ConversationInput, pastCount int, currentStartID string) {
 	s.mu.RLock()
 	records, pastCount, currentStartID = s.conversationSnapshotLocked()
+	// 呼び出すたびに現在時刻で判定すると、過去の本文が1件ずつ消え、
+	// 同じ会話の途中でも以降のプロンプトキャッシュが無効になる。
+	// 既存の会話境界の時刻で、省略対象を次の会話まで固定する。
+	var conversationStart time.Time
+	if s.currentStart < len(s.records) {
+		conversationStart = s.records[s.currentStart].Input.CreatedAt
+	}
 	if input != nil && s.startsNewConversationLocked(*input) {
 		pastCount = len(records)
 		currentStartID = input.ID
+		conversationStart = input.CreatedAt
 	}
 	s.mu.RUnlock()
-	omitPastDetails(records[:pastCount], time.Now())
+	omitPastDetails(records[:pastCount], conversationStart)
 	for i := range records {
 		// ツールの応答で渡した画像は、次の依頼では参照だけを渡す。本文の会話履歴は従来どおり残す。
 		if media, ok := records[i].Record.(types.ConversationMediaRecord); ok && records[i].ModelAlreadyKnows {
@@ -176,11 +184,11 @@ func (s *Store) AppendToConversation(input types.ConversationInput) (currentStar
 	return currentStartID, s.saveLocked(s.records)
 }
 
-// omitPastDetails は過去の会話のモデル向けコピーのうち、見出しだけ渡す指定があり、記録から6時間以上経過した行の詳細を空にする。
-func omitPastDetails(records []types.ConversationInput, now time.Time) {
+// omitPastDetails は過去の会話のモデル向けコピーのうち、見出しだけ渡す指定があり、会話開始時に記録から6時間以上経過している行の詳細を空にする。
+func omitPastDetails(records []types.ConversationInput, conversationStart time.Time) {
 	for i := range records {
 		input := &records[i]
-		if !input.RetainTitleOnly || now.Sub(input.CreatedAt) < 6*time.Hour {
+		if !input.RetainTitleOnly || conversationStart.Sub(input.CreatedAt) < 6*time.Hour {
 			continue
 		}
 		switch record := input.Record.(type) {

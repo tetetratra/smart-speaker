@@ -3,16 +3,23 @@ package brain
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
+	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
+	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -251,7 +258,7 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 	} else {
 		s.checkpoint.commit(checkpoint)
 	}
-	second := start.Add(conversationhistory.ChunkGap)
+	second := start.Add(7 * time.Hour)
 	if err := cfg.History.Append(types.ConversationInput{ID: "two", Role: types.RoleUser, CreatedAt: second, Record: types.ConversationRecord{Text: "現在の話題"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +310,7 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh.checkpoint.commit(beforeThird)
-	if err := cfg.History.Append(types.ConversationInput{ID: "four", Role: types.RoleUser, CreatedAt: second.Add(conversationhistory.ChunkGap + 2*time.Second), Record: types.ConversationRecord{Text: "次の話題"}}); err != nil {
+	if err := cfg.History.Append(types.ConversationInput{ID: "four", Role: types.RoleUser, CreatedAt: second.Add(7 * time.Hour), Record: types.ConversationRecord{Text: "次の話題"}}); err != nil {
 		t.Fatal(err)
 	}
 	third, _, err := makeStage().prompt(types.BrainRequest{}, settings)
@@ -317,68 +324,140 @@ func TestFinalizedPrefixStaysStableAcrossRolloversAndRestart(t *testing.T) {
 
 }
 
-func TestSixHourOmissionInvalidatesOnlyChangedCachePrefix(t *testing.T) {
+// 実際の頭脳AIのHTTPリクエストを捕捉し、時間経過と履歴追加で前回の
+// キャッシュ対象の入力が変わらないことを検証する。外部APIの課金・待機は不要。
+type cacheTestTransport func(*http.Request) (*http.Response, error)
+
+func (f cacheTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestLongConversationKeepsCacheableHistoryUntilNextConversation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "history.json")
+		const answer = `{"id":"fixture","output":[{"type":"message","content":[{"type":"output_text","text":"{\"text\":\"確認したよ\"}"}]}]}`
+		dir := t.TempDir()
+		path := filepath.Join(dir, "history.json")
 		history, err := conversationhistory.NewStore(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		now := time.Now()
-		appendRow := func(id, role, text string, at time.Time, compact bool) {
-			t.Helper()
-			if err := history.Append(types.ConversationInput{ID: id, Role: role, CreatedAt: at, Title: id, Record: types.ConversationRecord{Text: text}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: compact}}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		appendRow("past", types.RoleTool, "過去の詳細", now.Add(-2*time.Hour), true)
-		appendRow("current", types.RoleUserPost, "現在の詳細", now.Add(-time.Hour), true)
-		cfg := Config{History: history, Model: "fixture", Instructions: "固定の指示", HistoryCheckpointPath: filepath.Join(t.TempDir(), "prefix.json")}
-		fresh := func() *stage { s := &stage{cfg: cfg}; s.checkpoint.load(cfg.HistoryCheckpointPath); return s }
-		s := fresh()
-		settings := s.requestSettings(nil, s.modelFor(""))
-		prompt := func(s *stage) ([]map[string]any, checkpointCandidate) {
-			t.Helper()
-			raw, candidate, err := s.prompt(types.BrainRequest{}, settings)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var input struct{ Content []map[string]any }
-			if err := json.Unmarshal(raw, &input); err != nil {
-				t.Fatal(err)
-			}
-			s.checkpoint.commit(candidate)
-			return input.Content, candidate
-		}
-		first, c1 := prompt(s)
-		same, c2 := prompt(s)
-		if c1.value != c2.value || !reflect.DeepEqual(first[:3], same[:3]) {
-			t.Fatal("6時間未満の同一履歴が変わった")
-		}
-		appendRow("continuation", types.RoleAgent, "続き", now, false)
-		stable, c3 := prompt(s)
-		if stable[2]["prompt_cache_breakpoint"] == nil || c3.value.Finalized != c1.value.Finalized {
-			t.Fatal("変更のない過去・履歴末尾を再利用できない", stable)
-		}
-		time.Sleep(4 * time.Hour)
-		appendRow("after", types.RoleAgent, "さらに続き", time.Now(), false)
-		expired, c4 := prompt(s)
-		if strings.Contains(expired[1]["text"].(string), "過去の詳細") || !strings.Contains(expired[2]["text"].(string), "現在の詳細") {
-			t.Fatal("過去の本文だけを6時間で省略していない", expired)
-		}
-		if c4.value.Finalized == c3.value.Finalized || expired[3]["prompt_cache_breakpoint"] != nil {
-			t.Fatal("本文が変わった以前のキャッシュ境界を再利用した", expired)
-		}
-		history, err = conversationhistory.NewStore(path)
+		memories, err := memory.NewStore(filepath.Join(dir, "memories.json"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg.History = history
-		appendRow("restart", types.RoleAgent, "再起動後", time.Now(), false)
-		recovered, _ := prompt(fresh())
-		if recovered[4]["prompt_cache_breakpoint"] == nil {
-			t.Fatal("省略後の一致した入力を再起動後に再利用できない", recovered)
+		if _, _, err := memories.Upsert(memory.UpsertInput{Content: "固定の長期メモリ"}); err != nil {
+			t.Fatal(err)
 		}
-		t.Log("6時間未満は入力接頭辞が一致。6時間経過で本文のある接頭辞の照合が不一致になり、古い境界を再利用しない。省略後は再起動後も再利用できる。実サービスのヒット数は未計測。")
+
+		var requests []map[string]any
+		client := &http.Client{Transport: cacheTestTransport(func(r *http.Request) (*http.Response, error) {
+			defer r.Body.Close()
+			var payload map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				return nil, err
+			}
+			requests = append(requests, payload)
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(answer)), Header: make(http.Header)}, nil
+		})}
+		cfg := Config{APIKey: "local-test", Endpoint: "https://fixture.invalid/responses", Model: "fixture", Instructions: "固定の指示", Client: client,
+			Memory: memories, Generation: generation.NewStore(), Executor: execution.New(nil), History: history, HistoryCheckpointPath: filepath.Join(dir, "prefix.json")}
+		fresh := func() *stage {
+			s := &stage{cfg: cfg, node: &graph.Stage{Downstream: make(chan types.Event, 20)}}
+			s.checkpoint.load(cfg.HistoryCheckpointPath)
+			return s
+		}
+		s := fresh()
+		appendRow := func(id, role, text string, at time.Time, compact bool) types.ConversationInput {
+			t.Helper()
+			input := types.ConversationInput{ID: id, Role: role, CreatedAt: at, Title: id, Record: types.ConversationRecord{Text: text}, ConversationFlags: types.ConversationFlags{RetainTitleOnly: compact}}
+			if err := cfg.History.Append(input); err != nil {
+				t.Fatal(err)
+			}
+			return input
+		}
+		// 過去の会話には、内容の大きいツール結果と時刻のずれた小さい通知が混在する。
+		now := time.Now()
+		appendRow("old-user", types.RoleUser, "前の質問", now.Add(-6*time.Hour), false)
+		appendRow("old-tool", types.RoleTool, strings.Repeat("朝のニュース詳細 ", 4000), now.Add(-5*time.Hour-50*time.Minute), true)
+		appendRow("old-event", types.RoleSystem, "音声セッション開始の詳細", now.Add(-5*time.Hour-40*time.Minute), true)
+		appendRow("old-event2", types.RoleSystem, "センサー通知の詳細", now.Add(-5*time.Hour-20*time.Minute), true)
+
+		// content のうち最終要素は現在時刻など毎回変わる情報なので、
+		// キャッシュ対象の履歴だけを比較する。境界指定そのものは別に検証する。
+		parts := func(payload map[string]any) []map[string]any {
+			input := payload["input"].([]any)[0].(map[string]any)["content"].([]any)
+			out := make([]map[string]any, 0, len(input)-1)
+			for _, v := range input[:len(input)-1] {
+				part := v.(map[string]any)
+				copy := make(map[string]any, len(part))
+				for k, v := range part {
+					if k != "prompt_cache_breakpoint" {
+						copy[k] = v
+					}
+				}
+				out = append(out, copy)
+			}
+			return out
+		}
+		ask := func(i int) map[string]any {
+			t.Helper()
+			input := appendRow(fmt.Sprintf("turn-%d", i), types.RoleUser, fmt.Sprintf("質問%d", i), time.Now(), false)
+			before := len(requests)
+			s.think(t.Context(), types.BrainRequest{RequestID: input.ID, Input: &input})
+			got := records(s)
+			if len(requests) != before+1 || len(got) != 1 || got[0].TextRecord().Text != "確認したよ" {
+				t.Fatal("頭脳AIの応答に失敗", len(requests), got)
+			}
+			appendRow(fmt.Sprintf("reply-%d", i), types.RoleAgent, got[0].TextRecord().Text, time.Now(), false)
+			return requests[before]
+		}
+		previous := ask(0)
+		if !strings.Contains(promptText(previous), "朝のニュース詳細") {
+			t.Fatal("6時間未満の詳細が消えた")
+		}
+		// 20分おきに3時間の会話を継続。途中の3つの6時間境界をまたぐ。
+		for i := 1; i <= 9; i++ {
+			time.Sleep(20 * time.Minute)
+			if i == 5 {
+				cfg.History, err = conversationhistory.NewStore(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s = fresh()
+			}
+			next := ask(i)
+			oldParts, newParts := parts(previous), parts(next)
+			if len(newParts) <= len(oldParts) {
+				t.Fatalf("turn %d: 履歴が増えていない", i)
+			}
+			for j, p := range oldParts {
+				if !reflect.DeepEqual(p, newParts[j]) {
+					t.Fatalf("turn %d: キャッシュ対象の既存入力 %d が変化した", i, j)
+				}
+			}
+			// 前回の履歴末尾と今回の履歴末尾の双方がキャッシュ境界である。
+			boundaries := lookupBoundaries(next)
+			if !slices.Contains(boundaries, len(oldParts)-1) || !slices.Contains(boundaries, len(newParts)-1) {
+				t.Fatalf("turn %d: 前回の履歴末尾を再利用できない: %v", i, boundaries)
+			}
+			previous = next
+		}
+		time.Sleep(conversationhistory.ChunkGap)
+		next := ask(10)
+		for _, detail := range []string{"朝のニュース詳細", "音声セッション開始の詳細", "センサー通知の詳細"} {
+			if strings.Contains(promptText(next), detail) {
+				t.Fatalf("新しい会話で期限を過ぎた本文が残った: %s", detail)
+			}
+		}
+		if !strings.Contains(promptText(next), "質問0") {
+			t.Fatal("保持指定のない会話本文が消えた")
+		}
+		if cfg.History.Snapshot()[1].TextRecord().Text == "" {
+			t.Fatal("保存済み原本が消えた")
+		}
+		time.Sleep(time.Minute)
+		resumed := ask(11)
+		afterParts, resumedParts := parts(next), parts(resumed)
+		if !reflect.DeepEqual(afterParts, resumedParts[:len(afterParts)]) || !slices.Contains(lookupBoundaries(resumed), len(afterParts)-1) {
+			t.Fatal("圧縮後の入力を再利用できない")
+		}
 	})
 }

@@ -143,7 +143,7 @@ func TestHTTPHistoryIncludesSpeechAndToolDetails(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := history.Append(types.ConversationInput{ID: "next", Role: types.RoleUser, CreatedAt: at.Add(time.Hour), Record: types.ConversationRecord{Text: "次の会話"}}); err != nil {
+	if err := history.Append(types.ConversationInput{ID: "next", Role: types.RoleUser, CreatedAt: at.Add(6 * time.Hour), Record: types.ConversationRecord{Text: "次の会話"}}); err != nil {
 		t.Fatal(err)
 	}
 	model, past, _ := history.ModelConversationSnapshot()

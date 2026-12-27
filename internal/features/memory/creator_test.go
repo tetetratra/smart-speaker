@@ -732,8 +732,8 @@ func TestOldPhotoContributesOnlyItsReferenceToHistoryLimit(t *testing.T) {
 }
 
 func TestMemorizationUsesModelHistoryAndArchivesOriginals(t *testing.T) {
-	old := at("old", 3*time.Hour)
-	detail := at("detail", 3*time.Hour-time.Second)
+	old := at("old", 9*time.Hour)
+	detail := at("detail", 9*time.Hour-time.Second)
 	detail.Role = types.RoleTool
 	detail.Title = "検索結果"
 	detail.Record = types.ConversationRecord{Text: strings.Repeat("a", 10000)}
