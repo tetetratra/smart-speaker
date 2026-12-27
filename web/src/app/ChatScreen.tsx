@@ -28,7 +28,7 @@ export function ChatScreen({ history, navigate, whiteboard, theme }: {
   history: ActiveConversation
   navigate: (screen: Screen) => void; whiteboard: WhiteboardState; theme?: ThemeMode
 }) {
-  const [boardOpen, setBoardOpen] = useState(true)
+  const [boardOpen, setBoardOpen] = useState(false)
   const screenRef = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const screen = screenRef.current
