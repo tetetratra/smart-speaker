@@ -1,5 +1,9 @@
 .chat-screen {
-  height: min(100dvh, var(--chat-visible-height, 100dvh));
+  /* レイアウトviewportではなく、キーボード表示中の可視viewport内に画面全体を置く。 */
+  position: fixed;
+  inset-inline: 0;
+  top: var(--chat-visible-top, 0px);
+  height: var(--chat-visible-height, 100dvh);
   display: flex;
   flex-direction: column;
   background: var(--live-bg);
