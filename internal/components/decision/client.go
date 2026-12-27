@@ -215,9 +215,11 @@ type Client struct {
 	HTTP                    *http.Client
 	Phrases                 map[string][]string
 	Usage                   *aiusage.Store
+	Recent                  []Result // 直近の採用済み定型応答。呼び出しごとのスナップショット。
 }
 type Result struct {
 	Reply    string
+	Pattern  string
 	Delegate bool
 	Tier     types.BrainTier
 }
@@ -269,7 +271,9 @@ func (c Client) Decide(ctx context.Context, history, notes, transcript, origin s
 	}
 	choices := make([]Choice, 0, len(selectedPatterns))
 	for _, p := range selectedPatterns {
-		choices = append(choices, patternChoice(p, result.Delegate))
+		if !c.recentPattern(p) {
+			choices = append(choices, patternChoice(p, result.Delegate))
+		}
 	}
 	selected, err := c.choose(ctx, input, phraseRules, choices, origin, "voice_phrase")
 	if err != nil {
@@ -278,6 +282,7 @@ func (c Client) Decide(ctx context.Context, history, notes, transcript, origin s
 	}
 	for _, p := range selectedPatterns {
 		if patternChoice(p, result.Delegate).Value == selected {
+			result.Pattern = p.Value
 			result.Reply = p.Text
 			if texts := c.Phrases[p.Value]; len(texts) > 0 {
 				result.Reply = texts[rand.IntN(len(texts))]
@@ -286,6 +291,25 @@ func (c Client) Decide(ctx context.Context, history, notes, transcript, origin s
 		}
 	}
 	return result, fmt.Errorf("判断AIの定型応答が不正です")
+}
+
+// recentPattern は直近のパターンIDと、別パターンでも同じ文になり得る候補を除く。
+func (c Client) recentPattern(p Pattern) bool {
+	for _, recent := range c.Recent {
+		if recent.Pattern == p.Value {
+			return true
+		}
+		texts := c.Phrases[p.Value]
+		if len(texts) == 0 {
+			texts = []string{p.Text}
+		}
+		for _, text := range texts {
+			if text == recent.Reply {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c Client) choose(ctx context.Context, input, rules string, choices []Choice, origin, purpose string) (string, error) {

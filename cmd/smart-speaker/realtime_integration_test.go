@@ -617,7 +617,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 			}
 		case "playback_progress":
 			text, _ := m["text"].(string)
-			checking = checking || strings.Contains(text, "確認してみるね")
+			checking = checking || strings.Contains(text, "画像を確認するね")
 			if strings.Contains(text, "画像1枚を受け取りました") {
 				if !checking {
 					t.Fatal("一次応答より先に画像を使った回答を読み上げました")

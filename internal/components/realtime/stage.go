@@ -93,6 +93,7 @@ type stage struct {
 	// voiceDelivery は、会話の進行がこの発話への返答を読み上げに渡し終えるまで保持する。
 	voiceDelivery  string
 	voiceDelegated bool
+	recentPhrases  []decision.Result // 同じセッションの張り直しでも直近3回の採用済み定型応答を保持する。
 }
 
 // Stages は、1本の会話セッションを共有する3つのコンポーネントと、会話の時計に渡す処理。

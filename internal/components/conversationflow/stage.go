@@ -89,12 +89,12 @@ func (s *stage) emit(ctx context.Context, e types.Event) {
 func (s *stage) handle(ctx context.Context, e types.Event) {
 	switch e := e.(type) {
 	case types.EventConversationInput:
-		s.record(ctx, e.ConversationInput)
+		s.record(ctx, e.ConversationInput, e.Tier)
 	case types.EventConversationDelivery:
 		if e.Subscribable || e.ReplyTo != "" && e.ModelShouldRespond {
 			s.deliveries[e.ID] = e
 		}
-		s.emit(ctx, types.EventConversationInput{ConversationInput: e.ConversationInput})
+		s.emit(ctx, types.EventConversationInput{ConversationInput: e.ConversationInput, Tier: e.Tier})
 	case types.EventBrainDecision:
 		s.brainDecisions[e.Record.ID] = e
 		s.emit(ctx, types.EventConversationInput{ConversationInput: e.Record})
@@ -115,7 +115,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 	}
 }
 
-func (s *stage) record(ctx context.Context, input types.ConversationInput) {
+func (s *stage) record(ctx context.Context, input types.ConversationInput, tier types.BrainTier) {
 	record := input
 	delivery := s.deliveries[record.ID]
 	delete(s.deliveries, record.ID)
@@ -134,7 +134,7 @@ func (s *stage) record(ctx context.Context, input types.ConversationInput) {
 	switch {
 	case !input.ModelAlreadyKnows && input.ModelShouldRespond:
 		// 文字入力や、後から届いた結果・知らせへの対応は、頭脳AIが会話の履歴を読んで考える。
-		request := types.BrainRequest{RequestID: uuid.NewString(), Input: &record, DeliveryReplyTo: delivery.ReplyTo,
+		request := types.BrainRequest{RequestID: uuid.NewString(), Input: &record, DeliveryReplyTo: delivery.ReplyTo, Tier: tier,
 			Wake: record.Source == "remind" || record.Source == types.TextInputSource}
 		// 名前付きの相手へ返す依頼は、再生中の会話やその無音待ちを置き換えない。
 		if request.ReplyTo() == "" {

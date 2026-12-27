@@ -117,3 +117,18 @@
   min-width: 0;
   min-height: 0;
 }
+
+/* 各更新を表示枠一面に並べる。長いMarkdownは自然に伸び、HTMLは従来通り隔離する。 */
+.live-board-history {
+  position: relative;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.live-board-page {
+  min-height: var(--board-page-height, 100%);
+  display: flow-root;
+}
+.live-board-page .live-html-board {
+  height: var(--board-page-height, 100%);
+}

@@ -53,6 +53,17 @@ func ExternalInput(record ConversationInput, deliveryContext json.RawMessage) Co
 }
 
 type deliveryReplyToKey struct{}
+type deliveryBrainTierKey struct{}
+
+// WithDeliveryBrainTier は保存する会話記録とは別に、今回の頭脳AIへの依頼の難易度を運ぶ。
+func WithDeliveryBrainTier(ctx context.Context, tier BrainTier) context.Context {
+	return context.WithValue(ctx, deliveryBrainTierKey{}, tier)
+}
+func DeliveryBrainTier(ctx context.Context) BrainTier {
+	tier, _ := ctx.Value(deliveryBrainTierKey{}).(BrainTier)
+	return tier
+}
+
 type scheduleMetadataKey struct{}
 
 // WithDeliveryReplyTo は通知元が引き継いだ返答先を Gateway まで運ぶ。
