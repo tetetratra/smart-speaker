@@ -435,7 +435,7 @@ flowchart LR
             whiteboard["BoardArea<br/>ウィジェット・ホワイトボード"]
             speakerPanel["speakerPanel<br/>自端末の音声パネル（新）"]
             bubble["SpeechBubble<br/>吹き出し（旧）"]
-            textForm["TextMessageForm<br/>文字・画像の投稿（旧）"]
+            textForm["TextMessageForm<br/>文字・画像の投稿（旧・チャットで共用）"]
             userHistory["ConversationHistoryList<br/>ユーザー向けイベント履歴（旧）"]
         end
         subgraph settings["SettingsScreen 設定画面"]
@@ -443,6 +443,7 @@ flowchart LR
         end
         pages["ほかの画面<br/>メモリ・スケジュール・アクション"]
         history["ConversationHistoryScreen<br/>会話履歴"]
+        chatScreen["ChatScreen<br/>吹き出し型チャット・ホワイトボード"]
         usage["UsageScreen<br/>AI利用量"]
         shellView["ShellInspectorScreen<br/>シェル実行環境"]
     end
@@ -462,7 +463,9 @@ flowchart LR
     peer -->|"attach<br/>受信した音声"| player
     voice <-.->|"出来事を反映"| state
     state -.->|"SessionState"| live
-    state -.-> settings & history
+    state -.-> settings & history & chatScreen
+    chatScreen -->|"音声ON/OFF（初期はOFF）"| voice
+    chatScreen --> textForm
     wake -->|"WakeModeState"| live
     wake --> settings
     theme -->|"ThemeState<br/>ライト・ダークの切替"| settings

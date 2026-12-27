@@ -38,3 +38,11 @@ test('旧画面に既存ナビゲーションから移動できる。専用ホ�
   assert.equal(screenFromLocation('', '/whiteboard'), 'live')
   assert.equal(screenFromLocation('?ui=whiteboard', '/'), 'live')
 })
+
+test('チャットは /chat で直接開け、既存画面から遷移できる', () => {
+  assert.equal(screenFromLocation('', '/chat'), 'chat')
+  assert.equal(screenFromLocation('?ui=chat', '/'), 'chat')
+  assert.equal(screenURL('chat', '?ui=settings&debug=1'), '/chat?debug=1')
+  assert.equal(screenURL('chat', ''), '/chat')
+  assert.equal(screenURL('settings', ''), '/?ui=settings')
+})
