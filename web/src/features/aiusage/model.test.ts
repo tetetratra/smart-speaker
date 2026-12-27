@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import {strict as assert} from 'node:assert'
-import {formatCache, formatCost, formatFlow, formatUsagePeriod, usageModelLabels} from './model.ts'
+import {formatCache, formatCost, formatFlow, formatUsagePeriod, usageModelLabels, activeUsageGroups, usageMetricCells} from './model.ts'
 import type {Stats} from './model.ts'
 
 test('cache rate divides aggregated token totals, and missing usage is not zero', () => {
@@ -60,4 +60,27 @@ test('文字起こしは課金音声時間を表し、不明分を0と混同し�
   assert.equal(formatDuration({seconds: 12.34, unknown: 0}), '12.34秒')
   assert.equal(formatDuration({seconds: 12, unknown: 1}), '12秒＋?')
   assert.equal(formatDuration({seconds: 0, unknown: 1}), '不明')
+})
+
+test('会話内では実際に実行された機能だけを安定した順で表示する', () => {
+  const empty = {value: 0, unknown: 0}
+  const base: Stats = {calls: 0, input: empty, output: empty, cache: empty, cost: 0, unknown_cost: 0}
+  const called = {...base, calls: 1, unknown_cost: 1}
+  const groups = activeUsageGroups({brain: called, decision: base, transcription: called, realtime: base, memory: called})
+  assert.deepEqual(groups.map(g => g.ai), ['transcription', 'brain', 'memory'])
+  assert.deepEqual(activeUsageGroups({decision: base}), [])
+})
+
+test('推論強度をモデルと対応させ、旧記録の不明な強度を推測しない', () => {
+  assert.deepEqual(usageModelLabels({
+    calls: 4, models: ['luna', 'terra'], model_reasoning_efforts: {luna: ['', 'low', 'medium'], terra: ['low']},
+  }), ['luna (未記録, low, medium)', 'terra (low)'])
+  assert.deepEqual(usageModelLabels({calls: 1, models: ['transcribe']}), ['transcribe'])
+})
+
+test('文字起こしのトークン関連は空欄、他のAIの音声時間も空欄', () => {
+  const stats: Stats = {calls: 1, input: {value: 100, unknown: 0}, output: {value: 30, unknown: 0},
+    cache: {value: 20, unknown: 0}, cost: 0, unknown_cost: 0, duration: {seconds: 12, unknown: 0}}
+  assert.deepEqual(usageMetricCells('transcription', stats), ['12秒', '', '', '', '', '', '', ''])
+  assert.deepEqual(usageMetricCells('brain', stats), ['', '100', '20', '20.0%', '30', '0 / 0', '0 / 0', '0 / 0'])
 })

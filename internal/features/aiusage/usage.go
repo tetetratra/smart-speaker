@@ -62,22 +62,23 @@ func (u *Usage) Cached() *int64 {
 }
 
 type Call struct {
-	ID          string    `json:"id"`
-	Origin      string    `json:"-"`
-	Group       string    `json:"-"`
-	ProviderID  string    `json:"provider_id,omitempty"`
-	AI          string    `json:"ai"`
-	Model       string    `json:"model"`
-	Purpose     string    `json:"purpose"`
-	Class       string    `json:"class"`
-	Status      string    `json:"status"`
-	Started     time.Time `json:"started_at"`
-	ElapsedMS   *int64    `json:"elapsed_ms,omitempty"`
-	Usage       *Usage    `json:"usage,omitempty"`
-	Cost        *float64  `json:"cost_usd,omitempty"`
-	RateVersion string    `json:"rate_version,omitempty"`
-	Standard    bool      `json:"-"`
-	WebSearch   bool      `json:"web_search,omitempty"`
+	ID              string    `json:"id"`
+	Origin          string    `json:"-"`
+	Group           string    `json:"-"`
+	ProviderID      string    `json:"provider_id,omitempty"`
+	AI              string    `json:"ai"`
+	Model           string    `json:"model"`
+	ReasoningEffort string    `json:"reasoning_effort,omitempty"`
+	Purpose         string    `json:"purpose"`
+	Class           string    `json:"class"`
+	Status          string    `json:"status"`
+	Started         time.Time `json:"started_at"`
+	ElapsedMS       *int64    `json:"elapsed_ms,omitempty"`
+	Usage           *Usage    `json:"usage,omitempty"`
+	Cost            *float64  `json:"cost_usd,omitempty"`
+	RateVersion     string    `json:"rate_version,omitempty"`
+	Standard        bool      `json:"-"`
+	WebSearch       bool      `json:"web_search,omitempty"`
 }
 
 // StandardEndpoint は公式APIの標準単価を適用できる送信先か判定する。URL自体は計測へ渡さない。

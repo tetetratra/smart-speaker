@@ -139,3 +139,44 @@ func TestDecisionAndTranscriptionPrices(t *testing.T) {
 		t.Fatal(c.Cost)
 	}
 }
+
+func TestOverviewGroupsDistinctRecordedReasoningEffortsByModel(t *testing.T) {
+	s := newStore()
+	now := time.Now()
+	s.apply(event{Kind: "active", ID: "group", At: now})
+	calls := []Call{
+		{ID: "a", AI: Brain, Model: "luna", ReasoningEffort: "low"},
+		{ID: "b", AI: Brain, Model: "luna", ReasoningEffort: "medium"},
+		{ID: "c", AI: Brain, Model: "luna", ReasoningEffort: "low"},
+		{ID: "d", AI: Brain, Model: "terra", ReasoningEffort: "low"},
+		{ID: "old", AI: Brain, Model: "luna"}, // 旧記録の強度は不明のまま残す
+		{ID: "speech", AI: Transcription, Model: "transcribe"},
+	}
+	for _, c := range calls {
+		start := c
+		start.Status = "pending"
+		s.apply(event{Kind: "start_call", ID: c.ID, Origin: "group", At: now, Call: &start})
+		// 完了時に省いても開始時の強度とモデルを引き継ぐ。
+		s.apply(event{Kind: "finish_call", ID: c.ID, At: now, Call: &Call{ID: c.ID, Status: "completed"}})
+	}
+	report := s.snapshot("group")
+	if len(report.Rows) != 1 {
+		t.Fatal(report)
+	}
+	brain := report.Rows[0].AI[Brain]
+	if brain == nil || !reflect.DeepEqual(brain.Models, []string{"luna", "terra"}) ||
+		!reflect.DeepEqual(brain.ModelReasoningEfforts, map[string][]string{"luna": {"", "low", "medium"}, "terra": {"low"}}) ||
+		brain.Calls != 5 {
+		t.Fatal(brain)
+	}
+	if speech := report.Rows[0].AI[Transcription]; speech == nil || len(speech.ModelReasoningEfforts) != 0 {
+		t.Fatal(speech)
+	}
+	got := map[string]string{}
+	for _, call := range report.Rows[0].Calls {
+		got[call.ID] = call.ReasoningEffort
+	}
+	if got["a"] != "low" || got["b"] != "medium" || got["old"] != "" || got["d"] != "low" {
+		t.Fatal(got)
+	}
+}

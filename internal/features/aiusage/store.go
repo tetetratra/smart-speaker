@@ -251,6 +251,9 @@ func (s *Store) apply(e event) {
 			if v.Model == "" {
 				v.Model = c.Call.Model
 			}
+			if v.ReasoningEffort == "" {
+				v.ReasoningEffort = c.Call.ReasoningEffort
+			}
 			v.AI, v.Purpose, v.Started = c.Call.AI, c.Call.Purpose, c.Call.Started
 			ms := e.At.Sub(c.At).Milliseconds()
 			if ms >= 0 && v.AI != Transcription {
