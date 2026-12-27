@@ -431,19 +431,18 @@ flowchart LR
         player["createAudioPlayer<br/>再生・音量"]
     end
     subgraph screens["画面"]
-        subgraph live["BoardHomeScreen アプリ画面 / LiveScreen アプリ画面（旧）"]
+        subgraph live["BoardHomeScreen アプリ画面"]
             whiteboard["BoardArea<br/>ウィジェット・ホワイトボード"]
-            speakerPanel["speakerPanel<br/>自端末の音声パネル（新）"]
-            bubble["SpeechBubble<br/>吹き出し（旧）"]
-            textForm["TextMessageForm<br/>文字・画像の投稿（旧・チャットで共用）"]
-            userHistory["ConversationHistoryList<br/>ユーザー向けイベント履歴（旧）"]
+            speakerPanel["speakerPanel<br/>自端末の音声パネル"]
         end
         subgraph settings["SettingsScreen 設定画面"]
             parts["状態表示・会話する端末・まどろみ・テーマ<br/>読み上げ音声・再生音量・会話相手・MCP サーバー"]
         end
         pages["ほかの画面<br/>メモリ・スケジュール・アクション"]
         history["ConversationHistoryScreen<br/>会話履歴"]
-        chatScreen["ChatScreen<br/>吹き出し型チャット・ホワイトボード"]
+        subgraph chatScreen["ChatScreen チャット画面"]
+            textForm["TextMessageForm<br/>文字・画像の投稿"]
+        end
         usage["UsageScreen<br/>AI利用量"]
         shellView["ShellInspectorScreen<br/>シェル実行環境"]
     end
@@ -465,7 +464,6 @@ flowchart LR
     state -.->|"SessionState"| live
     state -.-> settings & history & chatScreen
     chatScreen -->|"音声ON/OFF（初期はOFF）"| voice
-    chatScreen --> textForm
     wake -->|"WakeModeState"| live
     wake --> settings
     theme -->|"ThemeState<br/>ライト・ダークの切替"| settings

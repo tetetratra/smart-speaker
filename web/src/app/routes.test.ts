@@ -31,9 +31,9 @@ test('画面の URL を作るとき ui 以外のクエリを残す', () => {
   assert.equal(screenURL('live', '?debug=1&ui=schedules'), '/?debug=1')
 })
 
-test('旧画面に既存ナビゲーションから移動できる。専用ホワイトボード画面は廃止', () => {
-  assert.equal(screenFromLocation('?ui=legacy', '/'), 'legacy')
-  assert.equal(screenURL('legacy', '?ui=settings'), '/?ui=legacy')
+test('廃止した旧画面と専用ホワイトボード画面はメイン画面に戻る', () => {
+  assert.equal(screenFromLocation('?ui=legacy', '/'), 'live')
+  assert.equal(screenFromLocation('', '/legacy'), 'live')
   assert.equal(screenURL('live', '?ui=legacy'), '/')
   assert.equal(screenFromLocation('', '/whiteboard'), 'live')
   assert.equal(screenFromLocation('?ui=whiteboard', '/'), 'live')

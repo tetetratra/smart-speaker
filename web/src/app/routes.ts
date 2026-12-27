@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 
 // Screen は画面の種類。live はメイン画面。
-export type Screen = 'live' | 'legacy' | 'chat' | 'memory' | 'schedules' | 'actions' | 'settings' | 'history' | 'usage' | 'shell'
+export type Screen = 'live' | 'chat' | 'memory' | 'schedules' | 'actions' | 'settings' | 'history' | 'usage' | 'shell'
 
 // 画面と URL の対応。通常は ?ui=<ui>、チャットは /chat で開く。古いパス（/memory など）も受け付ける。
 // 画面を足すときは、ここに 1 行足す。
 const routes: { screen: Exclude<Screen, 'live'>; ui: string; path: string }[] = [
   { screen: 'chat', ui: 'chat', path: '/chat' },
-  { screen: 'legacy', ui: 'legacy', path: '/legacy' },
   { screen: 'memory', ui: 'memory', path: '/memory' },
   { screen: 'actions', ui: 'actions', path: '/actions' },
   { screen: 'schedules', ui: 'schedules', path: '/schedules' },

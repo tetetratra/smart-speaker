@@ -93,7 +93,7 @@ export function ChatScreen({ history, session, micEnabled, onToggleMic, navigate
       </div>
     </div>
     <footer className="chat-composer">
-      <TextMessageForm multiline micButton={<button type="button" className="chat-mic" aria-label={micStatus} title={micStatus} aria-pressed={micEnabled} onClick={onToggleMic}>
+      <TextMessageForm micButton={<button type="button" className="chat-mic" aria-label={micStatus} title={micStatus} aria-pressed={micEnabled} onClick={onToggleMic}>
         <Icon><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6" />{(!micEnabled || session.audioSource !== 'local') && <path d="m3 3 18 18" />}</Icon>
       </button>} />
     </footer>
