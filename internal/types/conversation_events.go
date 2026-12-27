@@ -58,7 +58,10 @@ type ConversationFlags struct {
 }
 
 // EventConversationInput は会話の中身を運ぶ。
-type EventConversationInput struct{ ConversationInput }
+type EventConversationInput struct {
+	ConversationInput
+	Tier BrainTier // 今回の応答依頼だけに使う。保存しない。
+}
 
 // EventConversationActive は、相手に向けた合図があったことを会話の時計（conversationclock）へ知らせる。
 // 会話AIが応答するか頭脳AIに任せた発話と、タップなどで半覚醒になったときに流す。
@@ -82,6 +85,7 @@ func (EventConversationRecordAdded) isEvent() {}
 type EventConversationDelivery struct {
 	ConversationInput
 	ReplyTo          string
+	Tier             BrainTier
 	ScheduleMetadata map[string]any
 }
 

@@ -15,7 +15,7 @@ func beginSilenceTest(t *testing.T) (*stage, types.EventPlaybackAcknowledged) {
 	s.cfg.Display = display.NewStore()
 	s.cfg.Display.Join("first", "スピーカー")
 	s.cfg.Generation.Next()
-	s.record(t.Context(), types.ConversationInput{Role: types.RoleUserPost, Source: types.TextInputSource, Record: types.ConversationRecord{Text: "読んで"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}})
+	s.record(t.Context(), types.ConversationInput{Role: types.RoleUserPost, Source: types.TextInputSource, Record: types.ConversationRecord{Text: "読んで"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}}, "")
 	req := s.next(t).(types.EventBrainRequest)
 	s.brainSaid(t.Context(), types.EventBrainDecision{RequestID: req.RequestID, FollowUpOnSilence: true, Record: types.ConversationInput{ID: "first-reply", Record: types.ConversationRecord{Text: "前の段落"}}})
 	response := s.next(t).(types.EventResponseRequest)
@@ -125,7 +125,7 @@ func TestSilenceRechecksOptInAndResetsNumberOnNewInput(t *testing.T) {
 	s.silenceElapsed(ctx)
 	s.none(t)
 
-	s.record(ctx, types.ConversationInput{Role: types.RoleUserPost, Source: types.TextInputSource, Record: types.ConversationRecord{Text: "続けて"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}})
+	s.record(ctx, types.ConversationInput{Role: types.RoleUserPost, Source: types.TextInputSource, Record: types.ConversationRecord{Text: "続けて"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}}, "")
 	req := s.next(t).(types.EventBrainRequest)
 	s.brainSaid(ctx, types.EventBrainDecision{RequestID: req.RequestID, FollowUpOnSilence: true, Record: types.ConversationInput{ID: "new-reply", Record: types.ConversationRecord{Text: "新しい返答"}}})
 	got := s.next(t).(types.EventResponseRequest)
@@ -189,7 +189,7 @@ func TestNamedConversationDoesNotCancelUserPlaybackFollowup(t *testing.T) {
 				if tc.input.Sender == "" {
 					s.deliveries[tc.input.ID] = types.EventConversationDelivery{ReplyTo: sender}
 				}
-				s.record(t.Context(), tc.input)
+				s.record(t.Context(), tc.input, "")
 				req := s.next(t).(types.EventBrainRequest)
 				if req.ReplyTo() != sender {
 					t.Fatal(req)

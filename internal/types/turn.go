@@ -6,7 +6,7 @@ import (
 
 // 会話の流れ（conversationflow）と、頭脳AI（brain）・読み上げ（realtime-response）のやりとり。
 
-// BrainTier は判断AIが選んだ頭脳AIへの依頼の難易度。空なら既定の頭脳AIを使う。
+// BrainTier は頭脳AIへの依頼の難易度。空なら既定の頭脳AIを使う。
 type BrainTier string
 
 const (

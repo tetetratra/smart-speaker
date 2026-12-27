@@ -87,7 +87,10 @@ func TestLateDecisionDoesNotReachCurrentVoice(t *testing.T) {
 	if previous.ctx.Err() == nil {
 		t.Fatal("前の判断がキャンセルされていない")
 	}
-	s.decisionFinished(t.Context(), decisionDone{turn: previous, transcript: "旧操作", result: decision.Result{Delegate: true, Reply: "確認してみるね。"}})
+	s.decisionFinished(t.Context(), decisionDone{turn: previous, transcript: "旧操作", result: decision.Result{Delegate: true, Reply: "確認してみるね。", Pattern: "check_request"}})
+	if len(s.recentPhrases) != 0 {
+		t.Fatal("古い結果を直近応答に含めた")
+	}
 	if len(s.input.Downstream) != 0 {
 		t.Fatal("古い結果を配送した")
 	}
@@ -159,5 +162,25 @@ func TestOutOfTurnSpeechWaitsUntilVoiceDeliverySettles(t *testing.T) {
 				t.Fatal(item)
 			}
 		})
+	}
+}
+
+func TestRecentPhrasesKeepsOnlyLastThreeAccepted(t *testing.T) {
+	s := newTestStage(t)
+	for _, id := range []string{"one", "two", "three", "four", "ignored"} {
+		startVoice(t, s, id)
+		<-s.input.Downstream
+		<-s.input.Downstream
+		result := decision.Result{Pattern: id, Reply: id}
+		if id == "ignored" {
+			result = decision.Result{}
+		}
+		done := decisionDone{turn: s.voice, result: result, transcript: "fixture"}
+		s.decisionFinished(t.Context(), done)
+		<-s.input.Downstream
+		s.decisionFinished(t.Context(), done) // 重複した完了通知も数えない。
+	}
+	if got := s.recentPhrases; len(got) != 3 || got[0].Pattern != "two" || got[1].Pattern != "three" || got[2].Pattern != "four" {
+		t.Fatal(got)
 	}
 }

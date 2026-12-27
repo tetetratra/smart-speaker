@@ -232,7 +232,7 @@ func TestOutOfTurnWakeIsRetainedWhileBrainIsThinking(t *testing.T) {
 	req := s.next(t).(types.EventBrainRequest)
 	for _, source := range []string{"remind", types.TextInputSource, "claude_code", "custom_event"} {
 		s.record(ctx,
-			types.ConversationInput{Role: types.RoleSystem, Source: source, Record: types.ConversationRecord{Text: "知らせて"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}})
+			types.ConversationInput{Role: types.RoleSystem, Source: source, Record: types.ConversationRecord{Text: "知らせて"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}}, "")
 		external := s.next(t).(types.EventBrainRequest)
 		if external.Wake != (source == "remind" || source == types.TextInputSource) {
 			t.Fatal(external)
@@ -292,4 +292,22 @@ func TestInterimReplyDoesNotSettleVoiceOrConsumeSilenceExpectation(t *testing.T)
 	// 元の世代の途中返答は割り込み後に話さない。
 	s.brainSaid(ctx, interim)
 	s.none(t)
+}
+
+func TestDeliveryTierReachesBrain(t *testing.T) {
+	for _, tier := range []types.BrainTier{"", types.BrainTierLow, types.BrainTierMedium, types.BrainTierHigh} {
+		s := testStage()
+		ctx := t.Context()
+		input := types.ConversationInput{ID: "reminder", Role: types.RoleSystem, Source: "remind", Record: types.ConversationRecord{Text: "fixture"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}}
+		s.handle(ctx, types.EventConversationDelivery{ConversationInput: input, Tier: tier})
+		record := s.next(t).(types.EventConversationInput)
+		if record.Tier != tier {
+			t.Fatal(record)
+		}
+		s.handle(ctx, record)
+		request := s.next(t).(types.EventBrainRequest)
+		if request.Tier != tier {
+			t.Fatal(request)
+		}
+	}
 }

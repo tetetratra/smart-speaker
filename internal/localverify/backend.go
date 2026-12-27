@@ -164,8 +164,10 @@ func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
 	}
 	_, text, _ := strings.Cut(req.Input[0].Content[0].Text, "\nuser: ")
 	route, phrase := "respond", "respond__hello"
-	if strings.HasPrefix(text, whiteboardPrefix) || text == "さっき送った画像について詳しく教えて" {
+	if strings.HasPrefix(text, whiteboardPrefix) {
 		route, phrase = "medium", "delegate__check_request"
+	} else if text == "さっき送った画像について詳しく教えて" {
+		route, phrase = "medium", "delegate__image_request"
 	}
 	first := len(req.Questions) == 1 && len(req.Questions[0].Choices) == 5
 	if first {
@@ -182,7 +184,18 @@ func (b *Backend) decisions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !first {
-		route = phrase
+		// 実APIと同様、今回提示された定型文の中からだけ選ぶ。
+		if len(req.Questions) != 1 || len(req.Questions[0].Choices) == 0 {
+			http.Error(w, "定型文の選択肢がありません", 400)
+			return
+		}
+		route = req.Questions[0].Choices[0].Value
+		for _, choice := range req.Questions[0].Choices {
+			if choice.Value == phrase {
+				route = phrase
+				break
+			}
+		}
 	}
 	json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": route}}, "usage": map[string]any{"input_tokens": 1400, "output_tokens": 0, "input_tokens_details": map[string]any{"cached_tokens": 0, "cache_write_tokens": 0}}})
 }

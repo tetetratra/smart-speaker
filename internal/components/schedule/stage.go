@@ -42,7 +42,7 @@ func (s *Stage) Deliver(ctx context.Context, input types.ConversationInput) erro
 		return err
 	}
 	input.Subscribable = false
-	s.outputs.Push(types.EventConversationInput{ConversationInput: input})
+	s.outputs.Push(types.EventConversationInput{ConversationInput: input, Tier: types.DeliveryBrainTier(ctx)})
 	return nil
 }
 

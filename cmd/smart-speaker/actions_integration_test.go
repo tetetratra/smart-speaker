@@ -211,7 +211,7 @@ func TestScheduleReminderFollowsPriorToolHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	brainStage, err := brain.NewStage(brain.Config{APIKey: "local", Endpoint: api.URL, Model: "local", Client: api.Client(), Tools: registry.Definitions, Executor: executor, History: history, Generation: gen})
+	brainStage, err := brain.NewStage(brain.Config{APIKey: "local", Endpoint: api.URL, Model: "local", VoiceModels: map[types.BrainTier]brain.ModelSettings{types.BrainTierMedium: {Model: "local-medium", ReasoningEffort: "medium"}}, Client: api.Client(), Tools: registry.Definitions, Executor: executor, History: history, Generation: gen})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestScheduleReminderFollowsPriorToolHistory(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- g.Run(ctx) }()
 	defer func() { cancel(); <-done; _ = g.Close() }()
-	action := scheduledFixture(t, actionRuntime, "order_fixture", "順序確認", `set_whiteboard({content:"順序確認の固有本文"}); remind({text:"今ホワイトボードに書いた内容を読み上げて"});`)
+	action := scheduledFixture(t, actionRuntime, "order_fixture", "順序確認", `set_whiteboard({content:"順序確認の固有本文"}); remind({text:"今ホワイトボードに書いた内容を読み上げて", tier:"medium"});`)
 	if err := runner.Run(ctx, "order", action.ID, json.RawMessage(`{"source":"schedule"}`), false); err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +232,9 @@ func TestScheduleReminderFollowsPriorToolHistory(t *testing.T) {
 	close(release)
 	select {
 	case request := <-requests:
+		if !strings.Contains(string(request), `"model":"local-medium"`) || !strings.Contains(string(request), `"effort":"medium"`) {
+			t.Fatalf("難易度が頭脳AIへ届きません: %s", request)
+		}
 		if !strings.Contains(string(request), "順序確認の固有本文") {
 			t.Fatalf("先行処理の結果がAI履歴にありません: %s", request)
 		}

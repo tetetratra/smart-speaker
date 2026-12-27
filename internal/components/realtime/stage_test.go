@@ -132,6 +132,16 @@ func createRigWithStages(t *testing.T, initialText string, inbound <-chan types.
 		if isRouteQuestion(p) {
 			r.decisionInputs <- string(b)
 			choice = route
+		} else {
+			// 直近の定型文が候補から外れた場合も、提示された候補の中から選ぶ。
+			choices := p["questions"].([]any)[0].(map[string]any)["choices"].([]any)
+			choice = choices[0].(map[string]any)["value"].(string)
+			for _, candidate := range choices {
+				if candidate.(map[string]any)["value"] == phrase {
+					choice = phrase
+					break
+				}
+			}
 		}
 		json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]any{{"name": "turn", "type": "choice", "choice": choice}}})
 	}))

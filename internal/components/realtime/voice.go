@@ -206,6 +206,7 @@ func (s *stage) decideVoice() {
 	origin := s.recordID(last.itemID)
 	c := s.cfg.Decision
 	c.Usage = s.cfg.Usage
+	c.Recent = append([]decision.Result(nil), s.recentPhrases...)
 	go func() {
 		defer cancel()
 		result, err := c.Decide(ctx, history, notes, transcript, origin)
@@ -294,6 +295,13 @@ func (s *stage) decisionFinished(ctx context.Context, r decisionDone) {
 		}
 	}
 	result := r.result
+	// 古い世代の取消・失敗・無応答を数えず、採用した定型応答だけを数える。
+	if result.Pattern != "" && result.Reply != "" {
+		s.recentPhrases = append(s.recentPhrases, result)
+		if len(s.recentPhrases) > 3 {
+			s.recentPhrases = s.recentPhrases[len(s.recentPhrases)-3:]
+		}
+	}
 	s.reconnect = reconnectState{}
 	s.stopRetryTimer()
 	log.Printf("判断AI: reply=%t delegate=%t 所要=%s", result.Reply != "", result.Delegate, time.Since(p.decisionPart().requestedAt).Round(time.Millisecond))

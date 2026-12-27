@@ -61,7 +61,7 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 		if input.ModelAlreadyKnows {
 			// 会話の流れがユーザーの発話や頭脳AIの話す内容を見て次を決めるので、保存したあとで流す。
 			s.save(ctx, input)
-			s.emit(ctx, types.EventConversationInput{ConversationInput: input})
+			s.emit(ctx, e)
 			return
 		}
 		if input.ID == "" {
@@ -75,7 +75,8 @@ func (s *stage) handle(ctx context.Context, e types.Event) {
 			input.CreatedAt = time.Now()
 		}
 		s.save(ctx, input)
-		s.emit(ctx, types.EventConversationInput{ConversationInput: input})
+		e.ConversationInput = input
+		s.emit(ctx, e)
 	}
 }
 

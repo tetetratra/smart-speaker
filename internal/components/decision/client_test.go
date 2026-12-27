@@ -336,3 +336,38 @@ func TestConfirmationAsContinuationOfTask(t *testing.T) {
 		t.Fatal(got, err, count)
 	}
 }
+
+func TestDecideOmitsRecentlyUsedPatterns(t *testing.T) {
+	for _, route := range []string{"respond", "medium"} {
+		t.Run(route, func(t *testing.T) {
+			recent := []Result{{Pattern: "hello", Reply: "こんにちは。"}, {Pattern: "delegate_wait", Reply: "ちょっと待ってね。"}, {Pattern: "delegate_short_yes", Reply: "うん。"}}
+			calls := 0
+			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var payload struct{ Questions []question }
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Error(err)
+					return
+				}
+				q := payload.Questions[0]
+				calls++
+				selected := route
+				if calls == 2 {
+					for _, c := range q.Choices {
+						switch c.Value {
+						case "respond__hello", "delegate__wait", "delegate__short_yes", "respond__short_yes":
+							t.Errorf("直近の選択肢が残っています: %s", c.Value)
+						}
+					}
+					selected = q.Choices[0].Value
+				}
+				json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": selected}}})
+			}))
+			defer endpoint.Close()
+			c := Client{Endpoint: endpoint.URL, Recent: recent}
+			result, err := c.Decide(t.Context(), "", "", "test", "")
+			if err != nil || result.Pattern == "" || result.Reply == "" || calls != 2 {
+				t.Fatal(result, err, calls)
+			}
+		})
+	}
+}

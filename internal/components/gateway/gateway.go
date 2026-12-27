@@ -43,7 +43,7 @@ func (g *Gateway) Deliver(ctx context.Context, input types.ConversationInput) er
 	if input.CreatedAt.IsZero() {
 		input.CreatedAt = time.Now()
 	}
-	return g.Publish(ctx, types.EventConversationDelivery{ConversationInput: input, ReplyTo: types.DeliveryReplyTo(ctx), ScheduleMetadata: types.ScheduleMetadata(ctx)})
+	return g.Publish(ctx, types.EventConversationDelivery{ConversationInput: input, ReplyTo: types.DeliveryReplyTo(ctx), Tier: types.DeliveryBrainTier(ctx), ScheduleMetadata: types.ScheduleMetadata(ctx)})
 }
 
 // Publish は履歴を経由しないイベントも同じキューへ積む。
