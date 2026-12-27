@@ -27,7 +27,7 @@ func TestQueryConversationHistory(t *testing.T) {
 	add("second", "external_event", "user_location", types.RoleSystem, `{"name":"user_location","payload":{"place":"自宅"}}`, 2*time.Minute)
 	add("other-name", "external_event", "iphone_activity", types.RoleSystem, "unlocked", 3*time.Minute)
 	add("other-source", "custom_event", "user_location", types.RoleSystem, "different source", 4*time.Minute)
-	add("user", "voice", "speech", types.RoleUser, "こんにちは", time.Hour)
+	add("user", "voice", "speech", types.RoleUser, "こんにちは", 7*time.Hour)
 	model, past, _ := history.ModelConversationSnapshot()
 	if past != 4 || model[1].TextRecord().Text != "" || model[1].Title != "user_location" || history.Snapshot()[1].TextRecord().Text == "" {
 		t.Fatal("モデル向けの履歴だけ本文を省く必要があります", model, past)
