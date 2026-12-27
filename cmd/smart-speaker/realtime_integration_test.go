@@ -58,7 +58,10 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	var progressOnce sync.Once
 	var progressMode atomic.Bool
 	var audioCalls, brainCalls atomic.Int32
-	const delegatedSpeech = "ホワイトボード: 買い物メモ"
+	delegatedSpeech := "ホワイトボード: 買い物メモ"
+	if !reminder {
+		delegatedSpeech = strings.Join([]string{delegatedSpeech, "牛乳と卵", "帰宅後に確認する"}, "\n")
+	}
 	historyPath := filepath.Join(t.TempDir(), "conversation-history.json")
 	var checkSaved atomic.Bool
 	verifySaved := func() {
@@ -85,10 +88,55 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		t.Error("応答を依頼する前に書き起こしが履歴に保存されていません")
 	}
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/decisions" && checkSaved.Load() {
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			r.Body = io.NopCloser(strings.NewReader(string(raw)))
+			var request struct {
+				Input []struct{ Content []struct{ Text string } }
+			}
+			if err := json.Unmarshal(raw, &request); err != nil {
+				t.Error(err)
+				return
+			}
+			if len(request.Input) != 1 || len(request.Input[0].Content) != 1 ||
+				!strings.HasSuffix(request.Input[0].Content[0].Text, "\nuser: "+delegatedSpeech) {
+				t.Error("判断AIへ分割発話の完全な本文が届いていません")
+			}
+		}
 		if r.URL.Path == "/responses" {
 			brainCalls.Add(1)
 			if checkSaved.Load() {
 				verifySaved()
+				// ツール実行前の頭脳AIにも、保存された分割発話の全文が届く。
+				raw, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				r.Body = io.NopCloser(strings.NewReader(string(raw)))
+				var request struct {
+					Input    []struct{ Content []struct{ Text string } }
+					Previous string `json:"previous_response_id"`
+				}
+				if err := json.Unmarshal(raw, &request); err != nil {
+					t.Error(err)
+					return
+				}
+				if request.Previous == "" {
+					var prompt strings.Builder
+					for _, input := range request.Input {
+						for _, content := range input.Content {
+							prompt.WriteString(content.Text)
+						}
+					}
+					if !strings.Contains(prompt.String(), delegatedSpeech) || strings.Contains(prompt.String(), "遅れて届いた失敗区間") {
+						t.Error("頭脳AIへの履歴・依頼に分割発話の全文がないか、失敗区間が残っています")
+					}
+				}
 			}
 		}
 		if r.URL.Path == "/responses" && progressMode.Load() {
@@ -514,7 +562,12 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 
 	// 頭脳AIに任せる依頼は、会話AIの一次応答に続けて、頭脳AIがツールを呼んで用意した内容を伝える。
 	checkSaved.Store(true)
-	if err = backend.Say(delegatedSpeech); err != nil {
+	if reminder {
+		err = backend.Say(delegatedSpeech)
+	} else {
+		err = sendSegmentedFixture(backend)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	var firstSpoken, whiteboard, answered bool
@@ -523,8 +576,14 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		switch m["type"] {
 		case "conversation_records":
 			for _, record := range m["records"].([]any) {
-				if r := record.(map[string]any); r["role"] == "tool" && strings.Contains(fmt.Sprint(r), "set_whiteboard") {
+				r := record.(map[string]any)
+				if r["role"] == "tool" && strings.Contains(fmt.Sprint(r), "set_whiteboard") {
 					whiteboard = true
+				}
+				if !reminder && r["role"] == types.RoleUser {
+					if text, _ := r["text"].(string); (strings.Contains(text, "買い物メモ") || strings.Contains(text, "牛乳と卵") || strings.Contains(text, "帰宅後に確認する") || strings.Contains(text, "遅れて届いた失敗区間")) && text != delegatedSpeech {
+						t.Fatalf("分割発話または失敗区間が単独の発話として配信された: %q", text)
+					}
 				}
 			}
 		case "playback_progress":
@@ -547,6 +606,21 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	}
 	if err := json.NewDecoder(historyResponse.Body).Decode(&historyResult); err != nil {
 		t.Fatal(err)
+	}
+	if !reminder {
+		var matches int
+		for _, row := range historyResult.Records {
+			if row.Role == types.RoleUser && (strings.Contains(row.Text, "買い物メモ") || strings.Contains(row.Text, "牛乳と卵") || strings.Contains(row.Text, "帰宅後に確認する") || strings.Contains(row.Text, "遅れて届いた失敗区間")) {
+				if row.Text != delegatedSpeech {
+					t.Fatalf("分割・失敗した区間が別発話として残った: %q", row.Text)
+				}
+				matches++
+			}
+		}
+		if matches != 1 {
+			t.Fatalf("分割発話の保存数=%d want=1", matches)
+		}
+		t.Log("確定が遅れた発話・部分失敗・重複完了通知を、WebSocketから判断・履歴・頭脳AI・TTSまで通し、全文を1発話として処理")
 	}
 	foundTier := false
 	for i := len(historyResult.Records) - 1; i >= 0; i-- {
@@ -669,4 +743,43 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		t.Fatalf("途中発話の実行記録 = %d 件", toolRecords)
 	}
 	t.Log("文字入力から、途中の一言が最終回答前にTTSへ届き、その後通常の回答をWebRTCで送出")
+}
+
+// #659: 発話区間をまたいで遅れて届く文字起こし、部分失敗、再送を組み合わせる。
+// 既存の一連の実機相当テスト（相槌・割り込み・委譲・次の発話）にこの条件を加える。
+func sendSegmentedFixture(backend *localverify.Backend) error {
+	var events []map[string]any
+	add := func(kind, id, text string) {
+		event := map[string]any{"type": kind, "item_id": id}
+		if text != "" {
+			event["transcript"] = text
+		}
+		if kind == "conversation.item.input_audio_transcription.failed" {
+			event["error"] = map[string]string{"code": "fixture_failure", "message": "fixture failure"}
+		}
+		events = append(events, event)
+	}
+	start := func(id string) { add("input_audio_buffer.speech_started", id, "") }
+	stop := func(id string) { add("input_audio_buffer.speech_stopped", id, "") }
+	commit := func(id string) { add("input_audio_buffer.committed", id, "") }
+	completed := func(id, text string) { add("conversation.item.input_audio_transcription.completed", id, text) }
+	start("long-first")
+	stop("long-first")
+	start("long-failed")
+	commit("long-first") // 後続の開始後に先頭の確定
+	stop("long-failed")
+	commit("long-failed")
+	start("long-middle")
+	stop("long-middle")
+	commit("long-middle")
+	start("long-last")
+	stop("long-last")
+	commit("long-last")
+	completed("long-last", "帰宅後に確認する")
+	completed("long-middle", "牛乳と卵")
+	add("conversation.item.input_audio_transcription.failed", "long-failed", "")
+	completed("long-failed", "遅れて届いた失敗区間")
+	completed("long-first", "ホワイトボード: 買い物メモ")
+	completed("long-middle", "牛乳と卵") // 重複
+	return backend.RealtimeEvents(events...)
 }
