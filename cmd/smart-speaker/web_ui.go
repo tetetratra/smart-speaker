@@ -51,8 +51,7 @@ func registerWebUI(mux *http.ServeMux, distDir string) (string, error) {
 		cleanPath := path.Clean("/" + strings.TrimPrefix(r.URL.Path, "/"))
 		if cleanPath == "/" {
 			w.Header().Set("Cache-Control", "no-cache")
-			w.Header().Set("ETag", fmt.Sprintf("%q", build.Version))
-			http.ServeFile(w, r, indexPath)
+			http.Redirect(w, r, "/app", http.StatusFound)
 			return
 		}
 		targetPath := filepath.Join(absDir, strings.TrimPrefix(cleanPath, "/"))

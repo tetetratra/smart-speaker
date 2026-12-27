@@ -33,14 +33,14 @@ test('Worker再生成後は既存Offscreenを使い、OFFと接続先変更後�
  assert.equal(calls.length,1);
  // 通常ページから設定変更やブラウザ操作要求を偽装できない。
  assert.match((await message({action:'configure',config:{}},'https://example.com')).error,/許可/);
- // ホームボタンは押されたタブをホワイトボード専用画面へ移動する。
+ // ホームボタンは押されたタブをアプリ画面へ移動する。
  const home=(sender)=>new Promise(resolve=>events.message({target:'speaker-worker',action:'home'},{id:'id',...sender},resolve));
  values.serverURL='http://server-b.test:8081';
  assert.ok((await home({tab:{id:42}})).result);
- assert.deepEqual(calls.at(-1),{id:42,url:'http://server-b.test:8081/'});
+ assert.deepEqual(calls.at(-1),{id:42,url:'http://server-b.test:8081/app'});
  values.serverURL='https://server-b.test/';
  assert.ok((await home({tab:{id:17}})).result);
- assert.deepEqual(calls.at(-1),{id:17,url:'https://server-b.test/'});
+ assert.deepEqual(calls.at(-1),{id:17,url:'https://server-b.test/app'});
  const count=calls.length;
  values.serverURL='';
  assert.ok((await home({tab:{id:17}})).result);
@@ -90,7 +90,7 @@ test('snapshotはキャッシュ中のreadyを使わず、同じoriginの生き�
  runInNewContext(source,{chrome,console,URL,sameOrigin,voiceAnnouncement,panelState,executeBrowserOperation:async()=>{}});
  const message=(data,url)=>new Promise(resolve=>events.message({target:'speaker-worker',...data},{id:'id',url},resolve));
  const snap=url=>message({action:'snapshot'},url);
- const same='https://speaker.test:8081/?ui=settings';
+ const same='https://speaker.test:8081/settings';
  assert.deepEqual((await snap(same)).result,{text:'既存表示',voiceStatus:'ready',voiceOrigin:config.serverURL});
  assert.equal(queries,1);
  assert.deepEqual((await snap('https://speaker.test:8082/')).result,{text:'既存表示'});

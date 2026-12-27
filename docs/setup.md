@@ -42,7 +42,8 @@ cp .env.sample .env
 docker compose up --build
 ```
 
-`http://localhost:5173` を開きます（マイクの許可が必要です）。
+`http://localhost:5173/app` を開きます（マイクの許可が必要です）。
+ルート `/` はアプリ画面へリダイレクトします。Web画面のうちアプリ画面だけが音声接続を行います。文字・画像で会話するときは `/chat` を開きます。設定などの画面は音声接続せず、各画面のパスで開きます。
 `docker compose up` は `docker-compose.override.yml` も自動で読むため、サーバーは `go run` で、画面は Vite の開発サーバーで動きます。音声合成のアダプタ（VOICEVOX・ElevenLabs）も一緒に起動します。
 
 スマートフォンなど別の端末から開く場合は、`config.yaml` の `rtc.ice_advertise_ips` に開発 PC の LAN IP を書きます。
@@ -68,7 +69,7 @@ npm run build
 go run ./cmd/local-verify-realtime
 ```
 
-`http://127.0.0.1:18081` を開いて接続します。文字・画像を投稿する場合は、アプリ画面左下の歯車から設定へ進み、上端の「チャット画面」を選びます。
+`http://127.0.0.1:18081/app` を開いて音声接続します。文字・画像を投稿する場合は `http://127.0.0.1:18081/chat` を開きます。
 別のターミナルから発話を送れます。音が鳴っている間に 2 つ目を送ると、割り込みを再現できます。
 
 ```sh

@@ -1,57 +1,54 @@
 import { useCallback, useEffect, useState } from 'react'
 
-// Screen は画面の種類。live はメイン画面。
+// Screen は画面の種類。live は音声会話をするアプリ画面。
 export type Screen = 'live' | 'chat' | 'memory' | 'schedules' | 'actions' | 'settings' | 'history' | 'usage' | 'shell'
 
-// 画面と URL の対応。通常は ?ui=<ui>、チャットは /chat で開く。古いパス（/memory など）も受け付ける。
-// 画面を足すときは、ここに 1 行足す。
-const routes: { screen: Exclude<Screen, 'live'>; ui: string; path: string }[] = [
-  { screen: 'chat', ui: 'chat', path: '/chat' },
-  { screen: 'memory', ui: 'memory', path: '/memory' },
-  { screen: 'actions', ui: 'actions', path: '/actions' },
-  { screen: 'schedules', ui: 'schedules', path: '/schedules' },
-  { screen: 'settings', ui: 'settings', path: '/settings' },
-  { screen: 'usage', ui: 'usage', path: '/usage' },
-  { screen: 'history', ui: 'history', path: '/history' },
-  { screen: 'shell', ui: 'shell', path: '/shell' },
-]
-
-// screenFromLocation は URL のクエリとパスから画面を決める。?ui= をパスより優先する。
-export function screenFromLocation(search: string, pathname: string): Screen {
-  const ui = new URLSearchParams(search).get('ui')
-  return routes.find(route => route.ui === ui)?.screen
-    ?? routes.find(route => pathname.startsWith(route.path))?.screen
-    ?? 'live'
+// 画面を足すときは、ここにパスを追加する。
+const routes: Record<Screen, string> = {
+  live: '/app',
+  chat: '/chat',
+  memory: '/memory',
+  actions: '/actions',
+  schedules: '/schedules',
+  settings: '/settings',
+  usage: '/usage',
+  history: '/history',
+  shell: '/shell',
 }
 
-// screenURL は画面を開く URL を返す。ui 以外のクエリはそのまま残す。
+// 画面はパスだけで決める。/ と未知のパスはメイン画面として扱う。
+export function screenFromLocation(pathname: string): Screen {
+  const path = pathname.replace(/\/+$/, '')
+  return (Object.keys(routes) as Screen[]).find(screen => routes[screen] === path) ?? 'live'
+}
+
+// 画面URLを作る。画面指定に使っていたuiを除き、絞り込みなどのクエリは残す。
 export function screenURL(screen: Screen, search: string): string {
   const params = new URLSearchParams(search)
-  const ui = routes.find(route => route.screen === screen)?.ui
-  if (ui && screen !== 'chat') {
-    params.set('ui', ui)
-  } else {
-    params.delete('ui')
-  }
-  const path = screen === 'chat' ? '/chat' : '/'
+  params.delete('ui')
   const nextQuery = params.toString()
-  return nextQuery ? `${path}?${nextQuery}` : path
+  return nextQuery ? `${routes[screen]}?${nextQuery}` : routes[screen]
 }
 
 // useScreen は今の画面と navigate を返す。画面移動は会話履歴に記録しない。
 export function useScreen(): [Screen, (screen: Screen) => void] {
-  const [screen, setScreen] = useState<Screen>(() => screenFromLocation(window.location.search, window.location.pathname))
+  const [screen, setScreen] = useState<Screen>(() => screenFromLocation(window.location.pathname))
   useEffect(() => {
-    const onPopState = () => {
-      const next = screenFromLocation(window.location.search, window.location.pathname)
-      if (next === screen) return
+    const sync = () => {
+      const next = screenFromLocation(window.location.pathname)
+      // Viteでの起動や古いURLからの移動でも、画面パスを正規化して履歴を増やさない。
+      const url = screenURL(next, window.location.search) + window.location.hash
+      if (url !== window.location.pathname + window.location.search + window.location.hash) {
+        window.history.replaceState(window.history.state, '', url)
+      }
       setScreen(next)
     }
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
-  }, [screen])
+    sync()
+    window.addEventListener('popstate', sync)
+    return () => window.removeEventListener('popstate', sync)
+  }, [])
   const navigate = useCallback((next: Screen) => {
-    if (next === screenFromLocation(window.location.search, window.location.pathname)) return
+    if (next === screenFromLocation(window.location.pathname)) return
     window.history.pushState({}, '', screenURL(next, window.location.search))
     setScreen(next)
   }, [])

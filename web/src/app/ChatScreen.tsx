@@ -3,7 +3,6 @@ import { Whiteboard } from '../features/whiteboard/Whiteboard'
 import type { WhiteboardState } from '../features/whiteboard/useWhiteboard'
 import type { ThemeMode } from '../features/theme/useTheme'
 import type { ActiveConversation } from '../features/conversation/useActiveConversation'
-import type { SessionState } from '../features/conversation/sessionReducer'
 import { TextMessageForm } from '../features/conversation/TextMessageForm'
 import { chatRows } from '../features/conversation/chatHistory'
 import { entryTone, type HistoryEntry } from '../features/whiteboard/history'
@@ -25,8 +24,8 @@ function Icon({ children }: { children: React.ReactNode }) {
   return <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 }
 
-export function ChatScreen({ history, session, micEnabled, onToggleMic, navigate, whiteboard, theme }: {
-  history: ActiveConversation; session: SessionState; micEnabled: boolean; onToggleMic: () => void
+export function ChatScreen({ history, navigate, whiteboard, theme }: {
+  history: ActiveConversation
   navigate: (screen: Screen) => void; whiteboard: WhiteboardState; theme?: ThemeMode
 }) {
   const [boardOpen, setBoardOpen] = useState(true)
@@ -49,10 +48,6 @@ export function ChatScreen({ history, session, micEnabled, onToggleMic, navigate
     if (content.current) observer.observe(content.current)
     return () => observer.disconnect()
   }, [])
-  const micStatus = micEnabled
-    ? session.audioSource === 'extension' ? 'Chrome拡張が音声を担当中'
-      : session.audioConnection === 'failed' ? '音声接続に失敗（停止）' : '音声を停止'
-    : '音声を開始'
   return <main className="chat-screen" ref={screenRef} data-app-screen>
     <header className="chat-topbar">
       <button type="button" aria-label="設定画面" onClick={() => navigate('settings')}><Icon><path d="M10.3 2.5h3.4l.6 2.6 1.5.9 2.5-.8 1.7 2.9-1.9 1.8v1.8l1.9 1.9-1.7 2.9-2.5-.8-1.5.9-.6 2.9h-3.4l-.6-2.9-1.5-.9-2.5.8-1.7-2.9 1.9-1.9V9.9L4 8.1l1.7-2.9 2.5.8 1.5-.9Z" transform="translate(0 1)" /><circle cx="12" cy="12" r="3.2" /></Icon></button>
@@ -93,9 +88,7 @@ export function ChatScreen({ history, session, micEnabled, onToggleMic, navigate
       </div>
     </div>
     <footer className="chat-composer">
-      <TextMessageForm micButton={<button type="button" className="chat-mic" aria-label={micStatus} title={micStatus} aria-pressed={micEnabled} onClick={onToggleMic}>
-        <Icon><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6" />{(!micEnabled || session.audioSource !== 'local') && <path d="m3 3 18 18" />}</Icon>
-      </button>} />
+      <TextMessageForm />
     </footer>
   </main>
 }
