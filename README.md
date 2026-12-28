@@ -373,7 +373,7 @@ flowchart LR
     browser{{"ブラウザ<br/>web/"}}
 
     customAction <-.->|"定義の参照"| actionStore
-    customAction -->|"Deliver（会話からの実行時）<br/>子アクションの実行記録"| gateway
+    customAction -->|"Deliver（会話からの実行時）<br/>子アクションの実行記録（通常の表示では非表示）"| gateway
     actionTool <-.->|"一覧・詳細取得・追加・編集・削除"| actionStore
     historyImageTool -->|"Deliver<br/>画像を添付して、元の質問への回答を依頼"| gateway
     historyStore -.->|"退避済みも含む会話履歴"| historyQueryTool

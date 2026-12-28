@@ -20,8 +20,8 @@ func Request(ctx context.Context) types.ToolRequest {
 	return req
 }
 
-// Record は子アクションの結果も通常のツール結果として画面と履歴へ送る。
-func Record(ctx context.Context, req types.ToolRequest, result types.ToolResultRecord, title string, deliver func(context.Context, types.ConversationInput) error) error {
+// Record はツール結果を保存する。表示の要否は呼び出し元が指定する。
+func Record(ctx context.Context, req types.ToolRequest, result types.ToolResultRecord, title string, userAlreadyKnows bool, deliver func(context.Context, types.ConversationInput) error) error {
 	var output map[string]any
 	_ = json.Unmarshal(result.Output, &output)
 	delete(output, "instructions")
@@ -30,5 +30,6 @@ func Record(ctx context.Context, req types.ToolRequest, result types.ToolResultR
 		Error: types.OutputError(string(raw)), Record: types.ConversationRecord{Text: req.Name + ": " + string(req.Arguments) + " → " + string(raw)}}
 	input := types.ExternalInput(record, DeliveryContext(ctx))
 	input.RetainTitleOnly = true
+	input.UserAlreadyKnows = userAlreadyKnows
 	return deliver(types.WithDeliveryReplyTo(ctx, DeliveryContext(ctx)), input)
 }

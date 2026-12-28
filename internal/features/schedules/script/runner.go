@@ -85,7 +85,7 @@ func (r *Runner) Run(parent context.Context, id, actionID string, event json.Raw
 			title = r.title(req.Name, req.Arguments)
 		}
 		if deliveryErr == nil {
-			deliveryErr = execution.Record(child, req, result, title, r.deliver)
+			deliveryErr = execution.Record(child, req, result, title, true, r.deliver)
 		}
 		return deliveryErr
 	}

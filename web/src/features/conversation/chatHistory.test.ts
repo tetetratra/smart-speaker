@@ -34,3 +34,16 @@ test('エラーをイベントとして表示し、音声なしでも確定し�
   ])
   assert.deepEqual(rows.map(row => [row.id, row.side]), [['text', 'user'], ['error', 'event'], ['brain', 'assistant']])
 })
+
+
+test('内部アクションの成功・失敗は記録に残っていてもチャットに出さない', () => {
+  const records = [
+    record('child', 'tool', { title: '子アクション', user_already_knows: true }),
+    record('failed-child', 'tool', { title: '子アクション失敗', error: '失敗', user_already_knows: true }),
+    record('root', 'tool', { title: '直接実行', user_already_knows: false }),
+    record('failed-root', 'tool', { title: '直接実行失敗', error: '失敗', user_already_knows: false }),
+    record('schedule', 'system', { title: 'スケジュール開始', user_already_knows: false }),
+  ]
+  assert.deepEqual(chatRows(records).map(row => row.id), ['root', 'failed-root', 'schedule'])
+  assert.equal(records.length, 5)
+})

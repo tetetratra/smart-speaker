@@ -75,7 +75,7 @@ func TestDirectActionsAndRemindKeepOrder(t *testing.T) {
 	for _, m := range *messages {
 		sources = append(sources, m.Source)
 		titles = append(titles, m.Title)
-		if !m.RetainTitleOnly {
+		if !m.RetainTitleOnly || m.UserAlreadyKnows != (m.Role == types.RoleTool) {
 			t.Fatal(m)
 		}
 	}

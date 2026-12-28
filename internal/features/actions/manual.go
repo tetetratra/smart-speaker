@@ -45,7 +45,9 @@ func (r *Runtime) ExecuteManual(parent context.Context, id string, args map[stri
 			title = r.Title(req.Name, req.Arguments)
 		}
 		if deliveryErr == nil {
-			deliveryErr = execution.Record(child, req, result, title, r.Deliver)
+			// Executor が observer に渡す context には呼び出し元のリクエストが入る。
+			// 手動実行の直下だけ表示し、子アクションは記録のみとする。
+			deliveryErr = execution.Record(child, req, result, title, execution.Request(child).Name != "", r.Deliver)
 		}
 		return deliveryErr
 	})

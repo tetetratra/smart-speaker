@@ -75,7 +75,7 @@ func TestNestedPrivateActionUsesNormalToolHistory(t *testing.T) {
 		t.Fatal(*records)
 	}
 	for _, record := range *records {
-		if record.ModelShouldRespond || record.Subscribable || strings.Contains(record.TextRecord().Text, "instructions") {
+		if !record.UserAlreadyKnows || record.ModelShouldRespond || record.Subscribable || strings.Contains(record.TextRecord().Text, "instructions") {
 			t.Fatal(record)
 		}
 	}
@@ -194,6 +194,9 @@ func TestScheduleRecordsActionsInResultOrder(t *testing.T) {
 			var names []string
 			for _, call := range calls {
 				names = append(names, call.Source)
+				if !call.UserAlreadyKnows {
+					t.Fatal("スケジュール内部の実行記録が表示される", call)
+				}
 			}
 			want := []string{"set_whiteboard", "nested_note", "set_whiteboard", "nested_note", "parent_note"}
 			if !reflect.DeepEqual(names, want) || calls[2].Error == "" {

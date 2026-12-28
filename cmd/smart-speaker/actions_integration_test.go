@@ -148,6 +148,9 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 			if record.Error != "" {
 				t.Fatal(record.Source, record.Error)
 			}
+			if record.Role == types.RoleTool && record.UserAlreadyKnows != (record.Source == "set_whiteboard") {
+				t.Fatal("直接呼び出しと内部呼び出しの表示指定が違う", record)
+			}
 			if record.Source == "set_whiteboard" {
 				if input.ModelShouldRespond {
 					t.Fatal("子の結果で再応答しました")

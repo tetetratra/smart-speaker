@@ -15,7 +15,7 @@ export function chatRows(records: Iterable<ConversationRecord>): ChatRow[] {
     if (entry.role === 'user' || (entry.role === 'user_post' && entry.name === 'text_input')) side = 'user'
     else if (entry.role === 'agent_reply' && !original.recipient && !entry.error) side = 'assistant'
     else if (entry.role === 'agent' && !entry.title?.startsWith('頭脳AI: ')) side = 'assistant'
-    else if (entry.role !== 'agent' && (shouldShowToUser(entry) || entry.error)) side = 'event'
+    else if (entry.role !== 'agent' && (shouldShowToUser(entry) || (entry.error && entry.user_already_knows !== true))) side = 'event'
     if (!side) continue
     if (side !== 'event' && entry.kind === 'inbound' && !entry.text.trim()) continue
     if (side === 'event' && !entry.title) continue

@@ -36,3 +36,8 @@ test('新しい記録が先に届いても、現在の値が変わるまで過�
 test('Goで保存時に省かれる描画と無関係な引数を比較に含めない', () => {
   assert.deepEqual(previousBoards([record('1', { blocks:[{ ...a[0], extra:'unused' }] })], a), [])
 })
+
+
+test('非表示の内部アクションが更新したボードも復元する', () => {
+  assert.deepEqual(previousBoards([record('1', {blocks:a}, {user_already_knows:true}), record('2', {blocks:b})], b), [{id:'1',blocks:a}])
+})
