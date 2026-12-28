@@ -5,6 +5,8 @@
 <label>本家アプリのURL<input id="server" type="url" placeholder="https://smart-speaker.example" required></label>
 <label><input id="voice" type="checkbox" checked> 音声接続を自動で開始する</label>
 <label><input id="browser" type="checkbox"> このChromeのブラウザ操作を許可する</label>
+<label><input id="camera" type="checkbox"> このChromeのカメラ共有を許可する</label>
+<small>カメラ共有をONにしても、本人が撮影を依頼したとき以外は画像を送信しません。</small>
 <small>操作を許可した接続中のChromeのうち、最後につながったものをAIが操作します。</small>
 <button>保存する</button> <button type="button" id="permission">マイクを許可する</button>
 </form><output id="result" role="status"></output><script src="options.js" type="module"></script></body></html>

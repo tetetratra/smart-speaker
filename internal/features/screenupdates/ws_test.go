@@ -14,6 +14,7 @@ func TestResourceOriginUsesPublicHostWithoutForwardedHeaders(t *testing.T) {
 		{"127.0.0.1:8081", "http://127.0.0.1:8081", true},
 		{"localhost:8081", "http://localhost:5173", true},
 		{"speaker.example", "https://other.example", false},
+		{"speaker.example", "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false},
 		{"speaker.example", "", false},
 		{"localhost:8081", "http://other.example:5173", false},
 	} {

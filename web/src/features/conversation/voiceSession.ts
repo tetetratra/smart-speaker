@@ -40,6 +40,8 @@ export function createVoiceSession(options: {
   onRawMessage: (message: unknown) => void
   // 常時稼働する利用者は、既定の10回制限の代わりに再試行間隔を指定できる。
   retryDelay?: (attempt: number) => number | undefined
+  // 画面用WebSocketは音声の再試行上限とは独立して維持できる。
+  socketRetryDelay?: (attempt: number) => number | undefined
   beforeConnect?: () => void
   deviceKey?: string
   onConnectionEnd?: () => void
@@ -174,7 +176,7 @@ export function createVoiceSession(options: {
           stopPeer()
           onEvent({ type: 'closed' })
         },
-        retryDelay,
+        retryDelay: options.socketRetryDelay ?? retryDelay,
       })
       socket = current
     },

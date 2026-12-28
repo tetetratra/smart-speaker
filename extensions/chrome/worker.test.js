@@ -75,8 +75,8 @@ test('snapshotはキャッシュ中のreadyを使わず、同じoriginの生き�
  const source=(await readFile(new URL('./worker.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'');
  const config={serverURL:'https://speaker.test:8081',voiceEnabled:true,browserEnabled:false,deviceKey:'test-key'};
  const stored={speakerState:{text:'既存表示',serverURL:config.serverURL,audioConnection:'online'}};
- const events={};const notices=[];let hasDocument=true,queries=0;
- let live={serverURL:config.serverURL,audioConnection:'online'};
+ const events={};const notices=[];let hasDocument=true,queries=0;let cameraReleased=true;
+ let live={serverURL:config.serverURL,audioConnection:'online',connection:'online'};
  const chrome={
   storage:{local:{async get(keys){return {...keys,...config};}},session:{async get(key){return {[key]:stored[key]};},async set(values){Object.assign(stored,values);},async remove(key){delete stored[key];}}},
   runtime:{id:'id',getURL:path=>'chrome-extension://id/'+path,getContexts:async()=>hasDocument?[{}]:[],
@@ -85,13 +85,13 @@ test('snapshotはキャッシュ中のreadyを使わず、同じoriginの生き�
   action:{onClicked:{addListener(){}}},alarms:{onAlarm:{addListener(){}},create:async()=>{}},
   offscreen:{createDocument:async()=>{hasDocument=true;},closeDocument:async()=>{hasDocument=false;}},
   tabs:{query:async()=>[{id:1,url:'https://speaker.test:8081/'},{id:2,url:'https://speaker.test:8082/'},{id:3,url:'https://other.test/'}],
-   sendMessage:async(id,msg)=>notices.push([id,msg.state])},
+   sendMessage:async(id,msg)=>{notices.push([id,msg.state]);return {cameraReleased:msg.waitForCameraRelease || msg.checkCameraRelease ? cameraReleased : false};}},
  };
  runInNewContext(source,{chrome,console,URL,sameOrigin,voiceAnnouncement,panelState,executeBrowserOperation:async()=>{}});
  const message=(data,url)=>new Promise(resolve=>events.message({target:'speaker-worker',...data},{id:'id',url},resolve));
  const snap=url=>message({action:'snapshot'},url);
  const same='https://speaker.test:8081/settings';
- assert.deepEqual((await snap(same)).result,{text:'既存表示',voiceStatus:'ready',voiceOrigin:config.serverURL,deviceKey:'test-key'});
+ assert.deepEqual((await snap(same)).result,{text:'既存表示',voiceStatus:'ready',voiceOrigin:config.serverURL,deviceKey:'test-key',extensionActive:true,cameraInUse:false});
  assert.equal(queries,1);
  assert.deepEqual((await snap('https://speaker.test:8082/')).result,{text:'既存表示'});
  assert.deepEqual((await snap('https://other.test/')).result,{text:'既存表示'});
@@ -102,7 +102,30 @@ test('snapshotはキャッシュ中のreadyを使わず、同じoriginの生き�
  assert.equal((await snap(same)).result.voiceStatus,'unavailable');
  config.voiceEnabled=false;
  assert.equal((await snap(same)).result.voiceStatus,'unavailable');
+ config.cameraEnabled=true;
+ hasDocument=true;
+ live={serverURL:config.serverURL,audioConnection:'offline',connection:'online',cameraStatus:'on'};
+ assert.equal((await snap(same)).result.extensionActive,true);
+ assert.equal((await snap(same)).result.cameraInUse,true);
+ config.cameraEnabled=false;
+ config.browserEnabled=true;
+ live={serverURL:config.serverURL,audioConnection:'offline',connection:'offline',browserReady:true};
+ assert.equal((await snap(same)).result.extensionActive,true);
+ config.browserEnabled=false;
  config.voiceEnabled=true;
- await message({action:'state',state:{text:'更新',serverURL:config.serverURL,audioConnection:'online'}},chrome.runtime.getURL('offscreen.html'));
- assert.deepEqual(notices,[[1,{text:'更新',voiceStatus:'ready',voiceOrigin:config.serverURL,deviceKey:'test-key'}],[2,{text:'更新'}],[3,{text:'更新'}]]);
+ await message({action:'state',state:{text:'更新',serverURL:config.serverURL,audioConnection:'online',connection:'online'}},chrome.runtime.getURL('offscreen.html'));
+ assert.deepEqual(notices,[[1,{text:'更新',voiceStatus:'ready',voiceOrigin:config.serverURL,deviceKey:'test-key',extensionActive:true,cameraInUse:false}],[2,{text:'更新'}],[3,{text:'更新'}]]);
+ config.voiceEnabled=false; config.cameraEnabled=true;
+ const cameraState={serverURL:config.serverURL,connection:'online',cameraStatus:'starting'};
+ cameraReleased=false;
+ assert.equal((await message({action:'state',state:cameraState,waitForCameraRelease:true},chrome.runtime.getURL('offscreen.html'))).result.cameraReleased,false);
+ cameraReleased=true;
+ assert.equal((await message({action:'state',state:cameraState,waitForCameraRelease:true},chrome.runtime.getURL('offscreen.html'))).result.cameraReleased,true,'他オリジンは確認を求めない');
+ // 初回のブラウザ許可取得前には設定変更や停止要求を送らず、Webのbusyだけ確認する。
+ const checked = () => message({action:'configure',config:{...config,cameraEnabled:true},checkCameraRelease:true},chrome.runtime.getURL('options.html'));
+ cameraReleased=false;
+ assert.equal((await checked()).result.cameraReleased,false);
+ cameraReleased=true;
+ assert.equal((await checked()).result.cameraReleased,true);
+
 });

@@ -12,6 +12,7 @@ import { PlaybackVolumeSlider } from '../plugins/playbackvolume/PlaybackVolumeSl
 import { MCPServerList } from '../plugins/mcp/MCPServerList'
 import type { PlaybackVolumeLevel } from '../plugins/playbackvolume/usePlaybackVolume'
 import { ParticipantList } from '../features/participants/ParticipantList'
+import type { ExtensionFeatures } from '../features/conversation/extensionAudio'
 import type { CaptureStatus } from '../features/screencapture/capture'
 import './SettingsScreen.css'
 
@@ -31,7 +32,7 @@ export function SettingsScreen(props: {
   onStopCamera: () => void
   onStartCapture: () => void
   onStopCapture: () => void
-  onToggleConnection: () => void
+  extension: ExtensionFeatures
   mic: MicStatus
   recognition: RecognitionStatus
   wakeMode: WakeModeState
@@ -45,7 +46,7 @@ export function SettingsScreen(props: {
   onPlaybackVolumeChange: (level: PlaybackVolumeLevel) => void
   onBack: () => void
 }) {
-  const { connection, captureStatus, cameraStatus, onStartCamera, onStopCamera, onStartCapture, onStopCapture, onToggleConnection, mic, recognition, wakeMode, theme, displays, deviceRoutes, deviceSelectionError, onSelectDevice, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
+  const { connection, captureStatus, cameraStatus, onStartCamera, onStopCamera, onStartCapture, onStopCapture, extension, mic, recognition, wakeMode, theme, displays, deviceRoutes, deviceSelectionError, onSelectDevice, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
@@ -63,18 +64,20 @@ export function SettingsScreen(props: {
               <div className="live-status-label">認識</div>
               <div className="live-status-value">{recognitionLabels[recognition]}</div>
             </div>
+            <div className="live-status-card">
+              <div className="live-status-label">拡張機能</div>
+              <div className="live-status-value">{extension.active ? '動作中' : '停止中'}</div>
+            </div>
           </div>
         </SettingsSection>
-        <SettingsSection title="設定">
+        <SettingsSection title="全体設定">
+          <div className="settings-toggle-row">
+            <WakeModeToggle state={wakeMode} />
+            <ThemeToggle state={theme} />
+          </div>
+        </SettingsSection>
+        <SettingsSection title="端末設定">
           <div className="settings-toggles">
-            <div className="settings-toggle-row">
-              <button onClick={onToggleConnection} className="live-control-btn" role="switch" aria-label="接続切替" aria-checked={connection === 'online'} disabled={connection === 'connecting'}>
-                <span className={`live-toggle-switch ${connection === 'online' ? 'on' : ''}`}></span>
-                接続
-              </button>
-              <WakeModeToggle state={wakeMode} />
-              <ThemeToggle state={theme} />
-            </div>
             <div className="settings-toggle-row">
               <button
                 className="live-control-btn"
@@ -88,11 +91,11 @@ export function SettingsScreen(props: {
                 <span className={`live-toggle-switch ${captureStatus === 'on' ? 'on' : ''}`}></span>
                 画面キャプチャ
               </button>
-              <button className="live-control-btn" role="switch" aria-label="カメラ共有を許可" aria-checked={cameraStatus === 'on'} aria-busy={cameraStatus === 'starting'}
-                disabled={connection !== 'online' || cameraStatus === 'unsupported'}
+              <button className="live-control-btn" role="switch" aria-label="カメラ共有を許可" aria-checked={cameraStatus === 'on' || extension.cameraInUse} aria-busy={cameraStatus === 'starting'}
+                disabled={connection !== 'online' || cameraStatus === 'unsupported' || extension.cameraInUse}
                 onClick={cameraStatus === 'on' || cameraStatus === 'starting' ? onStopCamera : onStartCamera}>
-                <span className={`live-toggle-switch ${cameraStatus === 'on' ? 'on' : ''}`}></span>
-                カメラ
+                <span className={`live-toggle-switch ${cameraStatus === 'on' || extension.cameraInUse ? 'on' : ''}`}></span>
+                カメラ{extension.cameraInUse ? '（拡張）' : ''}
               </button>
             </div>
           </div>

@@ -279,10 +279,11 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 		c.displays.Register(connID, key, name)
 		defer c.displays.Leave(connID)
 	}
-	if c.capture != nil && screenupdates.AcceptsResourceOrigin(r) {
+	sameOrigin := screenupdates.AcceptsResourceOrigin(r)
+	if c.capture != nil && (sameOrigin || display.IsChromeExtensionOrigin(r.Header.Get("Origin"))) {
 		conn.SetReadLimit(screencapture.ReadLimit)
 		send := func(ctx context.Context, message map[string]any) bool { return c.writeMessage(ctx, message, connID) }
-		if screencapture.Safari(r.UserAgent()) {
+		if sameOrigin && screencapture.Safari(r.UserAgent()) {
 			c.capture.JoinFeature(connID, display.Screen, send)
 		}
 		// カメラはSafariに限定しない。ブラウザで許可された映像のみ受け付ける。

@@ -71,10 +71,7 @@ export function App() {
           onStopCamera={voice.stopCamera}
           onStartCapture={voice.startCapture}
           onStopCapture={voice.stopCapture}
-          onToggleConnection={() => {
-            if (voice.state.connection === 'online') voice.disconnect()
-            else if (voice.state.connection === 'offline') voice.connect()
-          }}
+          extension={voice.extension}
           mic={voice.state.mic}
           recognition={voice.state.recognition}
           wakeMode={wakeMode}

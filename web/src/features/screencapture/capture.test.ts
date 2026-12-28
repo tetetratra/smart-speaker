@@ -167,7 +167,7 @@ test('カメラは背面だけ許可し、要求時のImageCaptureから補正�
   }
 })
 
-test('背面指定に対応しないブラウザや背面以外のトラックを許可しない', async () => {
+test('既知の背面以外のトラックはサーバーに許可しない', async () => {
   const original=Object.getOwnPropertyDescriptor(globalThis,'navigator')
   const oldWindow=(globalThis as any).window
   const oldCapture=(globalThis as any).ImageCapture
@@ -177,19 +177,15 @@ test('背面指定に対応しないブラウザや背面以外のトラック�
   try{
     ;(globalThis as any).window={setTimeout,clearTimeout}
     ;(globalThis as any).ImageCapture=class {grabFrame(){throw new Error('not called')}}
-    for(const facing of [undefined,'user','left']){
+    for(const facing of ['user','left']){
       const track={getSettings:()=>({facingMode:facing}),stop(){stopped++}}
       Object.defineProperty(globalThis,'navigator',{configurable:true,value:{mediaDevices:{getSupportedConstraints:()=>({facingMode:true}),getUserMedia:async()=>{acquired++;return {getVideoTracks:()=>[track],getTracks:()=>[track]}}}}})
       const statuses:string[]=[]
       await createCameraCapture(m=>messages.push(m),s=>statuses.push(s)).start()
       assert.deepEqual(statuses,['starting','error'])
     }
-    Object.defineProperty(globalThis,'navigator',{configurable:true,value:{mediaDevices:{getSupportedConstraints:()=>({}),getUserMedia:async()=>{acquired++;throw new Error('unexpected')}}}})
-    const statuses:string[]=[]
-    await createCameraCapture(m=>messages.push(m),s=>statuses.push(s)).start()
-    assert.deepEqual(statuses,['starting','error'])
-    assert.equal(acquired,3)
-    assert.equal(stopped,3)
+    assert.equal(acquired,2)
+    assert.equal(stopped,2)
     assert.ok(messages.every(m=>m.enabled!==true))
   }finally{
     if(original)Object.defineProperty(globalThis,'navigator',original)
@@ -215,5 +211,37 @@ test('ImageCaptureのgrabFrameがない端末は共有不可で、カメラの�
   }finally{
     if(original)Object.defineProperty(globalThis,'navigator',original)
     ;(globalThis as any).ImageCapture=oldCapture
+  }
+})
+
+test('カメラ引継ぎの解放状態は取得待ちのトラックを停止するまでbusyを維持する', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const oldWindow = (globalThis as any).window
+  const oldCapture = (globalThis as any).ImageCapture
+  const busy: boolean[] = []
+  let allow!: (stream: any) => void
+  let stopped = 0
+  try {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: {
+      getSupportedConstraints: () => ({ facingMode: true }),
+      getUserMedia: () => new Promise(resolve => { allow = resolve }),
+    } } })
+    ;(globalThis as any).window = { setTimeout, clearTimeout }
+    ;(globalThis as any).ImageCapture = class { grabFrame() { throw new Error('not called') } }
+    const { createCameraCapture } = await import('./capture.ts')
+    const camera = createCameraCapture(() => {}, () => {}, false, state => busy.push(state))
+    const acquiring = camera.start()
+    assert.equal(busy.at(-1), true)
+    camera.stop()
+    assert.equal(busy.at(-1), true, '遅れて取得されるカメラも解放するまで待つ')
+    const track = { getSettings: () => ({ facingMode: 'environment' }), stop() { stopped++ } }
+    allow({ getVideoTracks: () => [track], getTracks: () => [track] })
+    await acquiring
+    assert.equal(stopped, 1)
+    assert.equal(busy.at(-1), false)
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'navigator', original)
+    ;(globalThis as any).window = oldWindow
+    ;(globalThis as any).ImageCapture = oldCapture
   }
 })

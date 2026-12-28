@@ -4,8 +4,14 @@ import (
 	"github.com/google/uuid"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 )
+
+// 拡張由来の接続を一般のWebページと区別する。ブラウザ操作・カメラ共有が同じ基準を使う。
+var extensionOrigin = regexp.MustCompile(`^chrome-extension://[a-p]{32}$`)
+
+func IsChromeExtensionOrigin(origin string) bool { return extensionOrigin.MatchString(origin) }
 
 // 端末キーはブラウザプロファイルが生成する識別子。物理機器の認証情報ではない。
 func Key(raw string) string {
