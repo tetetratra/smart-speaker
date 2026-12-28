@@ -12,8 +12,8 @@ export function voiceAnnouncement(config, state, pageURL) {
   if (state.audioConnection === 'connecting') return 'pending';
   return 'unavailable';
 }
-export function panelState(state, voiceStatus, configuredURL) {
+export function panelState(state, voiceStatus, configuredURL, deviceKey) {
   // 接続先とWebRTCの状態は既存の表示データに含めない。
   const { serverURL, audioConnection, ...display } = state ?? {};
-  return voiceStatus === undefined ? display : { ...display, voiceStatus, voiceOrigin: new URL(configuredURL).origin };
+  return voiceStatus === undefined ? display : { ...display, voiceStatus, voiceOrigin: new URL(configuredURL).origin, ...(deviceKey ? { deviceKey } : {}) };
 }

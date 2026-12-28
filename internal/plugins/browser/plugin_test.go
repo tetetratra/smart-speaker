@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/display"
+
 	"nhooyr.io/websocket"
 	"nhooyr.io/websocket/wsjson"
 )
@@ -125,5 +127,43 @@ func TestRejectWebsiteOrigin(t *testing.T) {
 		if rw.Code != http.StatusForbidden {
 			t.Fatalf("Origin %q: %d", origin, rw.Code)
 		}
+	}
+}
+
+func TestManualDeviceRoutingAndAutomaticReset(t *testing.T) {
+	p := New()
+	mux := http.NewServeMux()
+	p.RegisterHTTP(mux)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	older := connect(t, server)
+	newer := connect(t, server)
+	routes := p.devices.Routes("")
+	if len(routes.Devices) != 2 {
+		t.Fatal(routes)
+	}
+	chosen := routes.Devices[0].ID
+	if err := p.devices.SelectFeature(display.Browser, chosen); err != nil {
+		t.Fatal(err)
+	}
+	pending := invoke(p, t.Context())
+	req := request(t, older)
+	answer(t, older, req["id"], map[string]any{"source": "older"})
+	if got := <-pending; got.err != nil || got.result["source"] != "older" {
+		t.Fatal(got)
+	}
+	older.CloseNow()
+	deadline := time.Now().Add(time.Second)
+	for p.devices.Routes("").Features[display.Browser].Selected != "" && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if p.devices.Routes("").Features[display.Browser].Selected != "" {
+		t.Fatal("手動選択が残った")
+	}
+	pending = invoke(p, t.Context())
+	req = request(t, newer)
+	answer(t, newer, req["id"], map[string]any{"source": "newer"})
+	if got := <-pending; got.err != nil || got.result["source"] != "newer" {
+		t.Fatal(got)
 	}
 }

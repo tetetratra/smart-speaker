@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -274,8 +273,12 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 		}
 	})
 	defer screen.Close()
-	// joined は、この接続を端末として一覧に載せたか。マイクを取れて offer が届いてから載せる。
-	// 接続しただけで載せると、マイクを取れない端末や許可を待っている端末が「最後に接続した端末」として会話を受け持ち、無音になるため。
+	// 端末は接続時に登録し、音声はマイクを取れてofferが届いた時だけ利用可能にする。
+	if c.displays != nil {
+		key, name := display.RequestIdentity(r)
+		c.displays.Register(connID, key, name)
+		defer c.displays.Leave(connID)
+	}
 	if c.capture != nil && screencapture.Safari(r.UserAgent()) && screenupdates.AcceptsResourceOrigin(r) {
 		conn.SetReadLimit(screencapture.ReadLimit)
 		c.capture.Join(connID, func(ctx context.Context, message map[string]any) bool { return c.writeMessage(ctx, message, connID) })
@@ -295,9 +298,6 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			cancel()
 			<-done
 			unsubscribe()
-			if joined {
-				c.displays.Leave(connID)
-			}
 		}()
 	}
 	for {
@@ -314,6 +314,8 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			SDP        string                 `json:"sdp"`
 			Candidate  *types.RTCIceCandidate `json:"candidate"`
 			Name       string                 `json:"name"`
+			Feature    display.Feature        `json:"feature"`
+			DeviceID   string                 `json:"device_id"`
 			Manual     bool                   `json:"manual"`
 			PlaybackID string                 `json:"playback_id"`
 		}
@@ -343,7 +345,7 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			c.clearPlayback(connID)
 		}
 		if msg.Type == "webrtc.offer" && c.displays != nil && !joined {
-			c.displays.Join(connID, displayName(r, cookieDisplayName(r)))
+			c.displays.SetAvailable(connID, display.Voice, true)
 			joined = true
 		}
 		if strings.HasPrefix(msg.Type, "webrtc.") {
@@ -366,14 +368,40 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		switch msg.Type {
+		case "identify_device":
+			if key := display.Key(msg.DeviceID); key != "" {
+				c.displays.Identify(connID, key)
+				// ページ側の保存済み名称は、拡張が先に接続していても引き継ぐ。
+				if name := strings.TrimSpace(msg.Name); name != "" {
+					c.displays.Rename(connID, name)
+				}
+			}
+		case "select_device":
+			if err := c.displays.SelectFeature(msg.Feature, msg.DeviceID); err != nil {
+				log.Printf("wschat: 機能の端末を選べません: %v", err)
+				c.writeMessage(r.Context(), map[string]any{"type": "device_selection_error", "error": err.Error(), "device_routes": c.displays.Routes(connID)}, connID)
+			} else if msg.Feature == display.Voice {
+				name := "自動"
+				for _, d := range c.displays.Routes(connID).Devices {
+					if d.ID == msg.DeviceID {
+						name = d.Name
+						break
+					}
+				}
+				c.operations.Record(r.Context(), "会話端末の変更", fmt.Sprintf("会話端末を%qに切り替えた。", name))
+			}
 		case "set_display_name":
-			// 一覧に載る前なら Rename は何もしない。名前は cookie に保存され、offer が届いたときに使われる。
+			// 名前は接続中の全機能に適用され、cookieにも保存される。
 			c.displays.Rename(connID, displayName(r, msg.Name))
 		case "select_display":
+			// 旧拡張の接続直後の自動要求は、サーバー側の自動選択で代替する。
+			if !msg.Manual {
+				continue
+			}
 			// 画面は一覧から選ぶので、選べないのは一覧を送る前後に端末が切断したときだけ。
 			if err := c.displays.Select(msg.Name); err != nil {
 				log.Printf("wschat: 端末を選べません: %v", err)
-			} else if msg.Manual {
+			} else {
 				c.operations.Record(r.Context(), "会話端末の変更", fmt.Sprintf("会話端末を%qに切り替えた。", msg.Name))
 			}
 		}
@@ -388,28 +416,13 @@ func (c *chatWS) sendDisplays(ctx context.Context, connID string, changed <-chan
 		for _, d := range c.displays.Snapshot() {
 			displays = append(displays, map[string]any{"name": d.Name, "active": d.Active, "self": d.ConnID == connID})
 		}
-		c.writeMessage(ctx, map[string]any{"type": "displays", "displays": displays}, connID)
+		c.writeMessage(ctx, map[string]any{"type": "displays", "displays": displays, "device_routes": c.displays.Routes(connID)}, connID)
 		select {
 		case <-ctx.Done():
 			return
 		case <-changed:
 		}
 	}
-}
-
-// displayNameCookie は、端末の画面で登録した名前を保存する cookie。WebSocket の接続時に送られてくる。
-const displayNameCookie = "display_name"
-
-func cookieDisplayName(r *http.Request) string {
-	cookie, err := r.Cookie(displayNameCookie)
-	if err != nil {
-		return ""
-	}
-	name, err := url.PathUnescape(cookie.Value)
-	if err != nil {
-		return ""
-	}
-	return name
 }
 
 // displayName は、登録された名前を整える。登録されていなければ User-Agent から作る。

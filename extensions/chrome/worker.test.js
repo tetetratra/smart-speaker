@@ -6,7 +6,7 @@ import {sameOrigin,voiceAnnouncement,panelState} from './src/voiceStatus.js';
 
 test('Worker再生成後は既存Offscreenを使い、OFFと接続先変更後の要求を拒否する',async()=>{
  const source=(await readFile(new URL('./worker.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'');
- const values={serverURL:'https://server-a.test',voiceEnabled:true,browserEnabled:true};
+ const values={serverURL:'https://server-a.test',voiceEnabled:true,browserEnabled:true,deviceKey:'test-key'};
  const events={};const calls=[];let documents=0;let hasDocument=true;
  const local={
   async get(keys){if(Array.isArray(keys)) return Object.fromEntries(keys.map(key=>[key,values[key]]));if(typeof keys==='string')return {[keys]:values[keys]};return {...keys,...values};},
@@ -73,7 +73,7 @@ test('自己ホストの新版がある場合だけChrome標準の更新確認�
 
 test('snapshotはキャッシュ中のreadyを使わず、同じoriginの生きたOffscreenだけを確認する',async()=>{
  const source=(await readFile(new URL('./worker.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'');
- const config={serverURL:'https://speaker.test:8081',voiceEnabled:true,browserEnabled:false};
+ const config={serverURL:'https://speaker.test:8081',voiceEnabled:true,browserEnabled:false,deviceKey:'test-key'};
  const stored={speakerState:{text:'既存表示',serverURL:config.serverURL,audioConnection:'online'}};
  const events={};const notices=[];let hasDocument=true,queries=0;
  let live={serverURL:config.serverURL,audioConnection:'online'};
@@ -91,7 +91,7 @@ test('snapshotはキャッシュ中のreadyを使わず、同じoriginの生き�
  const message=(data,url)=>new Promise(resolve=>events.message({target:'speaker-worker',...data},{id:'id',url},resolve));
  const snap=url=>message({action:'snapshot'},url);
  const same='https://speaker.test:8081/settings';
- assert.deepEqual((await snap(same)).result,{text:'既存表示',voiceStatus:'ready',voiceOrigin:config.serverURL});
+ assert.deepEqual((await snap(same)).result,{text:'既存表示',voiceStatus:'ready',voiceOrigin:config.serverURL,deviceKey:'test-key'});
  assert.equal(queries,1);
  assert.deepEqual((await snap('https://speaker.test:8082/')).result,{text:'既存表示'});
  assert.deepEqual((await snap('https://other.test/')).result,{text:'既存表示'});
@@ -104,5 +104,5 @@ test('snapshotはキャッシュ中のreadyを使わず、同じoriginの生き�
  assert.equal((await snap(same)).result.voiceStatus,'unavailable');
  config.voiceEnabled=true;
  await message({action:'state',state:{text:'更新',serverURL:config.serverURL,audioConnection:'online'}},chrome.runtime.getURL('offscreen.html'));
- assert.deepEqual(notices,[[1,{text:'更新',voiceStatus:'ready',voiceOrigin:config.serverURL}],[2,{text:'更新'}],[3,{text:'更新'}]]);
+ assert.deepEqual(notices,[[1,{text:'更新',voiceStatus:'ready',voiceOrigin:config.serverURL,deviceKey:'test-key'}],[2,{text:'更新'}],[3,{text:'更新'}]]);
 });

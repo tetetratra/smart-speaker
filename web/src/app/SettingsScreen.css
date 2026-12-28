@@ -14,9 +14,13 @@
   font-weight: 700;
   color: var(--live-muted);
 }
-.settings-toggle {
-  justify-self: start;
+.settings-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
 }
+.settings-toggles .live-control-btn:disabled { opacity: .45; }
 .live-status-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -48,10 +52,4 @@
   font-weight: 700;
   color: var(--live-text);
   white-space: nowrap;
-}
-
-
-.settings-audio-connection {
-  font-size: 13px;
-  color: var(--live-text);
 }

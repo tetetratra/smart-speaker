@@ -54,6 +54,8 @@ export type SessionState = {
   currentConversationStartId?: string
   // 接続中の端末の一覧。接続していない間は空。
   displays: Display[]
+  deviceRoutes?: import('./protocol.ts').DeviceRoutes
+  deviceSelectionError?: string
 }
 
 // SessionEvent は接続の出来事と、受け取ったメッセージ。
@@ -148,7 +150,7 @@ function reduceSession(state: SessionState, event: SessionEvent, now: number): S
       return { ...state, audioConnection: 'failed', mic: 'idle', recognition: 'stopped' }
     case 'closed':
     case 'disconnected':
-      return { ...state, ...emptyBubble, connection: 'offline', audioConnection: 'offline', vadWaiting: false, mic: 'idle', recognition: 'stopped', displays: [] }
+      return { ...state, ...emptyBubble, connection: 'offline', audioConnection: 'offline', vadWaiting: false, mic: 'idle', recognition: 'stopped', displays: [], deviceRoutes: undefined, deviceSelectionError: undefined }
     case 'message':
       return reduceMessage(state, event.message, now)
     case 'bubble_timeout':
@@ -206,10 +208,12 @@ function reduceMessage(previous: SessionState, message: any, now: number): Sessi
       if (!Array.isArray(message.displays)) return state
       const displays = message.displays as Display[]
       if (state.displays.some(display => display.active) && !displays.some(display => display.active)) {
-        return { ...state, ...emptyBubble, utteranceFloor: state.generation, mic: 'idle', displays }
+        return { ...state, ...emptyBubble, utteranceFloor: state.generation, mic: 'idle', displays, deviceRoutes: message.device_routes, deviceSelectionError: undefined }
       }
-      return { ...state, displays }
+      return { ...state, displays, deviceRoutes: message.device_routes, deviceSelectionError: undefined }
     }
+    case 'device_selection_error':
+      return { ...state, deviceRoutes: message.device_routes, deviceSelectionError: message.error }
     default:
       return state
   }
