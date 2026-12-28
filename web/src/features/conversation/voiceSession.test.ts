@@ -99,6 +99,7 @@ test('対応ブラウザはマイク取得前に音声通話用セッション�
     await flush()
     assert.deepEqual(env.sockets[0].sent, [{ type: 'webrtc.offer', sdp: 'offer-sdp' }])
     session.disconnect()
+    assert.equal(audioSession.type, 'auto')
   } finally { env.restore() }
 })
 
@@ -438,7 +439,7 @@ test('判定後に通常へ戻ると同じWSでpeerを一度だけ開始し、�
   } finally {session.disconnect();env.restore()}
 })
 
-test('後から拡張が利用できたら旧端末を切断し、表示WSのみ作る。拡張停止後は一度だけ復帰', async () => {
+test('後から拡張が利用できたら音声だけを切断し、表示WSを維持する。拡張停止後は一度だけ復帰', async () => {
   const env = setup()
   let state = initialSessionState()
   const session = createVoiceSession({initialVolume:1,frontendVersion:'test-version',onVersionMismatch(){},
@@ -449,27 +450,27 @@ test('後から拡張が利用できたら旧端末を切断し、表示WSのみ
     env.microphones[0].resolve(env.stream(1));await flush()
     env.peers[0].state('connected')
     session.setAudioSource('extension')
-    assert.equal(old.readyState,3)
+    assert.equal(old.readyState,1)
     assert.equal(env.peers[0].closed,true)
     assert.deepEqual(env.stoppedTracks,[1])
-    const display = env.sockets[1];display.open()
+    const display = old
     display.receive({type:'displays',displays:[{name:'拡張',active:true,self:false}]})
     assert.equal(env.microphones.length,1)
     assert.equal(state.audioSource,'extension')
     assert.equal(state.audioConnection,'offline')
-    assert.deepEqual(display.sent,[])
+    assert.deepEqual(display.sent,[{type:'webrtc.offer',sdp:'offer-sdp'},{type:'webrtc.close'}])
     session.setAudioSource('checking')
     session.setAudioSource('local')
     session.setAudioSource('local')
-    assert.equal(env.sockets.length,2)
+    assert.equal(env.sockets.length,1)
     assert.equal(env.microphones.length,2)
     env.microphones[1].resolve(env.stream(2));await flush()
     display.receive({type:'displays',displays:[{name:'拡張',active:true,self:false},{name:'Web',active:false,self:true}]})
-    assert.deepEqual(display.sent,[{type:'webrtc.offer',sdp:'offer-sdp'}])
+    assert.deepEqual(display.sent,[{type:'webrtc.offer',sdp:'offer-sdp'},{type:'webrtc.close'},{type:'webrtc.offer',sdp:'offer-sdp'}])
     session.disconnect()
     session.setAudioSource('extension')
     session.setAudioSource('local')
-    assert.equal(env.sockets.length,2,'手動切断を拡張状態の変化で解除しない')
+    assert.equal(env.sockets.length,1,'手動切断を拡張状態の変化で解除しない')
   } finally {session.disconnect();env.restore()}
 })
 
@@ -480,11 +481,10 @@ test('マイク許可の応答待ちで委譲された場合、遅れて取得�
     session.connect()
     const old=env.sockets[0];old.open()
     session.setAudioSource('extension')
-    env.sockets[1].open()
     env.microphones[0].resolve(env.stream(1));await flush()
     assert.deepEqual(env.stoppedTracks,[1])
-    assert.deepEqual(old.sent,[])
-    assert.deepEqual(env.sockets[1].sent,[])
+    assert.deepEqual(old.sent,[{type:'webrtc.close'}])
+    assert.equal(env.sockets.length,1)
     assert.equal(env.microphones.length,1)
   } finally {session.disconnect();env.restore()}
 })
@@ -517,10 +517,10 @@ test('12時間の音声担当切替とタイマー遅延を経ても古い吹き
       now += 2 * 60 * 60 * 1000
       const audioSocket = env.sockets.at(-1)!
       const previousTool = toolRecord('tool-' + cycle)
-      audioSocket.receive({ type: 'user_utterance', generation_id: 1, text: '質問-' + cycle })
+      audioSocket.receive({ type: 'user_utterance', generation_id: cycle * 3 + 1, text: '質問-' + cycle })
       audioSocket.receive({ type: 'conversation_records', records: [previousTool] })
-      audioSocket.receive({ type: 'playback_progress', generation_id: 2, segment_id: 'first', text: '回答-' + cycle })
-      audioSocket.receive({ type: 'playback_progress', generation_id: 2, end: true })
+      audioSocket.receive({ type: 'playback_progress', generation_id: cycle * 3 + 2, segment_id: 'first', text: '回答-' + cycle })
+      audioSocket.receive({ type: 'playback_progress', generation_id: cycle * 3 + 2, end: true })
       assert.equal(panel().text, '回答-' + cycle)
       assert.deepEqual(panel().events.map(event => event.id), [previousTool.id])
       const oldTimer = state
@@ -528,7 +528,7 @@ test('12時間の音声担当切替とタイマー遅延を経ても古い吹き
 
       // 次の会話が始まった後に、古い吹き出しの期限通知が遅れて届く。
       now += 2000
-      audioSocket.receive({ type: 'user_utterance', generation_id: 3, text: '次の質問-' + cycle })
+      audioSocket.receive({ type: 'user_utterance', generation_id: cycle * 3 + 3, text: '次の質問-' + cycle })
       now += 1001
       state = sessionReducer(state, { type: 'bubble_timeout', bubble: oldTimer, receivedAt: now })
       assert.equal(panel().utterance, '次の質問-' + cycle)
@@ -542,23 +542,22 @@ test('12時間の音声担当切替とタイマー遅延を経ても古い吹き
       assert.deepEqual(panel().events, [])
 
       // 音声Peerの切断・再試行待ちと拡張の起動が重なる。
+      const offersBefore = audioSocket.sent.filter((msg:any)=>msg.type==='webrtc.offer').length
       const oldPeer = env.peers.at(-1)!
       oldPeer.state('failed')
       const oldRetry = env.timers.at(-1)!
       session.setAudioSource('extension')
       const displaySocket = env.sockets.at(-1)!
-      assert.notEqual(displaySocket, audioSocket)
-      displaySocket.open()
+      assert.equal(displaySocket, audioSocket)
       const micCount = env.microphones.length
       oldRetry.fn()  // 取り消し済みのPeer再接続タイマー
       oldPeer.state('closed')
-      // 旧ソケットから新しい世代を装うイベントが遅着しても画面を汚さない。
-      audioSocket.receive({ type: 'playback_progress', generation_id: 999, text: '古い応答' })
+      // 音声接続だけ閉じても表示用接続は維持され、古いPeerは復帰しない。
       assert.equal(panel().text, '')
       assert.equal(env.microphones.length, micCount)
       assert.equal(state.audioSource, 'extension')
       assert.equal(state.connection, 'online')
-      assert.deepEqual(displaySocket.sent, [])
+      assert.equal((displaySocket.sent.at(-1) as any).type, 'webrtc.close')
       assert.equal(env.peers.every(peer => peer.closed), true)
       displaySocket.receive({ type: 'conversation_records', records: [previousTool] })
       assert.deepEqual(panel().events, [])
@@ -571,7 +570,7 @@ test('12時間の音声担当切替とタイマー遅延を経ても古い吹き
       await giveMic()
       assert.equal(state.audioSource, 'local')
       assert.equal(state.audioConnection, 'online')
-      assert.equal(displaySocket.sent.filter((msg:any)=>msg.type==='webrtc.offer').length, 1)
+      assert.equal(displaySocket.sent.filter((msg:any)=>msg.type==='webrtc.offer').length, offersBefore + 1)
       assert.equal(env.peers.filter(peer=>!peer.closed).length, 1)
     }
     session.disconnect()
@@ -585,7 +584,8 @@ test('12時間の音声担当切替とタイマー遅延を経ても古い吹き
 })
 
 test('表示専用から明示的に音声ONにしたときだけpeerを開始し、OFFでマイクを止める', async () => {
-  const env = setup()
+  const audioSession = {type: 'auto'}
+  const env = setup(audioSession)
   let state = initialSessionState()
   const session = createVoiceSession({ initialVolume: 1, audioSource: 'disabled', frontendVersion: 'test-version',
     onVersionMismatch() {}, onEvent(event) { state = sessionReducer(state, event) }, onRawMessage() {} })
@@ -604,12 +604,13 @@ test('表示専用から明示的に音声ONにしたときだけpeerを開始�
     display.receive({ type: 'displays', displays: [{ name: '別端末', active: true, self: false }, { name: 'Web', active: false, self: true }] })
     assert.deepEqual(display.sent, [{ type: 'webrtc.offer', sdp: 'offer-sdp' }])
     session.setAudioSource('disabled')
+    assert.equal(audioSession.type, 'auto')
     assert.deepEqual(env.stoppedTracks, [1])
-    assert.equal(display.readyState, 3)
-    env.sockets[1].open()
-    env.sockets[1].receive({ type: 'displays', displays: [{ name: '別端末', active: true, self: false }] })
+    assert.equal(display.readyState, 1)
+    display.receive({ type: 'displays', displays: [{ name: '別端末', active: true, self: false }] })
     assert.equal(env.microphones.length, 1)
-    assert.deepEqual(env.sockets[1].sent, [])
+    assert.deepEqual(display.sent, [{ type: 'webrtc.offer', sdp: 'offer-sdp' }, { type: 'webrtc.close' }])
+    assert.equal(env.sockets.length, 1)
     assert.equal(state.audioSource, 'disabled')
     assert.equal(state.records.size, 1)
   } finally { session.disconnect(); env.restore() }

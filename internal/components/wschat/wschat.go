@@ -347,8 +347,12 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		if msg.Type == "webrtc.offer" {
+		if msg.Type == "webrtc.offer" || msg.Type == "webrtc.close" {
 			c.clearPlayback(connID)
+		}
+		if msg.Type == "webrtc.close" && c.displays != nil && joined {
+			c.displays.SetAvailable(connID, display.Voice, false)
+			joined = false
 		}
 		if msg.Type == "webrtc.offer" && c.displays != nil && !joined {
 			c.displays.SetAvailable(connID, display.Voice, true)

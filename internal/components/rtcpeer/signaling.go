@@ -30,6 +30,9 @@ func (s *stage) handleSignal(sig types.RTCSignal) {
 		s.handleAnswer(sig)
 	case "webrtc.ice":
 		s.handleICE(sig)
+	case "webrtc.close":
+		// WebSocketは維持し、既存のpeer終了経路だけを使う。
+		s.resetPeer(s.getPeer(normalizeClientID(sig.ClientID)))
 	}
 }
 

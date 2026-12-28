@@ -211,3 +211,24 @@ func TestOldPeerFailureDoesNotRemoveReplacement(t *testing.T) {
 		t.Fatal(event)
 	}
 }
+
+// 音声終了通知には、既存のPeer終了処理を使い、他の端末の送信先には触れない。
+func TestCloseSignalStopsOnlyRequestedPeer(t *testing.T) {
+	s := &stage{ctx: t.Context(), downstream: make(chan types.Event, 2)}
+	a := s.getOrCreatePeer("a")
+	b := s.getOrCreatePeer("b")
+	a.connected, b.connected = true, true
+	a.pendingICE = []webrtc.ICECandidateInit{{Candidate: "old"}}
+	s.handleSignal(types.RTCSignal{Type: "webrtc.close", ClientID: "a"})
+	if a.connected || a.pendingICE != nil || !b.connected {
+		t.Fatal("音声終了は指定されたPeerだけに作用する")
+	}
+	event := (<-s.downstream).(types.EventRTCPeerOutputSink)
+	if event.PeerID != "a" || event.Connected {
+		t.Fatalf("unexpected sink: %#v", event)
+	}
+	s.handleSignal(types.RTCSignal{Type: "webrtc.close", ClientID: "not-present"})
+	if len(s.downstream) != 0 {
+		t.Fatal("存在しないPeerの終了は通知しない")
+	}
+}
