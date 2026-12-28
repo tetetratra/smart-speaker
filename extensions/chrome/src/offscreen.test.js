@@ -128,6 +128,17 @@ test('カメラだけの拡張は既存のWebSocketで動き、取得要求と�
   assert.deepEqual(timerDelays(), [2000]);
   await call({ config, retryCamera: true }); await flush();
   assert.deepEqual(timerDelays(), [1000], '明示保存で予約を上書きし、待ち時間をリセットする');
+  // 失敗が続く場合は初回に加え最大10回だけ再試行する。
+  for (let n = 0; n < 10; n++) {
+    assert.deepEqual(timerDelays(), [Math.min(30000, 1000 * 2 ** n)]);
+    advance(); await flush();
+  }
+  assert.deepEqual(timerDelays(), [], '10回失敗したら停止');
+  await configure(config); await flush();
+  assert.deepEqual(timerDelays(), [], '定期設定確認でも再開しない');
+  assert.equal((await snapshot()).cameraStatus, 'error');
+  await call({ config, retryCamera: true }); await flush();
+  assert.deepEqual(timerDelays(), [1000]);
   sessions[1].options.onConnectionEnd();
   sessions[1].options.onEvent({ type:'closed' });
   assert.deepEqual(timerDelays(), [], '切断で予約を取り消す');

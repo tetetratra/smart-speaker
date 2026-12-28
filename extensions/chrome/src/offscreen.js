@@ -19,6 +19,7 @@ let state = initialSessionState();
 let wake;
 let theme = 'light';
 let bubbleTimer;
+const cameraRetryMaxAttempts = 10;
 const retryDelay = attempt => Math.min(30_000, 1000 * 2 ** Math.min(attempt - 1, 5));
 const gains = { mute: 0, quiet: 0.3, low: 0.6, normal: 1, boost: 1.5 };
 function connectionState() {
@@ -44,7 +45,7 @@ function resetCameraRetry() {
   cameraRetryAttempt = 0;
 }
 function scheduleCameraRetry() {
-  if (!current.cameraEnabled || state.connection !== 'online' || cameraRetryTimer !== undefined) return;
+  if (!current.cameraEnabled || state.connection !== 'online' || cameraRetryTimer !== undefined || cameraRetryAttempt >= cameraRetryMaxAttempts) return;
   // 音声・ブラウザ接続と同じ指数バックオフ（最大30秒）。成功・切断・明示OFFでリセットする。
   cameraRetryTimer = setTimeout(() => {
     cameraRetryTimer = undefined;
