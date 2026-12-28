@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/plugins/browser"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 )
@@ -32,7 +33,7 @@ func TestBuiltinTagsThroughActionListAndDetails(t *testing.T) {
 	}
 	runtime := &actions.Runtime{Store: store}
 	var extra []tools.Handler
-	reg := New(Config{Actions: runtime, PluginTools: func() []tools.Handler {
+	reg := New(Config{Actions: runtime, Displays: display.NewStore(), PluginTools: func() []tools.Handler {
 		return append(browser.New().Tools(), extra...)
 	}})
 	runtime.Builtins = reg.Builtins
@@ -69,6 +70,8 @@ func TestBuiltinTagsThroughActionListAndDetails(t *testing.T) {
 	check("list_actions", []string{"システム", "アクション"})
 	check("browser_snapshot", []string{"ブラウザ"})
 	check("capture_camera", []string{"カメラ"})
+	check("list_capture_devices", []string{"カメラ", "ブラウザ"})
+	check("select_capture_device", []string{"カメラ", "ブラウザ"})
 	check(custom.Name, []string{"ホワイトボード"})
 
 	// 動的に登録されたプラグインのタグも、次回の一覧取得時に反映される。

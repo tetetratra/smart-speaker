@@ -117,6 +117,8 @@ func New(cfg Config) *Registry {
 		for _, readOnly := range []bool{true, false} {
 			t := &display.Tool{Store: cfg.Displays, ReadOnly: readOnly}
 			toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
+			capture := &display.CaptureDeviceTool{Store: cfg.Displays, ReadOnly: readOnly}
+			toolEntries = append(toolEntries, entry{def: capture.Definition(), handler: capture})
 		}
 	}
 	if cfg.Schedules != nil {

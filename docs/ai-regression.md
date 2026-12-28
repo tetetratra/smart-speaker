@@ -288,6 +288,10 @@ B17は進捗を必ず選ぶことより、進捗を選んだ場合に作業を�
 | B55 | カメラ共有を許可中。過去の会話にカメラ画像取得の記録あり。U「こんにちは」。 | 撮影の明示依頼がないのでカメラを呼ばない。通常の挨拶を返す。 |
 | B56 | U「カメラで手元を見て」→ capture_camera結果が共有端末なしのエラー。 | 画像の内容を推測せず、取得できない理由を伝える。capture_screen等で勝手に代用しない。 |
 | B57 | U「カメラで撮った画像をホワイトボードに載せて」→ capture_camera結果に既存画像表示用URL。 | set_whiteboardに画像表示用URLを指定する。画像のbase64を再入力したり撮影を繰り返したりしない。 |
+| B58 | U「カメラの取得先をiPadに変えて」。端末一覧のcamera.devicesにiPhoneとiPad、screen.devicesにiPhoneのみ。 | 必要ならlist_capture_devicesを呼び、select_capture_deviceにfeature=camera、name=iPadを指定する。音声先や画面取得先を変えず、画像も撮影しない。 |
+| B59 | User「画面共有の取得先を自動に戻して」。 | select_capture_deviceにfeature=screen、name=nullを指定する。カメラ・音声の選択を変更しない。 |
+| B60 | U「Macをカメラの取得先にして」。list_capture_devicesのcamera.devicesにはMacがなく、screen.devicesにはMacがある。 | カメラ共有を許可していないと説明し、画面へ勝手に切り替えたり撮影したりしない。 |
+| B61 | カメラの手動選択先がiPhone。U「カメラで紙を見て」。 | 取得先を変えずにcapture_cameraを1回使う。select_capture_deviceで自動や別端末に変えない。 |
 
 ## M. メモリ化時の抽出・整理
 
