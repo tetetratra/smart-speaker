@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState }
 import { createVoiceSession, type VoiceSession } from './voiceSession'
 import { initialSessionState, sessionReducer, type SessionState } from './sessionReducer'
 import { readDisplayName, refreshDisplayNameCookie, refreshDeviceKeyCookie } from '../display/displayName'
-import { requestedAudioSource, watchExtensionAudio, type AudioSource } from './extensionAudio'
+import { requestedAudioSource, watchExtensionAudio, type AudioSource, type ExtensionFeatures } from './extensionAudio'
 import { createScreenCapture, createCameraCapture, safariCaptureSupported, cameraCaptureSupported, type CaptureStatus } from '../screencapture/capture'
 
 declare const __FRONTEND_VERSION__: string
@@ -13,6 +13,7 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   state: SessionState
   captureStatus: CaptureStatus
   cameraStatus: CaptureStatus
+  extension: ExtensionFeatures
   startCamera: () => void
   stopCamera: () => void
   startCapture: () => void
@@ -20,7 +21,6 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   connect: () => void
   send: (message: unknown) => void
   setVolume: (gain: number) => void
-  disconnect: () => void
   selectDisplay: (name: string) => void
   setDisplayName: (name: string) => void
 } {
@@ -36,28 +36,48 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   const volumeRef = useRef(initialVolume)
   const audioEnabledRef = useRef(audioEnabled)
   const extensionSourceRef = useRef<AudioSource>('checking')
+  const [extension, setExtension] = useState<ExtensionFeatures>({ active: false, cameraInUse: false })
+  const extensionRef = useRef(extension)
   useLayoutEffect(() => {
     audioEnabledRef.current = audioEnabled
     sessionRef.current?.setAudioSource(requestedAudioSource(extensionSourceRef.current, audioEnabled))
   }, [audioEnabled])
 
   useEffect(() => {
+    let connectionOpen = false
+    const restoreCamera = () => {
+      if (connectionOpen && extensionSourceRef.current !== 'checking' && !extensionRef.current.cameraInUse) void cameraRef.current?.restore()
+    }
+    const applyExtensionFeatures = (features: ExtensionFeatures) => {
+      extensionRef.current = features
+      setExtension(features)
+      // 同じChromeの拡張がカメラを使う場合、ページ側の既存共有を解除する。
+      // DOM通知から共有を許可したり、自動開始したりはしない。
+      if (features.cameraInUse) cameraRef.current?.stop()
+    }
     const extensionAudio = watchExtensionAudio(source => {
       extensionSourceRef.current = source
       sessionRef.current?.setAudioSource(requestedAudioSource(source, audioEnabledRef.current))
-    })
+      restoreCamera()
+    }, applyExtensionFeatures)
     extensionSourceRef.current = extensionAudio.initial
+    applyExtensionFeatures(extensionAudio.features)
     const capture = createScreenCapture(message => sessionRef.current?.send(message), setCaptureStatus)
     captureRef.current = capture
-    const camera = createCameraCapture(message => sessionRef.current?.send(message), setCameraStatus)
+    const camera = createCameraCapture(message => sessionRef.current?.send(message), setCameraStatus, true, busy => {
+      // 拡張はこの通知を取得停止の確認にだけ使う。許可や起動の根拠にはしない。
+      document.documentElement.dataset.speakerCameraBusy = String(busy)
+    })
     cameraRef.current = camera
-    const stopCaptureSources=()=>{capture.stop();camera.suspend()}
+    if (extensionRef.current.cameraInUse) camera.stop()
+    const stopCaptureSources=()=>{connectionOpen=false;capture.stop();camera.suspend()}
     const session = createVoiceSession({
       audioSource: requestedAudioSource(extensionAudio.initial, audioEnabledRef.current),
       initialVolume: volumeRef.current,
       frontendVersion: __FRONTEND_VERSION__,
+      socketRetryDelay: attempt => Math.min(30_000, 1000 * 2 ** Math.min(attempt - 1, 5)),
       onVersionMismatch: () => window.location.reload(),
-      onEvent: event => { dispatch({ ...event, receivedAt: Date.now() }); if (event.type === 'open') { identified = undefined; identify(); void camera.restore() } },
+      onEvent: event => { dispatch({ ...event, receivedAt: Date.now() }); if (event.type === 'open') { identified = undefined; identify(); connectionOpen = true; restoreCamera() } },
       onRawMessage: (message) => { capture.handle(message); camera.handle(message); onRawMessageRef.current(message) },
       onConnectionEnd: stopCaptureSources,
       beforeConnect: () => { refreshDisplayNameCookie(); refreshDeviceKeyCookie() },
@@ -101,12 +121,11 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   }, [utterance, speech, waitingForResponse, bubbleEvents, bubbleExpiresAt])
 
   const connect = useCallback(() => sessionRef.current?.connect(), [])
-  const disconnect = useCallback(() => { cameraRef.current?.stop(); sessionRef.current?.disconnect() }, [])
   const selectDisplay = useCallback((name: string) => sessionRef.current?.selectDisplay(name), [])
   const setDisplayName = useCallback((name: string) => sessionRef.current?.setDisplayName(name), [])
   const startCapture = useCallback(() => { void captureRef.current?.start() }, [])
   const stopCapture = useCallback(() => captureRef.current?.stop(), [])
-  const startCamera = useCallback(() => {void cameraRef.current?.start()}, [])
+  const startCamera = useCallback(() => {if (!extensionRef.current.cameraInUse) void cameraRef.current?.start()}, [])
   const stopCamera = useCallback(()=>cameraRef.current?.stop(),[])
-  return { state, connect, disconnect, send, setVolume, selectDisplay, setDisplayName, captureStatus, startCapture, stopCapture, cameraStatus, startCamera, stopCamera }
+  return { state, connect, extension, send, setVolume, selectDisplay, setDisplayName, captureStatus, startCapture, stopCapture, cameraStatus, startCamera, stopCamera }
 }

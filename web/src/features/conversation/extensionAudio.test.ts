@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decideAudioSource, readAnnouncement } from './extensionAudio.ts'
+import { decideAudioSource, readAnnouncement, readExtensionFeatures } from './extensionAudio.ts'
 
 test('既存拡張・拡張なし・別接続先は従来通り音声接続する', () => {
   assert.equal(readAnnouncement(undefined, 10), 'unavailable')
@@ -41,4 +41,14 @@ test('表示専用は拡張の起動・停止に関係なく音声接続を開�
     assert.equal(requestedAudioSource(source, false), 'disabled')
     assert.equal(requestedAudioSource(source, true), source)
   }
+})
+
+test('ブラウザ操作またはカメラだけの拡張も有効期限内の実状態を表示する。古い通知は活動中の根拠にしない', () => {
+  const data = { speakerProtocol: '1', speakerSnapshot: 'done', speakerVoice: 'unavailable', speakerVoiceUntil: '8000', speakerActive: 'true', speakerCameraInUse: 'true' }
+  assert.deepEqual(readExtensionFeatures(data, 7000), { active: true, cameraInUse: true })
+  assert.deepEqual(readExtensionFeatures(data, 8000), { active: false, cameraInUse: false })
+  assert.deepEqual(readExtensionFeatures({ ...data, speakerActive: 'false', speakerCameraInUse: 'false' }, 7000), { active: false, cameraInUse: false })
+  assert.deepEqual(readExtensionFeatures({ ...data, speakerProtocol: 'unexpected' }, 7000), { active: false, cameraInUse: false })
+  assert.deepEqual(readExtensionFeatures(undefined, 7000), { active: false, cameraInUse: false })
+  assert.equal(decideAudioSource(undefined, readAnnouncement(data, 7000), 7000).source, 'local')
 })

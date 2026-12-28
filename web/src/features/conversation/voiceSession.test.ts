@@ -614,3 +614,25 @@ test('表示専用から明示的に音声ONにしたときだけpeerを開始�
     assert.equal(state.records.size, 1)
   } finally { session.disconnect(); env.restore() }
 })
+
+test('表示専用接続は音声再試行上限と独立して自動再接続し、履歴通知を受け取る', () => {
+  const env = setup()
+  const raw: unknown[] = []
+  try {
+    const session = createVoiceSession({ initialVolume: 1, audioSource: 'disabled', frontendVersion: 'test-version',
+      onVersionMismatch: () => {}, onEvent: () => {}, onRawMessage: m => raw.push(m),
+      socketRetryDelay: attempt => Math.min(30_000, 1000 * 2 ** Math.min(attempt - 1, 5)) })
+    session.connect()
+    for (let i = 0; i < 13; i++) {
+      env.sockets.at(-1)!.close()
+      env.timers[i].fn()
+    }
+    assert.equal(env.sockets.length, 14)
+    assert.deepEqual(env.timers.slice(0, 6).map(timer => timer.delay), [1000, 2000, 4000, 8000, 16000, 30000])
+    env.sockets.at(-1)!.open()
+    env.sockets.at(-1)!.receive({ type: 'conversation_records', records: [] })
+    assert.deepEqual(raw.at(-1), { type: 'conversation_records', records: [] })
+    assert.equal(env.microphones.length, 0)
+    session.disconnect()
+  } finally { env.restore() }
+})

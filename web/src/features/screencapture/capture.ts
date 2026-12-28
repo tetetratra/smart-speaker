@@ -1,3 +1,4 @@
+import { acquireCameraStream } from './cameraStream.ts'
 import { encodeCaptureJPEG } from './captureImage.ts'
 import { cameraPermission, readCameraReloadIntent, saveCameraIntent } from './cameraIntent.ts'
 
@@ -28,13 +29,15 @@ type Source = {
 }
 
 // ブラウザの許可は接続中のタブのみ。画面共有とカメラで同じ要求・応答・停止処理を使う。
-function createCapture(source: Source, send: (message: unknown) => void, onStatus: (status: CaptureStatus) => void) {
+function createCapture(source: Source, send: (message: unknown) => void, onStatus: (status: CaptureStatus) => void, onBusyChange: (busy: boolean) => void = () => {}) {
   let stream: MediaStream | undefined
   let worker: Worker | undefined
   let grabber: FrameGrabber | undefined
   let mainClone: MediaStreamTrack | undefined
   let generation = 0
   let starting = false
+  let acquiring = 0
+  const publishBusy = () => onBusyChange(acquiring > 0 || !!stream)
   let permissionTimer: number | undefined
   const pending = new Map<string, {timer:number; deadline:number}>()
   const {supported,prefix} = source
@@ -64,6 +67,7 @@ function createCapture(source: Source, send: (message: unknown) => void, onStatu
       }
       old.postMessage({ type: 'stop' })
     }
+    publishBusy()
     onStatus(supported ? status : 'unsupported')
   }
 
@@ -113,6 +117,8 @@ function createCapture(source: Source, send: (message: unknown) => void, onStatu
       if (!supported || starting || stream) return
       const token = ++generation
       starting = true
+      acquiring++
+      publishBusy()
       onStatus('starting')
       try {
         // 通常はユーザーのクリックから直接許可を得る。自動復帰の場合だけ、取得の直前に既存権限を確認する。
@@ -166,6 +172,9 @@ function createCapture(source: Source, send: (message: unknown) => void, onStatu
         permissionTimer = window.setTimeout(() => { if (generation === token && starting) stop('error') }, 5000)
       } catch {
         if (generation === token) stop('error')
+      } finally {
+        acquiring--
+        publishBusy()
       }
     },
     handle(message: unknown) {
@@ -218,8 +227,9 @@ export function createScreenCapture(send: (message: unknown) => void, onStatus: 
   },send,onStatus)
 }
 
-export function createCameraCapture(send: (message: unknown) => void, onStatus: (status: CaptureStatus) => void) {
-  let shouldRestore = readCameraReloadIntent()
+// 拡張機能は自身の明示設定を保持するため、タブ内の再読み込み用の意思は使わない。
+export function createCameraCapture(send: (message: unknown) => void, onStatus: (status: CaptureStatus) => void, persistTabIntent = true, onBusyChange?: (busy: boolean) => void) {
+  let shouldRestore = persistTabIntent && readCameraReloadIntent()
   let preserveIntent = false
   let restorePermission: AbortController | undefined
   const cancelPermissionCheck = () => {
@@ -230,21 +240,10 @@ export function createCameraCapture(send: (message: unknown) => void, onStatus: 
     prefix:'camera_capture',
     createGrabber:track=>new (imageCaptureAPI()!)(track),
     supported:cameraCaptureSupported(navigator.mediaDevices?.getUserMedia),
-    acquire:async()=>{
-      // 背面がない／向きを判定できない場合には前面カメラへフォールバックしない。
-      if (!navigator.mediaDevices.getSupportedConstraints().facingMode) throw new Error('背面カメラを指定できません')
-      const stream = await navigator.mediaDevices.getUserMedia({audio:false,video:{
-        width:{ideal:1280},height:{ideal:720},facingMode:{exact:'environment'},
-      }})
-      if (stream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment') {
-        stream.getTracks().forEach(track=>track.stop())
-        throw new Error('背面カメラを確認できません')
-      }
-      return stream
-    },
+    acquire:()=>acquireCameraStream(),
   }, send, status => {
     if (status === 'on') {
-      saveCameraIntent(true)
+      if (persistTabIntent) saveCameraIntent(true)
       // 手動ONの成立後も、ブラウザが権限の状態を提供する場合は失効を監視する。
       if (!restorePermission) {
         const controller = new AbortController()
@@ -258,11 +257,11 @@ export function createCameraCapture(send: (message: unknown) => void, onStatus: 
     }
     else if (status !== 'starting') {
       cancelPermissionCheck()
-      if (!preserveIntent) saveCameraIntent(false)
+      if (persistTabIntent && !preserveIntent) saveCameraIntent(false)
     }
     onStatus(status)
-  })
-  if (!capture.supported) saveCameraIntent(false)
+  }, onBusyChange)
+  if (persistTabIntent && !capture.supported) saveCameraIntent(false)
 
   function watchPermission(permission: PermissionStatus, controller: AbortController) {
     // 取得待ちや共有中に権限が失効したら、遅れて届くトラックも共通の停止処理で破棄する。
@@ -272,10 +271,8 @@ export function createCameraCapture(send: (message: unknown) => void, onStatus: 
   }
 
   // 画面・音声の共通接続が確立してから、一回だけ再読み込みの意思を消費する。
-  const restore = async () => {
-    if (!shouldRestore) return
-    shouldRestore = false
-    if (!capture.supported) return
+  const startAuthorized = async () => {
+    if (!capture.supported) { onStatus('unsupported'); return }
     const controller = new AbortController()
     restorePermission = controller
     await capture.start(async () => {
@@ -288,7 +285,12 @@ export function createCameraCapture(send: (message: unknown) => void, onStatus: 
   return {
     supported: capture.supported,
     handle: capture.handle,
-    restore,
+    async restore() {
+      if (!shouldRestore) return
+      shouldRestore = false
+      await startAuthorized()
+    },
+    startAuthorized,
     start() {
       shouldRestore = false
       return capture.start()

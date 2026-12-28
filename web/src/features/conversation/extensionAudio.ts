@@ -1,5 +1,5 @@
 // 同一Chromeの既存パネルが、そのオリジンに限って知らせる音声接続の状態。
-// このDOMの情報はページ自身の音声接続を止めるためだけに使い、権限や拡張の操作には使わない。
+// このDOMの情報は挙動の抑止・状態表示だけに使い、権限や拡張の操作には使わない。
 export const extensionPanelID = 'smart-speaker-extension'
 export const extensionPanelProtocol = '1'
 export const extensionVoiceLeaseMs = 8_000
@@ -38,17 +38,30 @@ export function decideAudioSource(previous: Decision | undefined, status: VoiceA
   return deadline > now ? { source: 'checking', deadline } : { source: 'local' }
 }
 
-export function watchExtensionAudio(onChange: (source: AudioSource) => void): { initial: AudioSource; stop(): void } {
+export type ExtensionFeatures = { active: boolean; cameraInUse: boolean }
+
+export function readExtensionFeatures(dataset: DOMStringMap | undefined, now: number, hidden = false): ExtensionFeatures {
+  if (dataset?.speakerProtocol !== extensionPanelProtocol || dataset.speakerSnapshot !== 'done') return { active: false, cameraInUse: false }
+  const until = Number(dataset.speakerVoiceUntil)
+  const fresh = Number.isFinite(until) && until > now
+  return {
+    active: fresh && (dataset.speakerActive === 'true' || dataset.speakerVoice === 'ready'),
+    cameraInUse: (fresh || hidden) && dataset.speakerCameraInUse === 'true',
+  }
+}
+
+export function watchExtensionAudio(onChange: (source: AudioSource) => void, onFeaturesChange: (features: ExtensionFeatures) => void = () => {}): { initial: AudioSource; features: ExtensionFeatures; stop(): void } {
   const root = document.documentElement
   let host = document.getElementById(extensionPanelID)
   let decision = decideAudioSource(undefined, readAnnouncement(host?.dataset, Date.now(), document.hidden), Date.now())
   const initial = decision.source
+  let features = readExtensionFeatures(host?.dataset, Date.now(), document.hidden)
   let timer: number | undefined
   const hostObserver = new MutationObserver(() => update())
   const rootObserver = new MutationObserver(() => update())
   const observeHost = () => {
     hostObserver.disconnect()
-    if (host) hostObserver.observe(host, { attributes: true, attributeFilter: ['data-speaker-protocol', 'data-speaker-snapshot', 'data-speaker-voice', 'data-speaker-voice-until'] })
+    if (host) hostObserver.observe(host, { attributes: true, attributeFilter: ['data-speaker-protocol', 'data-speaker-snapshot', 'data-speaker-voice', 'data-speaker-voice-until', 'data-speaker-active', 'data-speaker-camera-in-use'] })
   }
   function update() {
     window.clearTimeout(timer)
@@ -60,9 +73,14 @@ export function watchExtensionAudio(onChange: (source: AudioSource) => void): { 
     const now = Date.now()
     const previous = decision.source
     decision = decideAudioSource(decision, readAnnouncement(host?.dataset, now, document.hidden), now)
+    const nextFeatures = readExtensionFeatures(host?.dataset, now, document.hidden)
+    if (features.active !== nextFeatures.active || features.cameraInUse !== nextFeatures.cameraInUse) {
+      features = nextFeatures
+      onFeaturesChange(features)
+    }
     if (previous !== decision.source) onChange(decision.source)
     const until = Number(host?.dataset.speakerVoiceUntil)
-    const next = [decision.deadline, decision.source === 'extension' && until > now ? until : undefined].filter((time): time is number => time !== undefined)
+    const next = [decision.deadline, until > now ? until : undefined].filter((time): time is number => time !== undefined)
     if (next.length) timer = window.setTimeout(update, Math.max(1, Math.min(...next) - now))
   }
   observeHost()
@@ -71,6 +89,7 @@ export function watchExtensionAudio(onChange: (source: AudioSource) => void): { 
   update()
   return {
     initial,
+    features,
     stop() {
       window.clearTimeout(timer)
       hostObserver.disconnect()

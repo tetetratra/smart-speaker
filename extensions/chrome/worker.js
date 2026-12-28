@@ -1,5 +1,5 @@
 import { executeBrowserOperation } from './src/browser.js';
-import { sameOrigin, voiceAnnouncement, panelState } from './src/voiceStatus.js';
+import { sameOrigin, panelState } from './src/voiceStatus.js';
 const offscreenURL = chrome.runtime.getURL('offscreen.html');
 let creating;
 let configuration = Promise.resolve();
@@ -12,15 +12,15 @@ async function ensureOffscreen() {
   if (creating) return creating;
   creating = (async () => {
     if (!await exists()) await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['WEB_RTC', 'USER_MEDIA'],
-      justification: '閲覧タブやService Workerの寿命から独立して音声会話とブラウザ操作接続を維持するため' });
+      justification: '閲覧タブやService Workerの寿命から独立して音声会話とブラウザ操作・許可されたカメラの接続を維持するため' });
   })();
   try { await creating; } finally { creating = undefined; }
 }
-async function configure() {
-  const config = await chrome.storage.local.get({ serverURL: '', voiceEnabled: true, browserEnabled: false, deviceKey: '' });
+async function configure(retryCamera = false) {
+  const config = await chrome.storage.local.get({ serverURL: '', voiceEnabled: true, browserEnabled: false, cameraEnabled: false, deviceKey: '' });
   if (!config.serverURL) return;
   if (!config.deviceKey) { config.deviceKey = crypto.randomUUID(); await chrome.storage.local.set({ deviceKey: config.deviceKey }); }
-  if (!config.voiceEnabled && !config.browserEnabled) {
+  if (!config.voiceEnabled && !config.browserEnabled && !config.cameraEnabled) {
     if (await exists()) {
       await chrome.runtime.sendMessage({ target: 'speaker-offscreen', config });
       await chrome.offscreen.closeDocument();
@@ -29,7 +29,7 @@ async function configure() {
     return;
   }
   await ensureOffscreen();
-  const response = await chrome.runtime.sendMessage({ target: 'speaker-offscreen', config });
+  const response = await chrome.runtime.sendMessage({ target: 'speaker-offscreen', config, retryCamera });
   if (response?.error) throw new Error(response.error);
 }
 function reloadForUpdate() {
@@ -60,23 +60,38 @@ async function checkForUpdate() {
     if (result?.status === 'update_available') reloadForUpdate();
   } catch (error) { console.warn('拡張の更新確認に失敗しました', error); }
 }
-function scheduleConfigure() {
-  configuration = configuration.catch(() => {}).then(configure);
+function scheduleConfigure(retryCamera = false) {
+  configuration = configuration.catch(() => {}).then(() => configure(retryCamera));
   return configuration;
 }
-async function broadcast(state) {
+async function broadcast(state, waitForCameraRelease = false) {
   await chrome.storage.session.set({ speakerState: state });
-  const config = await chrome.storage.local.get({serverURL: '', voiceEnabled: true, deviceKey: ''});
+  const config = await chrome.storage.local.get({serverURL: '', voiceEnabled: true, browserEnabled: false, cameraEnabled: false, deviceKey: ''});
   const tabs = await chrome.tabs.query({});
-  await Promise.all(tabs.map(tab => chrome.tabs.sendMessage(tab.id, { target: 'speaker-panel', state: panelState(state, voiceAnnouncement(config, state, tab.url), config.serverURL, config.deviceKey) }).catch(() => {})));
+  const releases = await Promise.all(tabs.map(async tab => {
+    const shouldWait = waitForCameraRelease && sameOrigin(config.serverURL, tab.url);
+    const response = await chrome.tabs.sendMessage(tab.id, { target: 'speaker-panel', state: panelState(state, config, tab.url, state), ...(shouldWait ? { waitForCameraRelease: true } : {}) }).catch(() => undefined);
+    return !shouldWait || response?.cameraReleased === true;
+  }));
+  return { cameraReleased: releases.every(Boolean) };
 }
 async function handle(message, sender) {
   if (message.action === 'configure' && sender.url === chrome.runtime.getURL('options.html')) {
+    if (message.checkCameraRelease === true) {
+      // 初回許可で映像を取る前に、同じ接続先のWebが既に取得中でないかを確認する。
+      // この時点では拡張の設定を保存したり、Webに停止を指示したりしない。
+      const origin = message.config.serverURL;
+      const tabs = (await chrome.tabs.query({})).filter(tab => sameOrigin(origin, tab.url));
+      const releases = await Promise.all(tabs.map(tab => chrome.tabs.sendMessage(tab.id, {
+        target: 'speaker-panel', checkCameraRelease: origin,
+      }).catch(() => undefined)));
+      return { cameraReleased: releases.every(response => response?.cameraReleased === true) };
+    }
     await chrome.storage.local.set(message.config);
-    await scheduleConfigure();
+    await scheduleConfigure(true);
     return {};
   }
-  if (message.action === 'state' && sender.url === offscreenURL) return broadcast(message.state);
+  if (message.action === 'state' && sender.url === offscreenURL) return broadcast(message.state, message.waitForCameraRelease === true);
   if (message.action === 'browser' && sender.url === offscreenURL) {
     // Worker再生成後もOFFを必ずローカル設定から確認し、操作は一つずつ行う。
     const operation = operations.catch(() => {}).then(async () => {
@@ -94,15 +109,15 @@ async function handle(message, sender) {
   }
   if (message.action === 'snapshot') {
     const state = (await chrome.storage.session.get('speakerState')).speakerState;
-    const config = await chrome.storage.local.get({serverURL: '', voiceEnabled: true, deviceKey: ''});
+    const config = await chrome.storage.local.get({serverURL: '', voiceEnabled: true, browserEnabled: false, cameraEnabled: false, deviceKey: ''});
     let live;
     // 保存済みの状態だけでは、Offscreen消失や設定変更を見落とす。該当タブからの要求時だけ実体を確かめる。
-    if (config.voiceEnabled && sameOrigin(config.serverURL, sender.url)) {
+    if ((config.voiceEnabled || config.browserEnabled || config.cameraEnabled) && sameOrigin(config.serverURL, sender.url)) {
       await configuration.catch(() => {});
       if (await exists()) live = await chrome.runtime.sendMessage({ target: 'speaker-offscreen', action: 'snapshot' }).catch(() => undefined);
     }
-    const latest = await chrome.storage.local.get({serverURL: '', voiceEnabled: true, deviceKey: ''});
-    return panelState(state, voiceAnnouncement(latest, live, sender.url), latest.serverURL, latest.deviceKey);
+    const latest = await chrome.storage.local.get({serverURL: '', voiceEnabled: true, browserEnabled: false, cameraEnabled: false, deviceKey: ''});
+    return panelState(state, latest, sender.url, live);
   }
   if (message.action === 'home' && sender.tab?.id) {
     const { serverURL } = await chrome.storage.local.get('serverURL');
