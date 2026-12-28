@@ -1,4 +1,4 @@
-import { captureRotation, drawCaptureFrame, type CaptureRotation } from './rotation'
+import { encodeCaptureJPEG } from './captureImage.ts'
 
 // Safariのトラック、またはChromiumのProcessorから転送されたReadableStreamを読む。
 // 描画通知に依存せず、共有トラックから届くフレームだけを読む。
@@ -11,7 +11,7 @@ const scope = globalThis as unknown as {
 let track: MediaStreamTrack | undefined
 let reader: ReadableStreamDefaultReader<VideoFrame> | undefined
 let stopped = false
-const requests = new Map<string,{deadline:number; rotation:CaptureRotation}>()
+const requests = new Map<string,number>()
 
 function stop() {
   stopped = true
@@ -19,19 +19,6 @@ function stop() {
   track?.stop()
   void reader?.cancel().catch(() => {})
   scope.postMessage({ type: 'stopped' })
-}
-
-async function jpeg(frame: VideoFrame, rotation: CaptureRotation): Promise<string> {
-  const canvas = drawCaptureFrame(frame, rotation)
-  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })
-  canvas.width = canvas.height = 0
-  if (blob.type !== 'image/jpeg' || !blob.size || blob.size > 3 * 1024 * 1024) throw new Error('invalid jpeg')
-  const bytes = new Uint8Array(await blob.arrayBuffer())
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384))
-  const image = `data:image/jpeg;base64,${btoa(binary)}`
-  if (image.length > 4 * 1024 * 1024) throw new Error('image too large')
-  return image
 }
 
 async function start(source?: MediaStreamTrack, readable?: ReadableStream<VideoFrame>) {
@@ -54,20 +41,13 @@ async function start(source?: MediaStreamTrack, readable?: ReadableStream<VideoF
           scope.postMessage({ type: 'ready' })
         }
         // フレームを溜めず、要求後に到着した1枚だけをJPEG化する。
-        const pending = [...requests]
-        const images = new Map<CaptureRotation, string | undefined>()
-        for (const [id, request] of pending) {
-          if (requests.get(id) !== request || stopped) continue
-          if (Date.now() >= request.deadline) { requests.delete(id); continue }
-          if (!images.has(request.rotation)) {
-            let image: string | undefined
-            try { image = await jpeg(frame, request.rotation) } catch { /* エラーは定型コードで返す */ }
-            images.set(request.rotation, image)
-          }
-          if (requests.get(id) !== request || stopped) continue
-          requests.delete(id)
-          if (Date.now() >= request.deadline) continue
-          const image = images.get(request.rotation)
+        const ids = [...requests.keys()].filter(id=>{const deadline=requests.get(id)!;if(Date.now()>=deadline){requests.delete(id);return false};return true})
+        if (!ids.length) continue
+        let image: string | undefined
+        try { image = await encodeCaptureJPEG(frame) } catch { /* エラーは定型コードで返す */ }
+        for (const id of ids) {
+          const deadline=requests.get(id)
+          if (!requests.delete(id) || stopped || deadline===undefined || Date.now()>=deadline) continue
           scope.postMessage(image === undefined
             ? { type: 'result', request_id: id, error: 'encode_failed' }
             : { type: 'result', request_id: id, image })
@@ -89,6 +69,6 @@ async function start(source?: MediaStreamTrack, readable?: ReadableStream<VideoF
 scope.onmessage = ({ data }) => {
   if (data?.type === 'start' && !reader && !track && !stopped) void start(data.track,data.readable)
   else if (data?.type === 'stop') stop()
-  else if (data?.type === 'capture' && !stopped && typeof data.request_id === 'string' && typeof data.deadline==='number' && Date.now()<data.deadline) requests.set(data.request_id,{deadline:data.deadline,rotation:captureRotation(data.rotation)})
+  else if (data?.type === 'capture' && !stopped && typeof data.request_id === 'string' && typeof data.deadline==='number' && Date.now()<data.deadline) requests.set(data.request_id,data.deadline)
   else if (data?.type === 'cancel') requests.delete(data.request_id)
 }

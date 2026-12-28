@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React from 'react'
 import { PageLayout } from '../shared/ui/PageLayout'
 import { WakeModeToggle } from '../features/wakemode/WakeModeToggle'
 import type { WakeModeState } from '../features/wakemode/useWakeMode'
@@ -13,7 +13,6 @@ import { MCPServerList } from '../plugins/mcp/MCPServerList'
 import type { PlaybackVolumeLevel } from '../plugins/playbackvolume/usePlaybackVolume'
 import { ParticipantList } from '../features/participants/ParticipantList'
 import type { CaptureStatus } from '../features/screencapture/capture'
-import { captureRotation, captureRotations, readCameraRotation, saveCameraRotation } from '../features/screencapture/rotation'
 import './SettingsScreen.css'
 
 const connectionLabels: Record<ConnectionStatus, string> = { offline: 'オフライン', connecting: '接続中', online: 'オンライン' }
@@ -47,7 +46,6 @@ export function SettingsScreen(props: {
   onBack: () => void
 }) {
   const { connection, captureStatus, cameraStatus, onStartCamera, onStopCamera, onStartCapture, onStopCapture, onToggleConnection, mic, recognition, wakeMode, theme, displays, deviceRoutes, deviceSelectionError, onSelectDevice, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
-  const [rotation, setRotation] = useState(readCameraRotation)
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
@@ -96,13 +94,6 @@ export function SettingsScreen(props: {
                 <span className={`live-toggle-switch ${cameraStatus === 'on' ? 'on' : ''}`}></span>
                 カメラ
               </button>
-              <select className="camera-rotation" aria-label="カメラ画像の回転" value={rotation} disabled={cameraStatus === 'unsupported'} onChange={e => {
-                const angle = captureRotation(Number(e.target.value))
-                saveCameraRotation(angle)
-                setRotation(angle)
-              }}>
-                {captureRotations.map(angle => <option key={angle} value={angle}>回転 {angle}°</option>)}
-              </select>
             </div>
           </div>
           {captureStatus === 'error' && <div role="alert">画面共有を開始できませんでした。</div>}
