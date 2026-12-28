@@ -3,7 +3,7 @@ import { createVoiceSession, type VoiceSession } from './voiceSession'
 import { initialSessionState, sessionReducer, type SessionState } from './sessionReducer'
 import { readDisplayName, refreshDisplayNameCookie, refreshDeviceKeyCookie } from '../display/displayName'
 import { requestedAudioSource, watchExtensionAudio, type AudioSource } from './extensionAudio'
-import { createScreenCapture, createCameraCapture, safariCaptureSupported, cameraCaptureSupported, type CaptureStatus, type CameraFacing } from '../screencapture/capture'
+import { createScreenCapture, createCameraCapture, safariCaptureSupported, cameraCaptureSupported, type CaptureStatus } from '../screencapture/capture'
 
 declare const __FRONTEND_VERSION__: string
 
@@ -13,7 +13,7 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   state: SessionState
   captureStatus: CaptureStatus
   cameraStatus: CaptureStatus
-  startCamera: (facing: CameraFacing) => void
+  startCamera: () => void
   stopCamera: () => void
   startCapture: () => void
   stopCapture: () => void
@@ -105,7 +105,7 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   const setDisplayName = useCallback((name: string) => sessionRef.current?.setDisplayName(name), [])
   const startCapture = useCallback(() => { void captureRef.current?.start() }, [])
   const stopCapture = useCallback(() => captureRef.current?.stop(), [])
-  const startCamera = useCallback((facing: CameraFacing) => {void cameraRef.current?.start(facing)}, [])
+  const startCamera = useCallback(() => {void cameraRef.current?.start()}, [])
   const stopCamera = useCallback(()=>cameraRef.current?.stop(),[])
   return { state, connect, disconnect, send, setVolume, selectDisplay, setDisplayName, captureStatus, startCapture, stopCapture, cameraStatus, startCamera, stopCamera }
 }

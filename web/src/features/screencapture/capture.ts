@@ -1,3 +1,5 @@
+import { readCameraRotation, type CaptureRotation } from './rotation.ts'
+
 export type CaptureStatus = 'unsupported' | 'off' | 'starting' | 'on' | 'error'
 
 export function safariCaptureSupported(userAgent: string, getDisplayMedia: unknown) {
@@ -6,14 +8,14 @@ export function safariCaptureSupported(userAgent: string, getDisplayMedia: unkno
     && !/(Chrome\/|Chromium\/|CriOS\/|FxiOS\/|EdgiOS\/|Edg\/|OPiOS\/|OPR\/|Android)/.test(userAgent)
 }
 
-export type CameraFacing = 'auto' | 'user' | 'environment'
 export function cameraCaptureSupported(getUserMedia: unknown) { return typeof getUserMedia === 'function' }
 
 type Processor = new (options: {track:MediaStreamTrack; maxBufferSize:number}) => { readable:ReadableStream<VideoFrame> }
 type Source = {
   prefix: 'screen_capture' | 'camera_capture'
   supported: boolean
-  acquire: (facing: CameraFacing) => Promise<MediaStream>
+  acquire: () => Promise<MediaStream>
+  rotation?: () => CaptureRotation
 }
 
 // ブラウザの許可は接続中のタブのみ。画面共有とカメラで同じ要求・応答・停止処理を使う。
@@ -57,14 +59,14 @@ function createCapture(source: Source, send: (message: unknown) => void, onStatu
   return {
     supported,
     stop,
-    async start(facing: CameraFacing = 'auto') {
+    async start() {
       if (!supported || starting || stream) return
       const token = ++generation
       starting = true
       onStatus('starting')
       try {
         // 必ずユーザーのクリックから直接呼び、ブラウザの許可を得る。
-        const captured = await source.acquire(facing)
+        const captured = await source.acquire()
         if (generation !== token) {
           captured.getTracks().forEach(track => track.stop())
           return
@@ -152,7 +154,7 @@ function createCapture(source: Source, send: (message: unknown) => void, onStatu
         send({ type: messageType('result'), request_id: id, error: 'frame_timeout' })
       }, Math.min(5000, Math.max(0,deadline-Date.now())))
       pending.set(id, {timer,deadline})
-      current.postMessage({ type: 'capture', request_id: id, deadline })
+      current.postMessage({ type: 'capture', request_id: id, deadline, rotation: source.rotation?.() ?? 0 })
     },
   }
 }
@@ -168,9 +170,19 @@ export function createScreenCapture(send: (message: unknown) => void, onStatus: 
 export function createCameraCapture(send: (message: unknown) => void, onStatus: (status: CaptureStatus) => void) {
   return createCapture({
     prefix:'camera_capture',
+    rotation:readCameraRotation,
     supported:cameraCaptureSupported(navigator.mediaDevices?.getUserMedia),
-    acquire:facing=>navigator.mediaDevices.getUserMedia({audio:false,video:{
-      width:{ideal:1280},height:{ideal:720}, ...(facing==='auto'?{}:{facingMode:{ideal:facing}}),
-    }}),
+    acquire:async()=>{
+      // 背面がない／向きを判定できない場合には前面カメラへフォールバックしない。
+      if (!navigator.mediaDevices.getSupportedConstraints().facingMode) throw new Error('背面カメラを指定できません')
+      const stream = await navigator.mediaDevices.getUserMedia({audio:false,video:{
+        width:{ideal:1280},height:{ideal:720},facingMode:{exact:'environment'},
+      }})
+      if (stream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment') {
+        stream.getTracks().forEach(track=>track.stop())
+        throw new Error('背面カメラを確認できません')
+      }
+      return stream
+    },
   },send,onStatus)
 }

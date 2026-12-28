@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createScreenCapture, safariCaptureSupported } from './capture.ts'
+import { saveCameraRotation } from './rotation.ts'
 
 const safari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 Version/27.0 Mobile/15E148 Safari/604.1'
 
@@ -74,6 +75,7 @@ test('トラックからの初回フレームを待って許可・停止し、�
     assert.equal(worker.sent.at(-1).type,'capture')
     assert.equal(worker.sent.at(-1).request_id,'one')
     assert.ok(worker.sent.at(-1).deadline>Date.now())
+    assert.equal(worker.sent.at(-1).rotation,0)
     worker.emit({ type: 'result', request_id: 'one', image: 'data:image/jpeg;base64,fixture' })
     assert.equal(messages.at(-1).image, 'data:image/jpeg;base64,fixture')
     capture.handle({ type: 'screen_capture_request', request_id: 'two', deadline:Date.now()+8000 })
@@ -102,7 +104,7 @@ test('カメラはクリックでだけ許可し、ChromiumのReadableStreamを�
   let worker: any, acquired: any, stopped = 0
   const readable = new ReadableStream()
   const clone = {stop(){stopped++}}
-  const track = {readyState:'live',muted:false,enabled:true,addEventListener(){},clone:()=>clone,stop(){stopped++}}
+  const track = {readyState:'live',muted:false,enabled:true,addEventListener(){},getSettings:()=>({facingMode:'environment'}),clone:()=>clone,stop(){stopped++}}
   class WorkerFixture {
     onmessage: ((e:any)=>void)|null=null
     onerror: (()=>void)|null=null
@@ -113,15 +115,15 @@ test('カメラはクリックでだけ許可し、ChromiumのReadableStreamを�
     emit(data:any){this.onmessage?.({data})}
   }
   try {
-    Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'Chrome',mediaDevices:{getUserMedia:async(constraints:any)=>{acquired=constraints;return {getVideoTracks:()=>[track],getTracks:()=>[track]}}}}})
+    Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'Chrome',mediaDevices:{getSupportedConstraints:()=>({facingMode:true}),getUserMedia:async(constraints:any)=>{acquired=constraints;return {getVideoTracks:()=>[track],getTracks:()=>[track]}}}}})
     ;(globalThis as any).window={setTimeout,clearTimeout}
     ;(globalThis as any).Worker=WorkerFixture
     ;(globalThis as any).MediaStreamTrackProcessor=class {readable=readable}
     const {createCameraCapture}=await import('./capture.ts')
     const camera=createCameraCapture(m=>messages.push(m),()=>{})
     assert.equal(acquired,undefined)
-    await camera.start('environment')
-    assert.deepEqual(acquired,{audio:false,video:{width:{ideal:1280},height:{ideal:720},facingMode:{ideal:'environment'}}})
+    await camera.start()
+    assert.deepEqual(acquired,{audio:false,video:{width:{ideal:1280},height:{ideal:720},facingMode:{exact:'environment'}}})
     assert.equal(worker.sent[0].message.readable,readable)
     assert.equal(worker.sent[0].transfer[0],readable)
     worker.emit({type:'ready'})
@@ -129,7 +131,10 @@ test('カメラはクリックでだけ許可し、ChromiumのReadableStreamを�
     camera.handle({type:'camera_capture_status',enabled:true,permission_id:messages.at(-1).permission_id})
     camera.handle({type:'screen_capture_request',request_id:'not-camera', deadline:Date.now()+8000})
     assert.equal(worker.sent.length,1)
+    saveCameraRotation(90)
     camera.handle({type:'camera_capture_request',request_id:'camera', deadline:Date.now()+8000})
+    assert.equal(worker.sent.at(-1).message.rotation,90)
+    saveCameraRotation(0)
     worker.emit({type:'result',request_id:'camera',image:'data:image/jpeg;base64,fixture'})
     assert.equal(messages.at(-1).type,'camera_capture_result')
     camera.handle({type:'camera_capture_request',request_id:'expired',deadline:Date.now()-100})
@@ -147,5 +152,33 @@ test('カメラはクリックでだけ許可し、ChromiumのReadableStreamを�
     ;(globalThis as any).window=oldWindow
     ;(globalThis as any).Worker=oldWorker
     ;(globalThis as any).MediaStreamTrackProcessor=oldProcessor
+  }
+})
+
+test('背面指定に対応しないブラウザや背面以外のトラックを許可しない', async () => {
+  const original=Object.getOwnPropertyDescriptor(globalThis,'navigator')
+  const oldWindow=(globalThis as any).window
+  const messages:any[]=[]
+  let acquired=0,stopped=0
+  const {createCameraCapture}=await import('./capture.ts')
+  try{
+    ;(globalThis as any).window={setTimeout,clearTimeout}
+    for(const facing of [undefined,'user','left']){
+      const track={getSettings:()=>({facingMode:facing}),stop(){stopped++}}
+      Object.defineProperty(globalThis,'navigator',{configurable:true,value:{mediaDevices:{getSupportedConstraints:()=>({facingMode:true}),getUserMedia:async()=>{acquired++;return {getVideoTracks:()=>[track],getTracks:()=>[track]}}}}})
+      const statuses:string[]=[]
+      await createCameraCapture(m=>messages.push(m),s=>statuses.push(s)).start()
+      assert.deepEqual(statuses,['starting','error'])
+    }
+    Object.defineProperty(globalThis,'navigator',{configurable:true,value:{mediaDevices:{getSupportedConstraints:()=>({}),getUserMedia:async()=>{acquired++;throw new Error('unexpected')}}}})
+    const statuses:string[]=[]
+    await createCameraCapture(m=>messages.push(m),s=>statuses.push(s)).start()
+    assert.deepEqual(statuses,['starting','error'])
+    assert.equal(acquired,3)
+    assert.equal(stopped,3)
+    assert.ok(messages.every(m=>m.enabled!==true))
+  }finally{
+    if(original)Object.defineProperty(globalThis,'navigator',original)
+    ;(globalThis as any).window=oldWindow
   }
 })
