@@ -1,3 +1,5 @@
+import { encodeCaptureJPEG } from './captureImage.ts'
+
 // Safariのトラック、またはChromiumのProcessorから転送されたReadableStreamを読む。
 // 描画通知に依存せず、共有トラックから届くフレームだけを読む。
 type Processor = new (options: { track: MediaStreamTrack; maxBufferSize: number }) => { readable: ReadableStream<VideoFrame> }
@@ -17,23 +19,6 @@ function stop() {
   track?.stop()
   void reader?.cancel().catch(() => {})
   scope.postMessage({ type: 'stopped' })
-}
-
-async function jpeg(frame: VideoFrame): Promise<string> {
-  const scale = Math.min(1, 1920 / Math.max(frame.displayWidth, frame.displayHeight))
-  const canvas = new OffscreenCanvas(Math.round(frame.displayWidth * scale), Math.round(frame.displayHeight * scale))
-  const context = canvas.getContext('2d')
-  if (!context || !canvas.width || !canvas.height) throw new Error('invalid frame')
-  context.drawImage(frame, 0, 0, canvas.width, canvas.height)
-  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })
-  canvas.width = canvas.height = 0
-  if (blob.type !== 'image/jpeg' || !blob.size || blob.size > 3 * 1024 * 1024) throw new Error('invalid jpeg')
-  const bytes = new Uint8Array(await blob.arrayBuffer())
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384))
-  const image = `data:image/jpeg;base64,${btoa(binary)}`
-  if (image.length > 4 * 1024 * 1024) throw new Error('image too large')
-  return image
 }
 
 async function start(source?: MediaStreamTrack, readable?: ReadableStream<VideoFrame>) {
@@ -59,7 +44,7 @@ async function start(source?: MediaStreamTrack, readable?: ReadableStream<VideoF
         const ids = [...requests.keys()].filter(id=>{const deadline=requests.get(id)!;if(Date.now()>=deadline){requests.delete(id);return false};return true})
         if (!ids.length) continue
         let image: string | undefined
-        try { image = await jpeg(frame) } catch { /* エラーは定型コードで返す */ }
+        try { image = await encodeCaptureJPEG(frame) } catch { /* エラーは定型コードで返す */ }
         for (const id of ids) {
           const deadline=requests.get(id)
           if (!requests.delete(id) || stopped || deadline===undefined || Date.now()>=deadline) continue

@@ -45,7 +45,7 @@ func TestCaptureRoutesThroughSharedSelection(t *testing.T) {
 		}
 	}
 	invoke("newer")
-	if err := devices.SelectFeature(display.Screen, devices.Routes("").Devices[0].ID); err != nil {
+	if err := devices.SelectFeature(display.Screen, devices.Routes("").Devices[1].ID); err != nil {
 		t.Fatal(err)
 	}
 	invoke("older")
@@ -87,7 +87,7 @@ func TestScreenAndCameraPermissionsAndRequestsAreIndependent(t *testing.T) {
 	}
 	permit("both", "camera_capture", true)
 	permit("camera", "camera_capture", true)
-	if err := devices.SelectFeature(display.Camera, devices.Routes("").Devices[0].ID); err != nil {
+	if err := devices.SelectFeature(display.Camera, devices.Routes("").Devices[1].ID); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)

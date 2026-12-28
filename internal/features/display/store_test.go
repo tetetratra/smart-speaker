@@ -143,10 +143,10 @@ func TestCommonRoutesRankSelectionAndReset(t *testing.T) {
 	s.SetAvailable("mac-chat", Screen, true)
 	s.SetAvailable("phone-chat", Screen, true)
 	r := s.Routes("phone-chat")
-	if len(r.Devices) != 3 || !r.Devices[0].Self || r.Devices[0].ID == "phone" {
+	if len(r.Devices) != 3 || !r.Devices[2].Self || r.Devices[2].ID == "phone" || r.Devices[0].Name != "Mac" || r.Devices[1].Name != "miniPC" {
 		t.Fatal(r)
 	}
-	if r.Devices[0].Priorities[Voice] != 2 || r.Devices[0].Priorities[Screen] != 2 || r.Devices[1].Priorities[Voice] != 1 || r.Devices[1].Priorities[Browser] != 1 || r.Devices[2].Priorities[Screen] != 1 {
+	if r.Devices[2].Priorities[Voice] != 2 || r.Devices[2].Priorities[Screen] != 2 || r.Devices[1].Priorities[Voice] != 1 || r.Devices[1].Priorities[Browser] != 1 || r.Devices[0].Priorities[Screen] != 1 {
 		t.Fatal(r)
 	}
 	if s.Active() != "chrome-voice" || s.Resolve(Screen) != "mac-chat" || s.Resolve(Browser) != "chrome-browser" {
@@ -210,6 +210,28 @@ func TestIdentifyBrowserAndAudioSameDevice(t *testing.T) {
 	}
 	s.Leave("web")
 	if r := s.Routes(""); len(r.Devices) != 1 || r.Features[Voice].Selected != "" || r.Features[Browser].Active != publicID("ext") {
+		t.Fatal(r)
+	}
+}
+
+func TestRoutesNewestConnectionFirstEvenForMergedDevice(t *testing.T) {
+	s := NewStore()
+	s.Register("old-a", "a", "A")
+	s.Register("b", "b", "B")
+	s.Register("new-a", "a", "A")
+	s.SetAvailable("old-a", Voice, true)
+	s.SetAvailable("b", Voice, true)
+	s.SetAvailable("new-a", Browser, true)
+	r := s.Routes("b")
+	if len(r.Devices) != 2 || r.Devices[0].Name != "A" || r.Devices[1].Name != "B" || !r.Devices[1].Self {
+		t.Fatal(r)
+	}
+	// 列順は最新の全接続、機能ごとの優先順位はその機能を提供する接続の新しい順。
+	if r.Devices[0].Priorities[Voice] != 2 || r.Devices[1].Priorities[Voice] != 1 {
+		t.Fatal(r)
+	}
+	s.Leave("new-a")
+	if r := s.Routes("b"); r.Devices[0].Name != "B" || r.Devices[1].Name != "A" {
 		t.Fatal(r)
 	}
 }

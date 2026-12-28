@@ -142,7 +142,7 @@ func TestManualDeviceRoutingAndAutomaticReset(t *testing.T) {
 	if len(routes.Devices) != 2 {
 		t.Fatal(routes)
 	}
-	chosen := routes.Devices[0].ID
+	chosen := routes.Devices[1].ID
 	if err := p.devices.SelectFeature(display.Browser, chosen); err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ import { PlaybackVolumeSlider } from '../plugins/playbackvolume/PlaybackVolumeSl
 import { MCPServerList } from '../plugins/mcp/MCPServerList'
 import type { PlaybackVolumeLevel } from '../plugins/playbackvolume/usePlaybackVolume'
 import { ParticipantList } from '../features/participants/ParticipantList'
-import type { CaptureStatus, CameraFacing } from '../features/screencapture/capture'
+import type { CaptureStatus } from '../features/screencapture/capture'
 import './SettingsScreen.css'
 
 const connectionLabels: Record<ConnectionStatus, string> = { offline: 'オフライン', connecting: '接続中', online: 'オンライン' }
@@ -27,9 +27,7 @@ export function SettingsScreen(props: {
   connection: ConnectionStatus
   captureStatus: CaptureStatus
   cameraStatus: CaptureStatus
-  cameraFacing: CameraFacing
-  onCameraFacingChange: (facing: CameraFacing) => void
-  onStartCamera: (facing:CameraFacing) => void
+  onStartCamera: () => void
   onStopCamera: () => void
   onStartCapture: () => void
   onStopCapture: () => void
@@ -47,7 +45,7 @@ export function SettingsScreen(props: {
   onPlaybackVolumeChange: (level: PlaybackVolumeLevel) => void
   onBack: () => void
 }) {
-  const { connection, captureStatus, cameraStatus, cameraFacing, onCameraFacingChange, onStartCamera, onStopCamera, onStartCapture, onStopCapture, onToggleConnection, mic, recognition, wakeMode, theme, displays, deviceRoutes, deviceSelectionError, onSelectDevice, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
+  const { connection, captureStatus, cameraStatus, onStartCamera, onStopCamera, onStartCapture, onStopCapture, onToggleConnection, mic, recognition, wakeMode, theme, displays, deviceRoutes, deviceSelectionError, onSelectDevice, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
@@ -90,17 +88,12 @@ export function SettingsScreen(props: {
                 <span className={`live-toggle-switch ${captureStatus === 'on' ? 'on' : ''}`}></span>
                 画面キャプチャ
               </button>
-              <div className="camera-toggle">
-                <button className="live-control-btn" role="switch" aria-label="カメラ共有を許可" aria-checked={cameraStatus === 'on'} aria-busy={cameraStatus === 'starting'}
-                  disabled={connection !== 'online' || cameraStatus === 'unsupported'}
-                  onClick={cameraStatus === 'on' || cameraStatus === 'starting' ? onStopCamera : () => onStartCamera(cameraFacing)}>
-                  <span className={`live-toggle-switch ${cameraStatus === 'on' ? 'on' : ''}`}></span>
-                  カメラ
-                </button>
-                <select aria-label="カメラの向き" value={cameraFacing} disabled={cameraStatus === 'on' || cameraStatus === 'starting' || cameraStatus === 'unsupported'} onChange={e=>onCameraFacingChange(e.target.value as CameraFacing)}>
-                  <option value="auto">自動</option><option value="environment">背面優先</option><option value="user">前面優先</option>
-                </select>
-              </div>
+              <button className="live-control-btn" role="switch" aria-label="カメラ共有を許可" aria-checked={cameraStatus === 'on'} aria-busy={cameraStatus === 'starting'}
+                disabled={connection !== 'online' || cameraStatus === 'unsupported'}
+                onClick={cameraStatus === 'on' || cameraStatus === 'starting' ? onStopCamera : onStartCamera}>
+                <span className={`live-toggle-switch ${cameraStatus === 'on' ? 'on' : ''}`}></span>
+                カメラ
+              </button>
             </div>
           </div>
           {captureStatus === 'error' && <div role="alert">画面共有を開始できませんでした。</div>}
