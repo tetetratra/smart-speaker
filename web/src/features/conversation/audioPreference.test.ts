@@ -14,3 +14,10 @@ test('アプリ・チャットの入口でのみ自動変更し、他画面で�
   assert.equal(initialAudioPreference('false', 'live'), true)
   assert.equal(initialAudioPreference('true', 'chat'), false)
 })
+
+test('他タブの画面移動で端末既定値が変わっても、このタブの設定を優先する', () => {
+  assert.equal(initialAudioPreference('false', 'settings', 'true'), true)
+  assert.equal(initialAudioPreference('true', 'settings', 'false'), false)
+  assert.equal(initialAudioPreference('true', 'chat', 'true'), false)
+  assert.equal(initialAudioPreference('false', 'live', 'false'), true)
+})
