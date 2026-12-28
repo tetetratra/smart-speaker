@@ -51,13 +51,13 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
     captureRef.current = capture
     const camera = createCameraCapture(message => sessionRef.current?.send(message), setCameraStatus)
     cameraRef.current = camera
-    const stopCaptureSources=()=>{capture.stop();camera.stop()}
+    const stopCaptureSources=()=>{capture.stop();camera.suspend()}
     const session = createVoiceSession({
       audioSource: requestedAudioSource(extensionAudio.initial, audioEnabledRef.current),
       initialVolume: volumeRef.current,
       frontendVersion: __FRONTEND_VERSION__,
       onVersionMismatch: () => window.location.reload(),
-      onEvent: event => { dispatch({ ...event, receivedAt: Date.now() }); if (event.type === 'open') { identified = undefined; identify() } },
+      onEvent: event => { dispatch({ ...event, receivedAt: Date.now() }); if (event.type === 'open') { identified = undefined; identify(); void camera.restore() } },
       onRawMessage: (message) => { capture.handle(message); camera.handle(message); onRawMessageRef.current(message) },
       onConnectionEnd: stopCaptureSources,
       beforeConnect: () => { refreshDisplayNameCookie(); refreshDeviceKeyCookie() },
@@ -70,13 +70,14 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
     }
     const identityObserver = new MutationObserver(identify)
     identityObserver.observe(document.documentElement, { subtree:true, childList:true, attributes:true, attributeFilter:['data-speaker-device-key'] })
-    const onPageHide = stopCaptureSources
+    const onPageHide = () => { capture.stop(); camera.suspend(true) }
     window.addEventListener("pagehide", onPageHide)
     session.connect()
     return () => {
       window.removeEventListener("pagehide", onPageHide)
       identityObserver.disconnect()
       extensionAudio.stop()
+      onPageHide()
       session.disconnect()
       sessionRef.current = null
       captureRef.current = null
@@ -100,7 +101,7 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   }, [utterance, speech, waitingForResponse, bubbleEvents, bubbleExpiresAt])
 
   const connect = useCallback(() => sessionRef.current?.connect(), [])
-  const disconnect = useCallback(() => sessionRef.current?.disconnect(), [])
+  const disconnect = useCallback(() => { cameraRef.current?.stop(); sessionRef.current?.disconnect() }, [])
   const selectDisplay = useCallback((name: string) => sessionRef.current?.selectDisplay(name), [])
   const setDisplayName = useCallback((name: string) => sessionRef.current?.setDisplayName(name), [])
   const startCapture = useCallback(() => { void captureRef.current?.start() }, [])
