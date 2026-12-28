@@ -94,7 +94,8 @@ func main() {
 	// サービスはグラフのコンポーネントより先に作るので、gateway だけ先に作って送り口を渡す。
 	services.Gateway = gateway.New()
 	services.Deliver = services.Gateway.Deliver
-	services.Plugins, err = buildPlugins(plugin.Deps{AppContext: ctx, Deliver: services.Deliver, Config: cfg.DecodePluginConfig, DataDir: filepath.Dir(cfg.Memory.StorePath)})
+	services.Displays = display.NewStore()
+	services.Plugins, err = buildPlugins(plugin.Deps{AppContext: ctx, Deliver: services.Deliver, Config: cfg.DecodePluginConfig, DataDir: filepath.Dir(cfg.Memory.StorePath)}, services.Displays)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -130,8 +131,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	services.Displays = display.NewStore()
-	services.ScreenCapture = screencapture.NewStore()
+	services.ScreenCapture = screencapture.NewStore(services.Displays)
 	actionStore, err := actions.New(cfg.ActionStorePath)
 	if err != nil {
 		log.Fatal(err)
@@ -399,7 +399,7 @@ func wireGraph(g *graph.Graph, s appStages) {
 }
 
 // buildPlugins は本体に組み込むプラグインを作る。並び順はツールの並び順になる。
-func buildPlugins(deps plugin.Deps) ([]plugin.Plugin, error) {
+func buildPlugins(deps plugin.Deps, displays ...*display.Store) ([]plugin.Plugin, error) {
 	switchBot, err := switchbot.New(deps)
 	if err != nil {
 		return nil, err
@@ -421,7 +421,7 @@ func buildPlugins(deps plugin.Deps) ([]plugin.Plugin, error) {
 		return nil, err
 	}
 	return []plugin.Plugin{
-		browser.New(),
+		browser.New(displays...),
 		playbackVolume,
 		switchBot,
 		claudeCode,

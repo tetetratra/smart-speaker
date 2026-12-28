@@ -17,8 +17,9 @@ async function ensureOffscreen() {
   try { await creating; } finally { creating = undefined; }
 }
 async function configure() {
-  const config = await chrome.storage.local.get({ serverURL: '', voiceEnabled: true, browserEnabled: false });
+  const config = await chrome.storage.local.get({ serverURL: '', voiceEnabled: true, browserEnabled: false, deviceKey: '' });
   if (!config.serverURL) return;
+  if (!config.deviceKey) { config.deviceKey = crypto.randomUUID(); await chrome.storage.local.set({ deviceKey: config.deviceKey }); }
   if (!config.voiceEnabled && !config.browserEnabled) {
     if (await exists()) {
       await chrome.runtime.sendMessage({ target: 'speaker-offscreen', config });
@@ -65,9 +66,9 @@ function scheduleConfigure() {
 }
 async function broadcast(state) {
   await chrome.storage.session.set({ speakerState: state });
-  const config = await chrome.storage.local.get({serverURL: '', voiceEnabled: true});
+  const config = await chrome.storage.local.get({serverURL: '', voiceEnabled: true, deviceKey: ''});
   const tabs = await chrome.tabs.query({});
-  await Promise.all(tabs.map(tab => chrome.tabs.sendMessage(tab.id, { target: 'speaker-panel', state: panelState(state, voiceAnnouncement(config, state, tab.url), config.serverURL) }).catch(() => {})));
+  await Promise.all(tabs.map(tab => chrome.tabs.sendMessage(tab.id, { target: 'speaker-panel', state: panelState(state, voiceAnnouncement(config, state, tab.url), config.serverURL, config.deviceKey) }).catch(() => {})));
 }
 async function handle(message, sender) {
   if (message.action === 'configure' && sender.url === chrome.runtime.getURL('options.html')) {
@@ -93,15 +94,15 @@ async function handle(message, sender) {
   }
   if (message.action === 'snapshot') {
     const state = (await chrome.storage.session.get('speakerState')).speakerState;
-    const config = await chrome.storage.local.get({serverURL: '', voiceEnabled: true});
+    const config = await chrome.storage.local.get({serverURL: '', voiceEnabled: true, deviceKey: ''});
     let live;
     // 保存済みの状態だけでは、Offscreen消失や設定変更を見落とす。該当タブからの要求時だけ実体を確かめる。
     if (config.voiceEnabled && sameOrigin(config.serverURL, sender.url)) {
       await configuration.catch(() => {});
       if (await exists()) live = await chrome.runtime.sendMessage({ target: 'speaker-offscreen', action: 'snapshot' }).catch(() => undefined);
     }
-    const latest = await chrome.storage.local.get({serverURL: '', voiceEnabled: true});
-    return panelState(state, voiceAnnouncement(latest, live, sender.url), latest.serverURL);
+    const latest = await chrome.storage.local.get({serverURL: '', voiceEnabled: true, deviceKey: ''});
+    return panelState(state, voiceAnnouncement(latest, live, sender.url), latest.serverURL, latest.deviceKey);
   }
   if (message.action === 'home' && sender.tab?.id) {
     const { serverURL } = await chrome.storage.local.get('serverURL');

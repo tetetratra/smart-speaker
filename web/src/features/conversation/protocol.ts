@@ -50,7 +50,10 @@ export type ConversationRecordsMessage = { type: 'conversation_records'; records
 // Display は /ws/chat に接続中の端末。active は会話の音声（マイク入力と読み上げ）を受け持っている端末、self はこの端末。
 export type Display = { name: string; active: boolean; self: boolean }
 // 接続中の端末の一覧。接続した直後と、一覧や受け持つ端末が変わるたびに届く。
-export type DisplaysMessage = { type: 'displays'; displays: Display[] }
+export type DeviceFeature = 'voice' | 'screen' | 'browser' | 'camera'
+export type DeviceEndpoint = { id: string; name: string; self: boolean; priorities: Partial<Record<DeviceFeature, number>> }
+export type DeviceRoutes = { devices: DeviceEndpoint[]; features: Record<DeviceFeature, {selected:string; active:string}> }
+export type DisplaysMessage = { type: 'displays'; displays: Display[]; device_routes?:DeviceRoutes }
 
 // WebRTC の接続に使うメッセージ。画面の状態には関わらず、peer に渡す。
 export type WebRTCSignalMessage =

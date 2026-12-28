@@ -4,8 +4,7 @@
   font-size: 12px;
   min-width: 0;
 }
-.display-select select,
-.display-select input {
+.display-select-name input {
   min-width: 0;
   min-height: 30px;
   background: var(--live-panel-soft);
@@ -24,3 +23,14 @@
 .display-select-name input {
   flex: 1;
 }
+
+.device-matrix-scroll { overflow-x: auto; max-width: 100%; }
+.device-matrix { width: 100%; border-collapse: collapse; table-layout: auto; text-align: center; font-size: 12px; }
+.device-matrix th, .device-matrix td { border-bottom: 1px solid var(--live-line); padding: 6px 3px; min-width: 52px; font-weight: 400; }
+.device-matrix th:first-child { text-align: left; min-width: 108px; white-space: nowrap; font-size: 11px; }
+.device-matrix thead th { font-weight: 600; font-size: 11px; overflow-wrap: anywhere; max-width: 110px; }
+.device-matrix thead small { display: block; color: var(--live-muted); font-size: 9px; font-weight: 400; }
+.device-matrix input[type=radio] { margin: 0; accent-color: var(--live-toggle-on); width: 17px; height: 17px; cursor: pointer; vertical-align: middle; }
+.device-matrix input[type=radio]:disabled { opacity: .32; cursor: default; }
+.device-radio { position: relative; display: inline-flex; padding: 4px 8px 5px; align-items: center; justify-content: center; }
+.device-priority { position: absolute; right: 0; bottom: 0; color: var(--live-muted); opacity: .7; font-size: 9px; line-height: 1; }

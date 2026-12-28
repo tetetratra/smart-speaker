@@ -98,8 +98,18 @@ func TestDisplaysAreRegisteredAndSelectable(t *testing.T) {
 	read(phone, []displayView{{Name: "リビング"}, {Name: "iPhone", Active: true, Self: true}})
 	read(se, []displayView{{Name: "リビング", Self: true}, {Name: "iPhone", Active: true}})
 
-	send(phone, `{"type":"select_display","name":"リビング"}`)
+	send(phone, `{"type":"select_display","name":"リビング","manual":true}`)
 	read(phone, []displayView{{Name: "リビング", Active: true}, {Name: "iPhone", Self: true}})
+	select {
+	case <-records:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	// 旧拡張による自動要求は手動選択を上書きしない。
+	send(phone, `{"type":"select_display","name":"iPhone"}`)
+	send(phone, `{"type":"set_display_name","name":"iPhone"}`)
+	read(phone, []displayView{{Name: "リビング", Active: true}, {Name: "iPhone", Self: true}})
+
 	send(phone, `{"type":"select_display","name":"存在しない端末","manual":true}`)
 	send(phone, `{"type":"select_display","name":"iPhone","manual":true}`)
 	read(phone, []displayView{{Name: "リビング"}, {Name: "iPhone", Active: true, Self: true}})
@@ -111,9 +121,14 @@ func TestDisplaysAreRegisteredAndSelectable(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	send(phone, `{"type":"select_display","name":"リビング"}`)
+	send(phone, `{"type":"select_display","name":"リビング","manual":true}`)
 	send(phone, `{"type":"set_display_name","name":" 寝室 "}`)
 	read(se, []displayView{{Name: "リビング", Active: true, Self: true}, {Name: "寝室"}})
+	select {
+	case <-records:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 	// 空の名前に戻したら、User-Agent から作った名前に戻る。
 	send(phone, `{"type":"set_display_name","name":""}`)
 	read(se, []displayView{{Name: "リビング", Active: true, Self: true}, {Name: "iPhone"}})

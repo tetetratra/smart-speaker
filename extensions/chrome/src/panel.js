@@ -41,6 +41,8 @@ import { extensionPanelID, extensionPanelProtocol, extensionVoiceLeaseMs, extens
   const render = state => {
     panel.render(state);
     renderVoice(state?.voiceStatus);
+    if (state?.voiceOrigin === location.origin && state.deviceKey) host.dataset.speakerDeviceKey = state.deviceKey;
+    else delete host.dataset.speakerDeviceKey;
   };
   const onMessage = message => {
     if (message?.target !== 'speaker-panel') return;

@@ -1,184 +1,323 @@
-// Package display は、接続中の端末の一覧と、会話の音声（マイク入力と読み上げ）を受け持つ端末を管理する。
-// 受け持つ端末は常に1台で、設定画面と AI のツールから選ぶ。選択はメモリだけに持ち、再起動で消える。
+// Package display は端末の接続、利用可能な機能と機能ごとの選択先を管理する。
 package display
 
 import (
+	"crypto/sha256"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 )
 
-// Device は接続中の端末。ConnID は /ws/chat の接続の ID で、WebRTC の PeerID と同じ値。
-type Device struct {
-	ConnID string
-	Name   string
-	// Active は、この端末が会話の音声を受け持っているか。
-	Active bool
-}
+type Feature string
 
+const (
+	Voice   Feature = "voice"
+	Screen  Feature = "screen"
+	Browser Feature = "browser"
+	Camera  Feature = "camera"
+)
+
+var features = []Feature{Voice, Screen, Browser, Camera}
+
+type Device struct {
+	ConnID, Name string
+	Active       bool
+}
+type connection struct {
+	id, key, name string
+	order         uint64
+	enabled       map[Feature]bool
+}
+type Endpoint struct {
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	Priorities map[Feature]int `json:"priorities"`
+	Self       bool            `json:"self"`
+}
+type Route struct {
+	Selected string `json:"selected"`
+	Active   string `json:"active"`
+}
+type Routes struct {
+	Devices  []Endpoint        `json:"devices"`
+	Features map[Feature]Route `json:"features"`
+}
 type Store struct {
-	mu sync.Mutex
-	// devices は接続順に並べる。最後の要素が、最後に接続した端末。
-	devices []Device
-	// selected は選ばれた端末の名前。その名前の端末が接続していない間も残し、接続したらその端末に戻す。
-	selected       string
+	mu             sync.Mutex
+	connections    []*connection
+	next           uint64
+	selected       map[Feature]string
 	activeID       string
 	activeRevision uint64
 	subscribers    map[chan struct{}]struct{}
 }
 
-func NewStore() *Store { return &Store{} }
+func NewStore() *Store { return &Store{selected: map[Feature]string{}} }
 
-// Join は接続した端末を加える。
-func (s *Store) Join(connID, name string) {
+// Register は接続を登録する。同じ端末キーの複数の通信経路は同じ端末として扱う。
+func (s *Store) Register(id, key, name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.devices = append(s.devices, Device{ConnID: connID})
-	s.claimLocked(len(s.devices)-1, name)
+	if s.findLocked(id) != nil {
+		return
+	}
+	if key == "" {
+		key = id
+	}
+	for _, c := range s.connections {
+		if c.key == key {
+			name = c.name
+			break
+		}
+	}
+	// 別端末に同じ名前がある場合は既存の命名規則で区別する。
+	if !s.hasKeyLocked(key) {
+		s.claimNameLocked(key, name)
+	}
+	s.next++
+	s.connections = append(s.connections, &connection{id: id, key: key, name: name, order: s.next, enabled: map[Feature]bool{}})
 	s.notifyLocked()
 }
 
-// Leave は切断した端末を外す。選択は残す。
-func (s *Store) Leave(connID string) {
+func (s *Store) hasKeyLocked(key string) bool {
+	for _, c := range s.connections {
+		if c.key == key {
+			return true
+		}
+	}
+	return false
+}
+func (s *Store) findLocked(id string) *connection {
+	for _, c := range s.connections {
+		if c.id == id {
+			return c
+		}
+	}
+	return nil
+}
+func (s *Store) claimNameLocked(key, name string) {
+	for _, c := range s.connections {
+		if c.key != key && c.name == name {
+			oldKey := c.key
+			for n := 2; ; n++ {
+				candidate := fmt.Sprintf("%s (%d)", name, n)
+				found := false
+				for _, d := range s.connections {
+					if d.name == candidate {
+						found = true
+						break
+					}
+				}
+				if !found {
+					for _, d := range s.connections {
+						if d.key == oldKey {
+							d.name = candidate
+						}
+					}
+					break
+				}
+			}
+		}
+	}
+}
+
+// Join は既存の音声接続の登録入口。共通ストアでは音声もひとつの機能として扱う。
+func (s *Store) Join(id, name string) { s.Register(id, "", name); s.SetAvailable(id, Voice, true) }
+func (s *Store) SetAvailable(id string, feature Feature, enabled bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if i := s.indexLocked(connID); i >= 0 {
-		s.devices = append(s.devices[:i], s.devices[i+1:]...)
+	if c := s.findLocked(id); c != nil && c.enabled[feature] != enabled {
+		c.enabled[feature] = enabled
+		s.notifyLocked()
+	}
+}
+func (s *Store) Leave(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, c := range s.connections {
+		if c.id == id {
+			s.connections = append(s.connections[:i], s.connections[i+1:]...)
+			s.notifyLocked()
+			return
+		}
+	}
+}
+func (s *Store) Rename(id, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.findLocked(id); c != nil {
+		s.claimNameLocked(c.key, name)
+		for _, d := range s.connections {
+			if d.key == c.key {
+				d.name = name
+			}
+		}
 		s.notifyLocked()
 	}
 }
 
-// Rename は端末の名前を替える。選ばれていた端末なら、選択も新しい名前に付け替える。
-func (s *Store) Rename(connID, name string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.indexLocked(connID)
-	if i < 0 {
+// Identify は同一Chromeのページと拡張の接続に共通のキーが判明した時に統合する。
+func (s *Store) Identify(id, key string) {
+	if key == "" {
 		return
 	}
-	if s.devices[i].Name == s.selected {
-		s.selected = name
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.findLocked(id)
+	if c == nil || c.key == key {
+		return
 	}
-	s.claimLocked(i, name)
+	old := c.key
+	for _, d := range s.connections {
+		if d.key == key {
+			c.name = d.name
+			break
+		}
+	}
+	c.key = key
+	// 同じ機能の選択が移動先でも有効な場合は維持する。
+	for f, k := range s.selected {
+		if k == old && c.enabled[f] {
+			s.selected[f] = key
+		}
+	}
 	s.notifyLocked()
 }
-
-// Select は、会話の音声を受け持つ端末を名前で選ぶ。接続中の端末の名前でなければエラーを返す。
 func (s *Store) Select(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.indexByNameLocked(name) < 0 {
-		names := make([]string, 0, len(s.devices))
-		for _, d := range s.devices {
-			names = append(names, d.Name)
+	for _, c := range s.connections {
+		if c.name == name && c.enabled[Voice] {
+			s.selected[Voice] = c.key
+			s.notifyLocked()
+			return nil
 		}
-		return fmt.Errorf("接続中の端末に「%s」はありません。接続中の端末: %s", name, strings.Join(names, "、"))
 	}
-	s.selected = name
+	return fmt.Errorf("接続中の音声端末に「%s」はありません", name)
+}
+
+// SelectFeature は空文字なら自動、公開IDならその機能を提供中の端末を選択する。
+func (s *Store) SelectFeature(f Feature, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	valid := false
+	for _, candidate := range features {
+		if f == candidate {
+			valid = true
+			break
+		}
+	}
+	if !valid {
+		return fmt.Errorf("未対応の端末機能: %s", f)
+	}
+	key := ""
+	if id != "" {
+		for _, c := range s.connections {
+			if publicID(c.key) == id && c.enabled[f] {
+				key = c.key
+				break
+			}
+		}
+		if key == "" {
+			return fmt.Errorf("選択した端末で機能を利用できません")
+		}
+	}
+	if s.selected == nil {
+		s.selected = map[Feature]string{}
+	}
+	s.selected[f] = key
 	s.notifyLocked()
 	return nil
 }
-
-// Active は、会話の音声を受け持つ端末の ConnID を返す。
-// 選ばれた端末が接続していればその端末、していなければ最後に接続した端末。誰もいなければ空。
-func (s *Store) Active() string {
+func (s *Store) resolveLocked(f Feature, key string) *connection {
+	var found *connection
+	for _, c := range s.connections {
+		if c.enabled[f] && (key == "" || key == c.key) && (found == nil || c.order > found.order) {
+			found = c
+		}
+	}
+	return found
+}
+func (s *Store) Resolve(f Feature) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.activeLocked()
+	if c := s.resolveLocked(f, s.selected[f]); c != nil {
+		return c.id
+	}
+	return ""
 }
-
-// ActiveSelection は、音声の受け持ちが替わった回数と現在の接続IDをまとめて返す。
-// いったん別の端末になってから戻った場合も、切替前の音声の確認は再利用しない。
+func (s *Store) Active() string { return s.Resolve(Voice) }
 func (s *Store) ActiveSelection() (string, uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.activeID, s.activeRevision
 }
-
-// Snapshot は接続中の端末を接続順に返す。
 func (s *Store) Snapshot() []Device {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	active := s.activeLocked()
-	out := make([]Device, len(s.devices))
-	for i, d := range s.devices {
-		d.Active = d.ConnID == active
-		out[i] = d
+	out := []Device{}
+	for _, c := range s.connections {
+		if c.enabled[Voice] && s.resolveLocked(Voice, c.key) == c {
+			out = append(out, Device{ConnID: c.id, Name: c.name, Active: c.id == s.activeID})
+		}
 	}
 	return out
 }
-
-// Subscribe は一覧と選択の変更を通知する。通知が重なった場合はまとめ、受信側で Snapshot を読み直す。
+func (s *Store) Routes(self string) Routes {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := Routes{Devices: []Endpoint{}, Features: map[Feature]Route{}}
+	indices := map[string]int{}
+	selfConn := s.findLocked(self)
+	for _, c := range s.connections {
+		if _, ok := indices[c.key]; !ok {
+			indices[c.key] = len(r.Devices)
+			r.Devices = append(r.Devices, Endpoint{ID: publicID(c.key), Name: c.name, Priorities: map[Feature]int{}, Self: selfConn != nil && selfConn.key == c.key})
+		}
+	}
+	for _, f := range features {
+		ranked := []*connection{}
+		for _, c := range s.connections {
+			if c.enabled[f] && s.resolveLocked(f, c.key) == c {
+				ranked = append(ranked, c)
+			}
+		}
+		sort.Slice(ranked, func(i, j int) bool { return ranked[i].order > ranked[j].order })
+		for i, c := range ranked {
+			r.Devices[indices[c.key]].Priorities[f] = i + 1
+		}
+		route := Route{Selected: publicID(s.selected[f])}
+		if c := s.resolveLocked(f, s.selected[f]); c != nil {
+			route.Active = publicID(c.key)
+		}
+		r.Features[f] = route
+	}
+	return r
+}
 func (s *Store) Subscribe() (<-chan struct{}, func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.subscribers == nil {
-		s.subscribers = make(map[chan struct{}]struct{})
+		s.subscribers = map[chan struct{}]struct{}{}
 	}
 	changed := make(chan struct{}, 1)
 	s.subscribers[changed] = struct{}{}
-	return changed, func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		delete(s.subscribers, changed)
-	}
+	return changed, func() { s.mu.Lock(); defer s.mu.Unlock(); delete(s.subscribers, changed) }
 }
-
-func (s *Store) activeLocked() string {
-	if i := s.indexByNameLocked(s.selected); i >= 0 {
-		return s.devices[i].ConnID
-	}
-	if len(s.devices) == 0 {
-		return ""
-	}
-	return s.devices[len(s.devices)-1].ConnID
-}
-
-// claimLocked は i 番目の端末に name を付ける。ほかの端末が同じ名前なら、その端末に番号を付け直す。
-// 後から名乗った接続に元の名前を渡すのは、切断に気づけていない古い接続が残っていても、選択を新しい接続に付けるため。
-func (s *Store) claimLocked(i int, name string) {
-	s.devices[i].Name = name
-	for j := range s.devices {
-		if j != i && s.devices[j].Name == name {
-			s.devices[j].Name = s.freeNameLocked(name)
-		}
-	}
-}
-
-// freeNameLocked は「name (2)」「name (3)」…のうち、まだ使われていない最初の名前を返す。
-func (s *Store) freeNameLocked(name string) string {
-	for n := 2; ; n++ {
-		candidate := fmt.Sprintf("%s (%d)", name, n)
-		if s.indexByNameLocked(candidate) < 0 {
-			return candidate
-		}
-	}
-}
-
-func (s *Store) indexLocked(connID string) int {
-	for i, d := range s.devices {
-		if d.ConnID == connID {
-			return i
-		}
-	}
-	return -1
-}
-
-func (s *Store) indexByNameLocked(name string) int {
-	if name == "" {
-		return -1
-	}
-	for i, d := range s.devices {
-		if d.Name == name {
-			return i
-		}
-	}
-	return -1
-}
-
 func (s *Store) notifyLocked() {
-	if current := s.activeLocked(); current != s.activeID {
-		s.activeID = current
+	// 手動選択中の機能が利用不能になったら自動へ戻す。再接続で手動に戻さない。
+	for f, key := range s.selected {
+		if key != "" && s.resolveLocked(f, key) == nil {
+			delete(s.selected, f)
+		}
+	}
+	voice := ""
+	if c := s.resolveLocked(Voice, s.selected[Voice]); c != nil {
+		voice = c.id
+	}
+	if voice != s.activeID {
+		s.activeID = voice
 		s.activeRevision++
 	}
 	for changed := range s.subscribers {
@@ -189,8 +328,14 @@ func (s *Store) notifyLocked() {
 	}
 }
 
-// NameFromUserAgent は、名前を登録していない端末の名前を User-Agent から作る。
-// iPhone 同士のように同じ名前になる端末は、Store が番号を付けて見分ける。
+// 公開する選択IDと、同一プロファイルを識別するランダムなキーは分ける。
+// 選択画面から他端末のキーを取得し、その端末として登録することはできない。
+func publicID(key string) string {
+	if key == "" {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+}
 func NameFromUserAgent(userAgent string) string {
 	for _, name := range []string{"iPhone", "iPad", "Android", "Mac", "Windows", "Linux"} {
 		if strings.Contains(userAgent, name) {

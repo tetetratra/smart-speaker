@@ -30,7 +30,7 @@ function update(event) {
   publish();
 }
 function configure(config) {
-  const moved = current.serverURL !== config.serverURL;
+  const moved = current.serverURL !== config.serverURL || current.deviceKey !== config.deviceKey;
   if (moved || !config.voiceEnabled) {
     session?.disconnect();
     session = undefined;
@@ -41,7 +41,7 @@ function configure(config) {
   current = config;
   setServer(config.serverURL);
   if (config.voiceEnabled && !session) {
-    session = createVoiceSession({ initialVolume: 0.6, frontendVersion: '', retryDelay,
+    session = createVoiceSession({ initialVolume: 0.6, frontendVersion: '', retryDelay, deviceKey: config.deviceKey,
       onVersionMismatch() {}, onEvent(event) {
         update(event);
         if (event.type === 'open') void fetch(new URL('/api/wake-mode/wake', serverURL), { method: 'POST' }).catch(console.error);
@@ -57,6 +57,7 @@ function configure(config) {
   if (config.browserEnabled && !control) {
     const url = new URL('/ws/browser', serverURL);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.searchParams.set('device_key',config.deviceKey);
     const socket = createSocket(url.href, { retryDelay, onClose() { controlIdentity = undefined; }, onMessage(request) {
       if (request.type === 'browser_ready') { controlIdentity = request.connection; return; }
       if (request.type !== 'browser_request') return;

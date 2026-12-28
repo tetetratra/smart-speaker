@@ -84,7 +84,7 @@ docker compose up --build
 │   │   ├── actions/               # 自作アクションの管理と実行
 │   │   ├── aiusage/               # AI利用量と推定費用の計測・集計
 │   │   ├── conversation/          # 会話の投稿、共有履歴のAPI、会話履歴の検索
-│   │   ├── display/               # 接続中の端末と会話端末の管理
+│   │   ├── display/               # 接続中の端末と機能ごとの選択先の管理
 │   │   ├── events/                # 外部HTTPのイベント受信・会話へのイベント発行
 │   │   ├── generation/            # 応答世代の管理
 │   │   ├── historyimage/          # 履歴の添付画像の再利用
@@ -168,7 +168,7 @@ flowchart LR
         pauseStore[("playbackpause<br/>読み上げの一時停止")]
         wakeModeStore[("wakemode<br/>まどろみモード")]
         ttsSelectionStore[("tts.Selector<br/>使う音声合成（tts.json）")]
-        displayStore[("display<br/>接続中の端末・会話する端末（メモリのみ）")]
+        displayStore[("display<br/>接続端末・利用可能な機能・機能ごとの選択（メモリのみ）")]
     end
 
     generationFilter("generation.AttachFilter<br/>古い世代の応答を捨てるフック")
@@ -221,7 +221,9 @@ flowchart LR
     clock -->|"DozeAction<br/>会話が途切れたら、まどろみに戻す"| wakeModeStore
     ttsSelectionStore -.->|"使う音声合成"| ttsNode
     browser <-.->|"参照・切替"| ttsSelectionStore
-    chat <-.->|"端末の登録・一覧の配信・画面からの選択"| displayStore
+    chat <-.->|"端末の登録・利用可能な機能・選択"| displayStore
+    capture["screencapture<br/>画面キャプチャ"] -.->|"共有許可・取得先"| displayStore
+    browserControl["browser<br/>Chrome操作"] -.->|"操作可否・操作先"| displayStore
     rtIn -.->|"会話する端末の音声だけ送る<br/>替わったら未確定の音声を捨てる"| displayStore
     output -.->|"会話する端末にだけ送る"| displayStore
 ```
@@ -363,7 +365,7 @@ flowchart LR
     memoryStore[("memory<br/>長期メモリ")]
     wakeModeStore[("wakemode<br/>まどろみモード")]
     ttsSelectionStore[("tts.Selector<br/>使う音声合成（tts.json）")]
-    displayStore[("display<br/>接続中の端末・会話する端末（メモリのみ）")]
+    displayStore[("display<br/>接続端末・利用可能な機能・機能ごとの選択（メモリのみ）")]
     themeStore[("theme<br/>画面の色（ライト・ダーク）")]
     volumeStore[("【再生音量】<br/>playbackvolume<br/>全端末の再生音量")]
     scheduleStore[("schedules<br/>スケジュール")]
@@ -470,7 +472,7 @@ flowchart LR
     volume -->|"PlaybackVolumeLevel<br/>再生音量の段階"| settings
     volume -->|"playbackVolumeGains<br/>再生音量の倍率"| voice
 
-    socket <==>|"ServerMessage<br/>会話の記録・読み上げの進み・音声接続の取り決め<br/>displays・select_display・set_display_name<br/>端末の一覧・会話する端末の選択・この端末の名前<br/>（名前は cookie に保存し、接続時にも送る）"| chat
+    socket <==>|"ServerMessage<br/>会話の記録・読み上げの進み・音声接続の取り決め<br/>displays・select_device・select_display・set_display_name<br/>端末一覧・機能ごとの選択・この端末の名前<br/>（名前は cookie に保存し、接続時にも送る）"| chat
     peer <==>|"マイク音声・応答音声"| rtc
     peer & player -->|"最後の音声の受信・再生完了を確認"| session
     session -->|"playback_ack<br/>再生完了を知らせる"| socket

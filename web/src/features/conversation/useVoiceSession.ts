@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { createVoiceSession, type VoiceSession } from './voiceSession'
 import { initialSessionState, sessionReducer, type SessionState } from './sessionReducer'
-import { refreshDisplayNameCookie } from '../display/displayName'
+import { readDisplayName, refreshDisplayNameCookie, refreshDeviceKeyCookie } from '../display/displayName'
 import { requestedAudioSource, watchExtensionAudio, type AudioSource } from './extensionAudio'
 import { createScreenCapture, safariCaptureSupported, type CaptureStatus } from '../screencapture/capture'
 
@@ -49,17 +49,25 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
       initialVolume: volumeRef.current,
       frontendVersion: __FRONTEND_VERSION__,
       onVersionMismatch: () => window.location.reload(),
-      onEvent: event => dispatch({ ...event, receivedAt: Date.now() }),
+      onEvent: event => { dispatch({ ...event, receivedAt: Date.now() }); if (event.type === 'open') { identified = undefined; identify() } },
       onRawMessage: (message) => { capture.handle(message); onRawMessageRef.current(message) },
       onConnectionEnd: () => capture.stop(),
-      beforeConnect: refreshDisplayNameCookie,
+      beforeConnect: () => { refreshDisplayNameCookie(); refreshDeviceKeyCookie() },
     })
     sessionRef.current = session
+    let identified: string | undefined
+    const identify = () => {
+      const key = document.getElementById('smart-speaker-extension')?.dataset.speakerDeviceKey
+      if (key && key !== identified) { identified = key; session.send({ type: 'identify_device', device_id: key, name: readDisplayName() }) }
+    }
+    const identityObserver = new MutationObserver(identify)
+    identityObserver.observe(document.documentElement, { subtree:true, childList:true, attributes:true, attributeFilter:['data-speaker-device-key'] })
     const onPageHide = () => capture.stop()
     window.addEventListener("pagehide", onPageHide)
     session.connect()
     return () => {
       window.removeEventListener("pagehide", onPageHide)
+      identityObserver.disconnect()
       extensionAudio.stop()
       session.disconnect()
       sessionRef.current = null

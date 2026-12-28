@@ -178,7 +178,7 @@ test('接続を試みるたびに beforeConnect を呼び、端末の選択と�
   } finally { env.restore() }
 })
 
-test('自分が端末一覧に載ったとき一度だけ選び、後から他端末へ切り替えられても奪い返さない', () => {
+test('接続や再接続でサーバーの手動選択を上書きしない', () => {
   const env = setup()
   try {
     const session = createVoiceSession({ initialVolume: 1, frontendVersion: 'test-version', onVersionMismatch: () => {}, onEvent: () => {}, onRawMessage: () => {} })
@@ -190,12 +190,12 @@ test('自分が端末一覧に載ったとき一度だけ選び、後から他�
     const own = { type: 'displays', displays: [{ name: 'この端末', self: true, active: false }] }
     socket.receive(own)
     socket.receive(own)
-    assert.deepEqual(socket.sent, [{ type: 'select_display', name: 'この端末' }])
+    assert.deepEqual(socket.sent, [])
     socket.close()
     env.timers[0].fn()
     env.sockets[1].open()
     env.sockets[1].receive(own)
-    assert.deepEqual(env.sockets[1].sent, [{ type: 'select_display', name: 'この端末' }])
+    assert.deepEqual(env.sockets[1].sent, [])
     session.disconnect()
   } finally { env.restore() }
 })
@@ -414,7 +414,7 @@ test('拡張へ委譲するページはWS・表示を保ち、マイクもpeer�
   } finally { session.disconnect(); env.restore() }
 })
 
-test('判定後に通常へ戻ると同じWSでpeerを一度だけ開始し、従来の自動選択を行う', async () => {
+test('判定後に通常へ戻ると同じWSでpeerを一度だけ開始し、選択はサーバーに任せる', async () => {
   const env = setup()
   let state = initialSessionState()
   const session = createVoiceSession({ initialVolume:1,audioSource:'checking',frontendVersion:'test-version',onVersionMismatch(){},
@@ -430,7 +430,7 @@ test('判定後に通常へ戻ると同じWSでpeerを一度だけ開始し、�
     await flush()
     socket.receive({type:'displays',displays:[{name:'別端末',active:true,self:false},{name:'自分',active:false,self:true}]})
     socket.receive({type:'displays',displays:[{name:'別端末',active:true,self:false},{name:'自分',active:false,self:true}]})
-    assert.deepEqual(socket.sent,[{type:'webrtc.offer',sdp:'offer-sdp'},{type:'select_display',name:'自分'}])
+    assert.deepEqual(socket.sent,[{type:'webrtc.offer',sdp:'offer-sdp'}])
     env.peers[0].state('connected')
     assert.equal(state.audioConnection,'online')
     assert.equal(state.audioSource,'local')
@@ -465,7 +465,7 @@ test('後から拡張が利用できたら旧端末を切断し、表示WSのみ
     assert.equal(env.microphones.length,2)
     env.microphones[1].resolve(env.stream(2));await flush()
     display.receive({type:'displays',displays:[{name:'拡張',active:true,self:false},{name:'Web',active:false,self:true}]})
-    assert.deepEqual(display.sent,[{type:'webrtc.offer',sdp:'offer-sdp'},{type:'select_display',name:'Web'}])
+    assert.deepEqual(display.sent,[{type:'webrtc.offer',sdp:'offer-sdp'}])
     session.disconnect()
     session.setAudioSource('extension')
     session.setAudioSource('local')
@@ -584,7 +584,7 @@ test('12時間の音声担当切替とタイマー遅延を経ても古い吹き
   }
 })
 
-test('表示専用から明示的に音声ONにしたときだけ端末を選び、OFFでマイクを止める', async () => {
+test('表示専用から明示的に音声ONにしたときだけpeerを開始し、OFFでマイクを止める', async () => {
   const env = setup()
   let state = initialSessionState()
   const session = createVoiceSession({ initialVolume: 1, audioSource: 'disabled', frontendVersion: 'test-version',
@@ -602,7 +602,7 @@ test('表示専用から明示的に音声ONにしたときだけ端末を選び
     env.microphones[0].resolve(env.stream(1))
     await flush()
     display.receive({ type: 'displays', displays: [{ name: '別端末', active: true, self: false }, { name: 'Web', active: false, self: true }] })
-    assert.deepEqual(display.sent, [{ type: 'webrtc.offer', sdp: 'offer-sdp' }, { type: 'select_display', name: 'Web' }])
+    assert.deepEqual(display.sent, [{ type: 'webrtc.offer', sdp: 'offer-sdp' }])
     session.setAudioSource('disabled')
     assert.deepEqual(env.stoppedTracks, [1])
     assert.equal(display.readyState, 3)

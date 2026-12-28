@@ -3,7 +3,7 @@ import { createSocket, type Socket } from '../../shared/socket.ts'
 import { createAudioPlayer, type AudioPlayer } from './audioPlayer.ts'
 import { createPeer, type Peer } from './peer.ts'
 import { observePlaybackEnd } from './playbackCompletion.ts'
-import { isWebRTCSignal, type Display } from './protocol.ts'
+import { isWebRTCSignal } from './protocol.ts'
 import type { SessionEvent } from './sessionReducer.ts'
 import type { AudioSource } from './extensionAudio.ts'
 
@@ -41,6 +41,7 @@ export function createVoiceSession(options: {
   // 常時稼働する利用者は、既定の10回制限の代わりに再試行間隔を指定できる。
   retryDelay?: (attempt: number) => number | undefined
   beforeConnect?: () => void
+  deviceKey?: string
   onConnectionEnd?: () => void
 }): VoiceSession {
   const retryDelay = options.retryDelay ?? ((attempt: number) => attempt > reconnectMaxAttempts ? undefined : reconnectInitialDelayMs * 2 ** (attempt - 1))
@@ -119,11 +120,10 @@ export function createVoiceSession(options: {
       options.onConnectionEnd?.()
       socket?.close()
       stopPeer()
-      // 接続ごとに一度だけ選ぶ。他端末へ切り替えられた後は奪い返さない。
-      let selectSelf = true
-      const current: Socket = createSocket(wsURL('/ws/chat'), {
+      const url = new URL(wsURL('/ws/chat'))
+      if (options.deviceKey) url.searchParams.set('device_key', options.deviceKey)
+      const current: Socket = createSocket(url.href, {
         onConnecting: () => {
-          selectSelf = true
           versionChecked = false
           audioStarted = false
           peerRetryAttempt = 0
@@ -145,13 +145,6 @@ export function createVoiceSession(options: {
             onEvent({ type: 'open' })
             if (audioSource === 'local') startPeer(current)
             return
-          }
-          if (audioSource === 'local' && audioStarted && selectSelf && message?.type === 'displays' && Array.isArray(message.displays)) {
-            const self = (message.displays as Display[]).find((display) => display.self)
-            if (self) {
-              selectSelf = false
-              if (!self.active) current.send({ type: 'select_display', name: self.name })
-            }
           }
           if (message?.type === 'playback_stop') stopObservingPlayback()
           if (message?.type === 'playback_marker') {

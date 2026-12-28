@@ -27,8 +27,12 @@ export function App() {
   const lastAppScreen = useRef<'live' | 'chat'>('live')
   const appScreen = screen === 'live' || screen === 'chat'
   if (screen === 'live' || screen === 'chat') lastAppScreen.current = screen
-  // 表示専用画面ではWebSocketだけを維持し、音声接続はアプリ画面に限る。
-  const audioEnabled = screen === 'live'
+  // アプリから開いた設定では現在の音声接続を維持し、自端末の選択も可能にする。
+  // チャットや他の画面から開いた設定、設定URLの直接表示では音声接続を新たに開始しない。
+  const appAudio = useRef(false)
+  if (screen === 'live') appAudio.current = true
+  else if (screen !== 'settings') appAudio.current = false
+  const audioEnabled = screen === 'live' || (screen === 'settings' && appAudio.current)
   const menuScrollLeft = useRef(0)
   const { listen, receive } = useMessageListeners()
   const voice = useVoiceSession(playbackVolumeGains[defaultPlaybackVolumeLevel], receive, audioEnabled)
@@ -61,8 +65,6 @@ export function App() {
       {screen === 'settings' && (
         <SettingsScreen
           connection={voice.state.connection}
-          audioConnection={voice.state.audioConnection}
-          audioSource={voice.state.audioSource}
           captureStatus={voice.captureStatus}
           onStartCapture={voice.startCapture}
           onStopCapture={voice.stopCapture}
@@ -75,7 +77,9 @@ export function App() {
           wakeMode={wakeMode}
           theme={theme}
           displays={voice.state.displays}
-          onSelectDisplay={voice.selectDisplay}
+          deviceRoutes={voice.state.deviceRoutes}
+          deviceSelectionError={voice.state.deviceSelectionError}
+          onSelectDevice={(feature, id) => voice.send({type:"select_device",feature,device_id:id})}
           onRenameDisplay={voice.setDisplayName}
           playbackVolumeLevel={playbackVolumeLevel}
           onPlaybackVolumeChange={setPlaybackVolumeLevel}

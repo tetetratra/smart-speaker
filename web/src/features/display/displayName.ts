@@ -39,3 +39,10 @@ export function refreshDisplayNameCookie() {
   const name = readDisplayName()
   if (name) saveDisplayName(name)
 }
+
+// 接続セッションをブラウザプロファイル単位でまとめるための識別子。
+export function refreshDeviceKeyCookie() {
+  const key = document.cookie.split(';').map(part => part.trim()).find(part => part.startsWith('device_key='))?.slice(11)
+  const value = key || (typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (crypto.getRandomValues(new Uint8Array(1))[0] & (c === 'x' ? 15 : 3) | (c === 'y' ? 8 : 0)).toString(16)))
+  document.cookie = `device_key=${value}; path=/; max-age=${maxAgeSeconds}; SameSite=Lax`
+}
