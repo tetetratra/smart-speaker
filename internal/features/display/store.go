@@ -270,7 +270,9 @@ func (s *Store) Routes(self string) Routes {
 	r := Routes{Devices: []Endpoint{}, Features: map[Feature]Route{}}
 	indices := map[string]int{}
 	selfConn := s.findLocked(self)
-	for _, c := range s.connections {
+	// 接続は登録順に追加される。同一端末の最新の接続からたどって列を並べる。
+	for i := len(s.connections) - 1; i >= 0; i-- {
+		c := s.connections[i]
 		if _, ok := indices[c.key]; !ok {
 			indices[c.key] = len(r.Devices)
 			r.Devices = append(r.Devices, Endpoint{ID: publicID(c.key), Name: c.name, Priorities: map[Feature]int{}, Self: selfConn != nil && selfConn.key == c.key})
