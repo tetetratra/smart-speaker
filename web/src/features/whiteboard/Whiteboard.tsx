@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useLayoutEffect, useMemo, useRef } from 'react'
 import type { ThemeMode } from '../theme/useTheme'
 import type { WhiteboardBlocks, WhiteboardState } from './useWhiteboard'
 import { groupBoardBlocks } from './boardGroups'
+import { boardScrollPosition, type BoardScrollState } from './boardScroll'
 import './Whiteboard.css'
 
 const BlockKitBoard = lazy(() => import('./BlockKitBoard'))
@@ -20,15 +21,32 @@ export function Whiteboard({ board, theme, label }: { board: WhiteboardState; th
   const content = useRef<HTMLDivElement>(null)
   const latest = useRef<HTMLElement>(null)
   const previousRevision = useRef<number>()
-  const following = useRef(true)
-  const followMode = useRef<ScrollBehavior>('auto')
+  const scrollState = useRef<BoardScrollState>({ following: true, behavior: 'auto' })
   const historyIds = history?.map(entry => entry.id).join('\0')
-  const seekLatest = (behavior: ScrollBehavior) => {
+  const latestOffset = () => {
     const element = frame.current
     const page = latest.current
-    if (!element || !page) return
+    if (!element || !page || element.clientHeight === 0) return undefined
     const padding = parseFloat(getComputedStyle(element).paddingTop) || 0
-    element.scrollTo({ top: Math.max(0, page.offsetTop - padding), behavior })
+    return Math.max(0, Math.min(page.offsetTop - padding, element.scrollHeight - element.clientHeight))
+  }
+  const seekLatest = (behavior: ScrollBehavior) => {
+    const element = frame.current
+    const top = latestOffset()
+    if (!element || top === undefined) return
+    const current = scrollState.current
+    const moving = current.behavior === 'smooth' && current.target === top
+    const reached = Math.abs(element.scrollTop - top) <= 1
+    scrollState.current = { following: true, behavior: reached ? 'auto' : behavior, target: top }
+    // 同じ目標に移動中ならアニメーションを始め直さない。
+    if (!reached && !(moving && behavior === 'smooth')) element.scrollTo({ top, behavior })
+  }
+  const stopAutomaticScroll = () => {
+    const element = frame.current
+    if (!element || scrollState.current.behavior !== 'smooth') return
+    // 利用者が操作を始めたらアニメーションの途中位置で止める。
+    scrollState.current = { following: false, behavior: 'auto' }
+    element.scrollTo({ top: element.scrollTop, behavior: 'auto' })
   }
   useLayoutEffect(() => {
     const element = frame.current
@@ -36,9 +54,12 @@ export function Whiteboard({ board, theme, label }: { board: WhiteboardState; th
     const resize = () => {
       const style = getComputedStyle(element)
       const height = element.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0)
-      if (height <= 0) return
+      if (height <= 0) {
+        if (scrollState.current.following) scrollState.current = { following: true, behavior: 'auto' }
+        return
+      }
       element.style.setProperty('--board-page-height', `${height}px`)
-      if (following.current && latest.current) seekLatest(followMode.current)
+      if (scrollState.current.following && latest.current) seekLatest(scrollState.current.behavior)
     }
     const observer = new ResizeObserver(resize)
     resize()
@@ -46,6 +67,7 @@ export function Whiteboard({ board, theme, label }: { board: WhiteboardState; th
     // 過去のボードは内容に応じた高さになる。遅延読み込みや画像の描画後も、
     // 最新を見ている間だけ新しい位置に追従する。
     if (content.current) observer.observe(content.current)
+    if (latest.current) observer.observe(latest.current)
     return () => observer.disconnect()
   }, [])
   useLayoutEffect(() => {
@@ -56,23 +78,33 @@ export function Whiteboard({ board, theme, label }: { board: WhiteboardState; th
     const previous = previousRevision.current
     previousRevision.current = revision
     const updated = previous !== undefined && previous !== 0 && previous !== revision
-    if (updated || following.current) {
-      following.current = true
+    if (updated) {
+      // チャットのボードを折りたたんでいる間の更新も、次回表示時は最新へ移動する。
+      scrollState.current = { following: true, behavior: 'auto' }
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      followMode.current = updated && !reducedMotion ? 'smooth' : 'auto'
-      seekLatest(followMode.current)
+      seekLatest(reducedMotion ? 'auto' : 'smooth')
+    } else if (scrollState.current.following) {
+      seekLatest(scrollState.current.behavior)
     }
   }, [revision, historyIds])
   return <div className={`live-board live-block-board${history ? ' live-board-history' : ''}`} aria-label={label} ref={frame}
     tabIndex={blocks.length > 0 || !!history?.length ? 0 : -1} data-remote-scroll
+    onWheel={history ? event => {
+      if (event.deltaY !== 0) stopAutomaticScroll()
+    } : undefined}
+    onPointerDown={history ? event => {
+      // ボードをタップするだけでは止めない。スクロールバーを操作する場合だけ停止する。
+      const element = event.currentTarget
+      if (event.target === element && event.nativeEvent.offsetX >= element.clientLeft + element.clientWidth) stopAutomaticScroll()
+    } : undefined}
+    onTouchMove={history ? stopAutomaticScroll : undefined}
+    onKeyDownCapture={history ? event => {
+      if (event.target === event.currentTarget && ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) stopAutomaticScroll()
+    } : undefined}
     onScroll={history ? () => {
       const element = frame.current
-      const page = latest.current
-      if (element && page) {
-        const offset = Math.max(0, page.offsetTop - (parseFloat(getComputedStyle(element).paddingTop) || 0))
-        following.current = Math.abs(element.scrollTop - offset) <= 32
-        if (following.current) followMode.current = 'auto'
-      }
+      const top = latestOffset()
+      if (element && top !== undefined) scrollState.current = boardScrollPosition(scrollState.current, element.scrollTop, top)
     } : undefined}>
     {history ? <div ref={content}>
       {history.map(entry => <section key={entry.id} className="live-board-page" aria-label="以前のホワイトボード">
