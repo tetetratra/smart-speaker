@@ -47,7 +47,7 @@ func TestManualExecutionUsesCommonRuntimeAndHistory(t *testing.T) {
 	if r := req("POST", a.ID, `{"text":"確認"}`); r.Code != 200 || !strings.Contains(r.Body.String(), `"text":"確認"`) {
 		t.Fatal(r.Code, r.Body.String())
 	}
-	if len(*records) != 2 || (*records)[0].Source != a.Name || (*records)[1].Source != "screen_operation" {
+	if len(*records) != 2 || (*records)[0].Source != a.Name || (*records)[0].UserAlreadyKnows || (*records)[1].Source != "screen_operation" {
 		t.Fatal(*records)
 	}
 	for _, rec := range *records {
@@ -139,5 +139,36 @@ func TestManualDeliveryFailureIsNotMaskedByParentAction(t *testing.T) {
 	}
 	if _, err := runtime.ExecuteManual(context.Background(), a.ID, map[string]any{"text": "確認"}); err == nil || !strings.Contains(err.Error(), "履歴の送信失敗") {
 		t.Fatal(err)
+	}
+}
+
+func TestManualNestedActionsOnlyDisplayRoot(t *testing.T) {
+	runtime, _, records := setup(t)
+	if _, err := runtime.Store.Save("", spec("nested_note", `return set_whiteboard({content:args.text});`, false)); err != nil {
+		t.Fatal(err)
+	}
+	parent, err := runtime.Store.Save("", spec("parent_note", `return nested_note(args);`, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"確認", ""} {
+		*records = nil
+		_, err = runtime.ExecuteManual(t.Context(), parent.ID, map[string]any{"text": text})
+		if (err != nil) != (text == "") {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, record := range *records {
+			if record.Role != types.RoleTool {
+				continue
+			}
+			names = append(names, record.Source)
+			if record.UserAlreadyKnows != (record.Source != parent.Name) {
+				t.Fatal(record)
+			}
+		}
+		if !reflect.DeepEqual(names, []string{"set_whiteboard", "nested_note", "parent_note"}) {
+			t.Fatal(names)
+		}
 	}
 }
