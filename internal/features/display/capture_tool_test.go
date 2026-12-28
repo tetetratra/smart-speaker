@@ -20,15 +20,14 @@ func TestCaptureDeviceToolsListSelectAndKeepOtherRoutes(t *testing.T) {
 	s.SetAvailable("audio", Voice, true)
 	s.SetAvailable("audio", Browser, true)
 	ctx := execution.WithUserInitiated(t.Context())
-	list := &CaptureDeviceTool{Store: s, ReadOnly: true}
-	selectTool := &CaptureDeviceTool{Store: s}
 	getRoute := func(feature Feature, selected, active any, devices int) {
 		t.Helper()
+		list := &CaptureDeviceTool{Store: s, Feature: feature, ReadOnly: true}
 		r, err := list.Run(t.Context(), map[string]any{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		route := r[string(feature)].(map[string]any)
+		route := r
 		if !reflect.DeepEqual(route["selected"], selected) || !reflect.DeepEqual(route["active"], active) || len(route["devices"].([]map[string]any)) != devices {
 			t.Fatal(route)
 		}
@@ -36,7 +35,8 @@ func TestCaptureDeviceToolsListSelectAndKeepOtherRoutes(t *testing.T) {
 	getRoute(Camera, nil, "iPad", 2)
 	getRoute(Screen, nil, "iPad", 2)
 	for _, feature := range []Feature{Camera, Screen} {
-		if _, err := selectTool.Run(ctx, map[string]any{"feature": string(feature), "name": "iPhone"}); err != nil {
+		selectTool := &CaptureDeviceTool{Store: s, Feature: feature}
+		if _, err := selectTool.Run(ctx, map[string]any{"name": "iPhone"}); err != nil {
 			t.Fatal(err)
 		}
 		getRoute(feature, "iPhone", "iPhone", 2)
@@ -48,7 +48,8 @@ func TestCaptureDeviceToolsListSelectAndKeepOtherRoutes(t *testing.T) {
 		}
 	}
 	// 画面だけを自動に戻す。カメラはそのまま。
-	if _, err := selectTool.Run(ctx, map[string]any{"feature": "screen", "name": nil}); err != nil {
+	selectTool := &CaptureDeviceTool{Store: s, Feature: Screen}
+	if _, err := selectTool.Run(ctx, map[string]any{"name": nil}); err != nil {
 		t.Fatal(err)
 	}
 	getRoute(Screen, nil, "iPad", 2)
@@ -67,19 +68,17 @@ func TestCaptureDeviceToolRejectsUnavailableAndUnapprovedSelection(t *testing.T)
 	s.SetAvailable("phone", Camera, true)
 	s.Register("pc", "pc", "PC")
 	s.SetAvailable("pc", Voice, true)
-	capture := &CaptureDeviceTool{Store: s}
+	capture := &CaptureDeviceTool{Store: s, Feature: Camera}
 	ctx := execution.WithUserInitiated(t.Context())
 	for _, args := range []map[string]any{
-		{}, {"feature": "camera"}, {"feature": "voice", "name": "PC"}, {"feature": "browser", "name": nil},
-		{"feature": "camera", "name": ""}, {"feature": "camera", "name": "unknown"},
-		{"feature": "camera", "name": "PC"}, {"feature": "screen", "name": "iPhone"},
-		{"feature": "camera", "name": 1}, {"feature": "camera", "name": nil, "unexpected": true},
+		{}, {"feature": "camera"}, {"feature": "screen", "name": "iPhone"},
+		{"name": ""}, {"name": "unknown"}, {"name": "PC"}, {"name": 1}, {"name": nil, "unexpected": true},
 	} {
 		if _, err := capture.Run(ctx, args); err == nil {
 			t.Fatal("不正な選択を受理", args)
 		}
 	}
-	args := map[string]any{"feature": "camera", "name": "iPhone"}
+	args := map[string]any{"name": "iPhone"}
 	if _, err := capture.Run(context.Background(), args); err == nil {
 		t.Fatal("本人操作ではない実行を受理")
 	}
@@ -88,10 +87,14 @@ func TestCaptureDeviceToolRejectsUnavailableAndUnapprovedSelection(t *testing.T)
 	if _, err := capture.Run(execution.WithUserInitiated(t.Context(), ended), args); err == nil {
 		t.Fatal("終了した依頼を受理")
 	}
+	screen := &CaptureDeviceTool{Store: s, Feature: Screen}
+	if _, err := screen.Run(ctx, args); err == nil {
+		t.Fatal("画面共有未許可の端末を選択")
+	}
 	if s.Routes("").Features[Camera].Selected != "" || s.Active() != "pc" {
 		t.Fatal("選択状態が変わった")
 	}
-	list := &CaptureDeviceTool{Store: s, ReadOnly: true}
+	list := &CaptureDeviceTool{Store: s, Feature: Camera, ReadOnly: true}
 	if _, err := list.Run(ctx, map[string]any{"feature": "camera"}); err == nil {
 		t.Fatal("一覧に引数を受理")
 	}

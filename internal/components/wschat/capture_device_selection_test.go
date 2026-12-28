@@ -75,16 +75,18 @@ func TestCaptureDeviceSelectionToolUpdatesWebSocketAndCaptureRoute(t *testing.T)
 	permit(newer, "screen_capture", true)
 	permit(newer, "camera_capture", true)
 	executor := execution.New(map[string]tools.Handler{
-		"list_capture_devices":  &display.CaptureDeviceTool{Store: devices, ReadOnly: true},
-		"select_capture_device": &display.CaptureDeviceTool{Store: devices},
-		"capture_camera":        screencapture.Tool{Store: capture, Feature: display.Camera},
-		"capture_screen":        screencapture.Tool{Store: capture, Feature: display.Screen},
+		"list_camera_devices":          &display.CaptureDeviceTool{Store: devices, Feature: display.Camera, ReadOnly: true},
+		"select_camera_device":         &display.CaptureDeviceTool{Store: devices, Feature: display.Camera},
+		"list_screen_capture_devices":  &display.CaptureDeviceTool{Store: devices, Feature: display.Screen, ReadOnly: true},
+		"select_screen_capture_device": &display.CaptureDeviceTool{Store: devices, Feature: display.Screen},
+		"capture_camera":               screencapture.Tool{Store: capture, Feature: display.Camera},
+		"capture_screen":               screencapture.Tool{Store: capture, Feature: display.Screen},
 	})
 	userCtx := execution.WithUserInitiated(ctx)
 	invoke := func(name, args string) types.ToolResultRecord {
 		return executor.Execute(userCtx, types.ToolRequest{Name: name, Arguments: json.RawMessage(args)})
 	}
-	if r := invoke("select_capture_device", `{"feature":"camera","name":"older"}`); strings.Contains(string(r.Output), `"error"`) || len(r.ImageURLs) != 0 {
+	if r := invoke("select_camera_device", `{"name":"older"}`); strings.Contains(string(r.Output), `"error"`) || len(r.ImageURLs) != 0 {
 		t.Fatal(r)
 	}
 	readUntil(newer, func(msg map[string]any) bool {
@@ -125,7 +127,7 @@ func TestCaptureDeviceSelectionToolUpdatesWebSocketAndCaptureRoute(t *testing.T)
 	}
 	getImage("capture_camera", "camera_capture", older)
 	getImage("capture_screen", "screen_capture", newer)
-	if r := invoke("select_capture_device", `{"feature":"screen","name":"older"}`); strings.Contains(string(r.Output), `"error"`) {
+	if r := invoke("select_screen_capture_device", `{"name":"older"}`); strings.Contains(string(r.Output), `"error"`) {
 		t.Fatal(r)
 	}
 	getImage("capture_screen", "screen_capture", older)

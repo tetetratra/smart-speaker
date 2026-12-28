@@ -44,8 +44,14 @@ func TestRegistryRegistersDisplayTools(t *testing.T) {
 	reg := New(Config{Displays: devices})
 	assertRegistered(t, reg, "list_display")
 	assertRegistered(t, reg, "select_display")
-	assertRegistered(t, reg, "list_capture_devices")
-	assertRegistered(t, reg, "select_capture_device")
+	for _, name := range []string{"list_camera_devices", "select_camera_device", "list_screen_capture_devices", "select_screen_capture_device"} {
+		assertRegistered(t, reg, name)
+	}
+	for _, name := range []string{"list_capture_devices", "select_capture_device"} {
+		if _, ok := reg.Handlers()[name]; ok {
+			t.Fatalf("old tool registered: %s", name)
+		}
+	}
 	before, _ := json.Marshal(reg.Definitions())
 	devices.Register("phone", "phone", "iPhone")
 	devices.SetAvailable("phone", display.Camera, true)

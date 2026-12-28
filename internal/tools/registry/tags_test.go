@@ -70,8 +70,10 @@ func TestBuiltinTagsThroughActionListAndDetails(t *testing.T) {
 	check("list_actions", []string{"システム", "アクション"})
 	check("browser_snapshot", []string{"ブラウザ"})
 	check("capture_camera", []string{"カメラ"})
-	check("list_capture_devices", []string{"カメラ", "ブラウザ"})
-	check("select_capture_device", []string{"カメラ", "ブラウザ"})
+	check("list_camera_devices", []string{"カメラ"})
+	check("select_camera_device", []string{"カメラ"})
+	check("list_screen_capture_devices", []string{"ブラウザ"})
+	check("select_screen_capture_device", []string{"ブラウザ"})
 	check(custom.Name, []string{"ホワイトボード"})
 
 	// 動的に登録されたプラグインのタグも、次回の一覧取得時に反映される。
