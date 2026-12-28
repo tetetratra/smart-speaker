@@ -69,35 +69,39 @@ export function SettingsScreen(props: {
         </SettingsSection>
         <SettingsSection title="設定">
           <div className="settings-toggles">
-            <button onClick={onToggleConnection} className="live-control-btn" role="switch" aria-label="接続切替" aria-checked={connection === 'online'} disabled={connection === 'connecting'}>
-              <span className={`live-toggle-switch ${connection === 'online' ? 'on' : ''}`}></span>
-              接続
-            </button>
-            <button
-              className="live-control-btn"
-              role="switch"
-              aria-label="画面キャプチャを許可"
-              aria-checked={captureStatus === 'on'}
-              aria-busy={captureStatus === 'starting'}
-              disabled={connection !== 'online' || captureStatus === 'unsupported'}
-              onClick={captureStatus === 'on' || captureStatus === 'starting' ? onStopCapture : onStartCapture}
-            >
-              <span className={`live-toggle-switch ${captureStatus === 'on' ? 'on' : ''}`}></span>
-              画面キャプチャ
-            </button>
-            <div className="camera-toggle">
-              <button className="live-control-btn" role="switch" aria-label="カメラ共有を許可" aria-checked={cameraStatus === 'on'} aria-busy={cameraStatus === 'starting'}
-                disabled={connection !== 'online' || cameraStatus === 'unsupported'}
-                onClick={cameraStatus === 'on' || cameraStatus === 'starting' ? onStopCamera : () => onStartCamera(cameraFacing)}>
-                <span className={`live-toggle-switch ${cameraStatus === 'on' ? 'on' : ''}`}></span>
-                カメラ
+            <div className="settings-toggle-row">
+              <button onClick={onToggleConnection} className="live-control-btn" role="switch" aria-label="接続切替" aria-checked={connection === 'online'} disabled={connection === 'connecting'}>
+                <span className={`live-toggle-switch ${connection === 'online' ? 'on' : ''}`}></span>
+                接続
               </button>
-              <select aria-label="カメラの向き" value={cameraFacing} disabled={cameraStatus === 'on' || cameraStatus === 'starting' || cameraStatus === 'unsupported'} onChange={e=>onCameraFacingChange(e.target.value as CameraFacing)}>
-                <option value="auto">自動</option><option value="environment">背面優先</option><option value="user">前面優先</option>
-              </select>
+              <WakeModeToggle state={wakeMode} />
+              <ThemeToggle state={theme} />
             </div>
-            <WakeModeToggle state={wakeMode} />
-            <ThemeToggle state={theme} />
+            <div className="settings-toggle-row">
+              <button
+                className="live-control-btn"
+                role="switch"
+                aria-label="画面キャプチャを許可"
+                aria-checked={captureStatus === 'on'}
+                aria-busy={captureStatus === 'starting'}
+                disabled={connection !== 'online' || captureStatus === 'unsupported'}
+                onClick={captureStatus === 'on' || captureStatus === 'starting' ? onStopCapture : onStartCapture}
+              >
+                <span className={`live-toggle-switch ${captureStatus === 'on' ? 'on' : ''}`}></span>
+                画面キャプチャ
+              </button>
+              <div className="camera-toggle">
+                <button className="live-control-btn" role="switch" aria-label="カメラ共有を許可" aria-checked={cameraStatus === 'on'} aria-busy={cameraStatus === 'starting'}
+                  disabled={connection !== 'online' || cameraStatus === 'unsupported'}
+                  onClick={cameraStatus === 'on' || cameraStatus === 'starting' ? onStopCamera : () => onStartCamera(cameraFacing)}>
+                  <span className={`live-toggle-switch ${cameraStatus === 'on' ? 'on' : ''}`}></span>
+                  カメラ
+                </button>
+                <select aria-label="カメラの向き" value={cameraFacing} disabled={cameraStatus === 'on' || cameraStatus === 'starting' || cameraStatus === 'unsupported'} onChange={e=>onCameraFacingChange(e.target.value as CameraFacing)}>
+                  <option value="auto">自動</option><option value="environment">背面優先</option><option value="user">前面優先</option>
+                </select>
+              </div>
+            </div>
           </div>
           {captureStatus === 'error' && <div role="alert">画面共有を開始できませんでした。</div>}
           {cameraStatus === 'error' && <div role="alert">カメラ共有を開始できませんでした。</div>}

@@ -15,6 +15,10 @@
   color: var(--live-muted);
 }
 .settings-toggles {
+  display: grid;
+  gap: 6px;
+}
+.settings-toggle-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
