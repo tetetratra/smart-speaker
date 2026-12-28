@@ -32,12 +32,12 @@ export function DisplaySelect(props: {
             ['voice', 'マイク／スピーカー'],
             ['screen', '画面キャプチャ'],
             ['browser', 'ブラウザ操作'],
-            ['camera', 'カメラ（未対応）'],
+            ['camera', 'カメラ'],
           ] as const).map(([feature,label]) => {
             const route = routes?.features[feature]
             return <tr key={feature}>
               <th scope="row">{label}</th>
-              <td><input type="radio" name={feature} aria-label={label+' 自動'} checked={!route?.selected} disabled={!routes || feature==='camera'} onChange={() => onSelect(feature,'')} /></td>
+              <td><input type="radio" name={feature} aria-label={label+' 自動'} checked={!route?.selected} disabled={!routes} onChange={() => onSelect(feature,'')} /></td>
               {routes?.devices.map(device => {
                 const priority = device.priorities[feature]
                 return <td key={device.id}><label className="device-radio">

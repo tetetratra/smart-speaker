@@ -30,7 +30,7 @@ test('許可待ち中に停止してから許可された映像も停止し、�
     assert.equal(stopped, true)
     assert.deepEqual(statuses, ['starting', 'off'])
     assert.equal(messages.some(msg => msg.enabled), false)
-    capture.handle({ type: 'screen_capture_request', request_id: 'old' })
+    capture.handle({ type: 'screen_capture_request', request_id: 'old', deadline:Date.now()+8000 })
     assert.equal(messages.at(-1).error, 'track_unavailable')
   } finally {
     if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
@@ -70,11 +70,13 @@ test('トラックからの初回フレームを待って許可・停止し、�
     const permit = messages.at(-1)
     capture.handle({ type: 'screen_capture_status', enabled: true, permission_id: permit.permission_id })
     assert.equal(statuses.at(-1), 'on')
-    capture.handle({ type: 'screen_capture_request', request_id: 'one' })
-    assert.deepEqual(worker.sent.at(-1), { type: 'capture', request_id: 'one' })
+    capture.handle({ type: 'screen_capture_request', request_id: 'one', deadline:Date.now()+8000 })
+    assert.equal(worker.sent.at(-1).type,'capture')
+    assert.equal(worker.sent.at(-1).request_id,'one')
+    assert.ok(worker.sent.at(-1).deadline>Date.now())
     worker.emit({ type: 'result', request_id: 'one', image: 'data:image/jpeg;base64,fixture' })
     assert.equal(messages.at(-1).image, 'data:image/jpeg;base64,fixture')
-    capture.handle({ type: 'screen_capture_request', request_id: 'two' })
+    capture.handle({ type: 'screen_capture_request', request_id: 'two', deadline:Date.now()+8000 })
     const oldHandler = worker.onmessage
     capture.stop()
     assert.equal(trackStopped, true)
@@ -88,5 +90,62 @@ test('トラックからの初回フレームを待って許可・停止し、�
     if (original) Object.defineProperty(globalThis, 'navigator', original)
     ;(globalThis as any).window = oldWindow
     ;(globalThis as any).Worker = oldWorker
+  }
+})
+
+test('カメラはクリックでだけ許可し、ChromiumのReadableStreamを共通Workerへ渡す。停止で元と複製トラックを止める', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const oldWindow = (globalThis as any).window
+  const oldWorker = (globalThis as any).Worker
+  const oldProcessor = (globalThis as any).MediaStreamTrackProcessor
+  const messages: any[] = []
+  let worker: any, acquired: any, stopped = 0
+  const readable = new ReadableStream()
+  const clone = {stop(){stopped++}}
+  const track = {readyState:'live',muted:false,enabled:true,addEventListener(){},clone:()=>clone,stop(){stopped++}}
+  class WorkerFixture {
+    onmessage: ((e:any)=>void)|null=null
+    onerror: (()=>void)|null=null
+    sent:any[]=[]
+    constructor(){worker=this}
+    postMessage(message:any,transfer:any){this.sent.push({message,transfer})}
+    terminate(){}
+    emit(data:any){this.onmessage?.({data})}
+  }
+  try {
+    Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'Chrome',mediaDevices:{getUserMedia:async(constraints:any)=>{acquired=constraints;return {getVideoTracks:()=>[track],getTracks:()=>[track]}}}}})
+    ;(globalThis as any).window={setTimeout,clearTimeout}
+    ;(globalThis as any).Worker=WorkerFixture
+    ;(globalThis as any).MediaStreamTrackProcessor=class {readable=readable}
+    const {createCameraCapture}=await import('./capture.ts')
+    const camera=createCameraCapture(m=>messages.push(m),()=>{})
+    assert.equal(acquired,undefined)
+    await camera.start('environment')
+    assert.deepEqual(acquired,{audio:false,video:{width:{ideal:1280},height:{ideal:720},facingMode:{ideal:'environment'}}})
+    assert.equal(worker.sent[0].message.readable,readable)
+    assert.equal(worker.sent[0].transfer[0],readable)
+    worker.emit({type:'ready'})
+    assert.equal(messages.at(-1).type,'camera_capture_permission')
+    camera.handle({type:'camera_capture_status',enabled:true,permission_id:messages.at(-1).permission_id})
+    camera.handle({type:'screen_capture_request',request_id:'not-camera', deadline:Date.now()+8000})
+    assert.equal(worker.sent.length,1)
+    camera.handle({type:'camera_capture_request',request_id:'camera', deadline:Date.now()+8000})
+    worker.emit({type:'result',request_id:'camera',image:'data:image/jpeg;base64,fixture'})
+    assert.equal(messages.at(-1).type,'camera_capture_result')
+    camera.handle({type:'camera_capture_request',request_id:'expired',deadline:Date.now()-100})
+    assert.equal(messages.at(-1).error,'frame_timeout')
+    camera.handle({type:'camera_capture_request',request_id:'cancelled',deadline:Date.now()+8000})
+    camera.handle({type:'camera_capture_cancel',request_id:'cancelled'})
+    worker.emit({type:'result',request_id:'cancelled',image:'data:image/jpeg;base64,late'})
+    assert.equal(messages.some(m=>m.request_id==='cancelled'),false)
+    camera.stop()
+    assert.equal(messages.at(-1).enabled,false)
+    assert.equal(stopped,2)
+    worker.emit({type:'stopped'})
+  } finally {
+    if(original)Object.defineProperty(globalThis,'navigator',original)
+    ;(globalThis as any).window=oldWindow
+    ;(globalThis as any).Worker=oldWorker
+    ;(globalThis as any).MediaStreamTrackProcessor=oldProcessor
   }
 })

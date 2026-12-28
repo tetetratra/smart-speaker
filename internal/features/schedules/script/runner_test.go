@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/reminders"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
+	"github.com/tetetratra/smart-speaker/internal/features/screencapture"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 	"github.com/tetetratra/smart-speaker/internal/types"
@@ -46,13 +48,16 @@ func setup(t *testing.T, body string) (*script.Runner, string, *[]types.Conversa
 		"read": handler{"read", func(_ context.Context, args map[string]any) (map[string]any, error) {
 			return map[string]any{"value": args["count"], "instructions": "読上げ"}, nil
 		}},
-		"bad":    handler{"bad", func(context.Context, map[string]any) (map[string]any, error) { return nil, errors.New("失敗") }},
-		"remind": &reminders.Tool{Deliver: deliver},
+		"bad":            handler{"bad", func(context.Context, map[string]any) (map[string]any, error) { return nil, errors.New("失敗") }},
+		"remind":         &reminders.Tool{Deliver: deliver},
+		"capture_camera": screencapture.Tool{Feature: display.Camera}, "capture_screen": screencapture.Tool{},
 	}
 	for _, h := range runtime.Handlers() {
 		handlers[h.Name()] = h
 	}
-	runtime.Names = func() []string { return []string{"read", "bad", "remind", "fixture"} }
+	runtime.Names = func() []string {
+		return []string{"read", "bad", "remind", "fixture", "capture_camera", "capture_screen"}
+	}
 	executor := execution.New(handlers)
 	runtime.Execute, runtime.Title = executor.Execute, executor.Title
 	r := script.New(executor.Execute, deliver).WithTitle(executor.Title).WithActions(func(id string) (actions.Action, error) { return actions.ScheduledAction(runtime.List(), id) })
@@ -127,5 +132,23 @@ func TestDeadlineAndDeliveryFailure(t *testing.T) {
 	r = script.New(nil, func(context.Context, types.ConversationInput) error { return errors.New("送信失敗") })
 	if err := r.Run(context.Background(), "s", id, clock, false); err == nil || !strings.Contains(err.Error(), "送信失敗") {
 		t.Fatal(err)
+	}
+}
+
+func TestScheduledActionsCannotCaptureImages(t *testing.T) {
+	for _, name := range []string{"capture_camera", "capture_screen"} {
+		r, id, messages := setup(t, "return "+name+"({});")
+		if err := r.Run(t.Context(), "scheduled", id, clock, false); err == nil || !strings.Contains(err.Error(), "本人の有効な会話") {
+			t.Fatalf("%s: %v", name, err)
+		}
+		found := false
+		for _, m := range *messages {
+			if m.Source == name && strings.Contains(m.Error, "本人の有効な会話") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("拒否が履歴に残っていない", name)
+		}
 	}
 }

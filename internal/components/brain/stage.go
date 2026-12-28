@@ -175,6 +175,12 @@ func (s *stage) think(ctx context.Context, req types.BrainRequest) {
 	if req.Silence == nil && sender == "" && req.Input != nil &&
 		(req.Input.Role == types.RoleUser && req.Input.Source == types.RealtimeSource ||
 			req.Input.Role == types.RoleUserPost && req.Input.Source == types.TextInputSource) {
+		// 本人操作に限定するツールにも同じ依頼元判定を使う。
+		if req.GenerationID != 0 {
+			ctx = execution.WithUserInitiated(ctx, s.cfg.Generation.Done(req.GenerationID))
+		} else {
+			ctx = execution.WithUserInitiated(ctx)
+		}
 		sent := false
 		ctx = execution.WithInterimReply(ctx, func(text string) error {
 			if ctx.Err() != nil {

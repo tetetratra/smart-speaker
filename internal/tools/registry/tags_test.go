@@ -68,6 +68,7 @@ func TestBuiltinTagsThroughActionListAndDetails(t *testing.T) {
 	check("set_widget", []string{"ウィジェット"})
 	check("list_actions", []string{"システム", "アクション"})
 	check("browser_snapshot", []string{"ブラウザ"})
+	check("capture_camera", []string{"カメラ"})
 	check(custom.Name, []string{"ホワイトボード"})
 
 	// 動的に登録されたプラグインのタグも、次回の一覧取得時に反映される。

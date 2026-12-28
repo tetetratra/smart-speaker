@@ -62,3 +62,42 @@ func DeliverInterimReply(ctx context.Context, text string) error {
 	}
 	return reply(text)
 }
+
+// UserInitiated は、本人の直接の会話・手動実行にだけ許可するツールの実行条件。
+// スケジュール、外部AI、無音追い発話などからは設定しない。
+type userInitiatedKey struct{}
+type userInitiated struct{ done <-chan struct{} }
+
+func WithUserInitiated(ctx context.Context, done ...<-chan struct{}) context.Context {
+	value := userInitiated{}
+	if len(done) > 0 {
+		value.done = done[0]
+	}
+	return context.WithValue(ctx, userInitiatedKey{}, value)
+}
+
+// UserInitiatedContext は本人の依頼中だけツールを実行できるcontextを返す。
+// 音声会話の世代が終わった場合も、途中の取得を取りやめる。
+func UserInitiatedContext(ctx context.Context) (context.Context, context.CancelFunc, bool) {
+	value, ok := ctx.Value(userInitiatedKey{}).(userInitiated)
+	if !ok {
+		return ctx, func() {}, false
+	}
+	child, cancel := context.WithCancel(ctx)
+	if value.done != nil {
+		select {
+		case <-value.done:
+			cancel()
+			return child, cancel, false
+		default:
+		}
+		go func() {
+			select {
+			case <-value.done:
+				cancel()
+			case <-child.Done():
+			}
+		}()
+	}
+	return child, cancel, child.Err() == nil
+}

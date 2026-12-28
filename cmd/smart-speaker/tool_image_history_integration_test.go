@@ -35,6 +35,14 @@ import (
 
 // 実際の画面共有WebSocket、投稿HTTP、頭脳AI、記録係から画像の取得と再送抑制を確認する。
 func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
+	for _, tc := range []struct{ tool, prefix, question, userAgent string }{
+		{"capture_screen", "screen_capture", "現在の画面を確認して", "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 Version/27.0 Mobile/15E148 Safari/604.1"},
+		{"capture_camera", "camera_capture", "カメラで手元を確認して", "Mozilla/5.0 Chrome/140.0 Safari/537.36"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) { captureImageHistory(t, tc.tool, tc.prefix, tc.question, tc.userAgent) })
+	}
+}
+func captureImageHistory(t *testing.T, tool, prefix, question, userAgent string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	path := filepath.Join(t.TempDir(), "history.json")
@@ -57,8 +65,8 @@ func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
 		}
 		calls <- payload
 		raw, _ := json.Marshal(payload["input"])
-		if payload["previous_response_id"] == nil && bytes.Contains(raw, []byte("現在の画面を確認して")) && !bytes.Contains(raw, []byte("添付画像:")) {
-			writeJSON(w, 200, map[string]any{"id": "capture-first", "output": []any{map[string]any{"type": "function_call", "call_id": "capture", "name": "capture_screen", "arguments": "{}"}}})
+		if payload["previous_response_id"] == nil && bytes.Contains(raw, []byte(question)) && !bytes.Contains(raw, []byte("添付画像:")) {
+			writeJSON(w, 200, map[string]any{"id": "capture-first", "output": []any{map[string]any{"type": "function_call", "call_id": "capture", "name": tool, "arguments": "{}"}}})
 			return
 		}
 		if payload["previous_response_id"] == "capture-first" {
@@ -107,8 +115,7 @@ func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
 	defer func() { cancel(); <-done; g.Close() }()
 	server := httptest.NewServer(mux)
 	defer server.Close()
-	const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 Version/27.0 Mobile/15E148 Safari/604.1"
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/ws/chat", &websocket.DialOptions{HTTPHeader: http.Header{"User-Agent": {safari}, "Origin": {server.URL}}})
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/ws/chat", &websocket.DialOptions{HTTPHeader: http.Header{"User-Agent": {userAgent}, "Origin": {server.URL}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,8 +138,8 @@ func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	send(map[string]any{"type": "screen_capture_permission", "enabled": true})
-	if got := readType("screen_capture_status"); got["enabled"] != true {
+	send(map[string]any{"type": prefix + "_permission", "enabled": true})
+	if got := readType(prefix + "_status"); got["enabled"] != true {
 		t.Fatal(got)
 	}
 	post := func(text string) {
@@ -154,10 +161,10 @@ func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
 			return nil
 		}
 	}
-	post("現在の画面を確認して")
+	post(question)
 	next()
-	request := readType("screen_capture_request")
-	send(map[string]any{"type": "screen_capture_result", "request_id": request["request_id"], "image": url})
+	request := readType(prefix + "_request")
+	send(map[string]any{"type": prefix + "_result", "request_id": request["request_id"], "image": url})
 	result := next()
 	output := result["input"].([]any)[0].(map[string]any)["output"].([]any)
 	if result["previous_response_id"] != "capture-first" || output[1].(map[string]any)["image_url"] != url {
@@ -180,7 +187,7 @@ func TestCaptureToolImageHistoryThroughHTTPAndWebSocket(t *testing.T) {
 			var img types.ConversationMediaRecord
 			var found bool
 			for _, r := range history.Snapshot() {
-				if m, ok := r.Record.(types.ConversationMediaRecord); ok && r.Source == "capture_screen" {
+				if m, ok := r.Record.(types.ConversationMediaRecord); ok && r.Source == tool {
 					if r.Role != types.RoleTool || !r.ModelAlreadyKnows || !r.RetainTitleOnly || r.UserAlreadyKnows || r.ModelShouldRespond {
 						t.Fatal(r)
 					}

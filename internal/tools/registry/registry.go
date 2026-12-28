@@ -64,8 +64,10 @@ func New(cfg Config) *Registry {
 	var entries []entry
 
 	var toolEntries []entry
-	capture := screencapture.Tool{Store: cfg.ScreenCapture}
-	toolEntries = append(toolEntries, entry{def: capture.Definition(), handler: capture})
+	for _, feature := range []display.Feature{display.Screen, display.Camera} {
+		capture := screencapture.Tool{Store: cfg.ScreenCapture, Feature: feature}
+		toolEntries = append(toolEntries, entry{def: capture.Definition(), handler: capture})
+	}
 	for _, board := range []struct {
 		store  *whiteboard.Store
 		target whiteboard.Target
