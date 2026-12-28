@@ -40,9 +40,26 @@ func TestRegistryRegistersPublishEventWithDelivery(t *testing.T) {
 }
 
 func TestRegistryRegistersDisplayTools(t *testing.T) {
-	reg := New(Config{Displays: display.NewStore()})
+	devices := display.NewStore()
+	reg := New(Config{Displays: devices})
 	assertRegistered(t, reg, "list_display")
 	assertRegistered(t, reg, "select_display")
+	for _, name := range []string{"list_camera_devices", "select_camera_device", "list_screen_capture_devices", "select_screen_capture_device"} {
+		assertRegistered(t, reg, name)
+	}
+	for _, name := range []string{"list_capture_devices", "select_capture_device"} {
+		if _, ok := reg.Handlers()[name]; ok {
+			t.Fatalf("old tool registered: %s", name)
+		}
+	}
+	before, _ := json.Marshal(reg.Definitions())
+	devices.Register("phone", "phone", "iPhone")
+	devices.SetAvailable("phone", display.Camera, true)
+	devices.SetAvailable("phone", display.Screen, true)
+	after, _ := json.Marshal(reg.Definitions())
+	if string(before) != string(after) {
+		t.Fatal("端末の許可状態でツール定義が変わった")
+	}
 }
 
 func TestRegistryDefinitionsIncludesSetWhiteboard(t *testing.T) {
