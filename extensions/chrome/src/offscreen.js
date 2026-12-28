@@ -1,6 +1,7 @@
 import { createVoiceSession } from '../../../web/src/features/conversation/voiceSession.ts';
 import { initialSessionState, sessionReducer } from '../../../web/src/features/conversation/sessionReducer.ts';
 import { createCameraCapture } from '../../../web/src/features/screencapture/capture.ts';
+import { cameraPermission } from '../../../web/src/features/screencapture/cameraIntent.ts';
 import { createSocket } from '../../../web/src/shared/socket.ts';
 import { serverURL, setServer } from './backend.js';
 import { speakerPanelState } from '../../../web/src/features/conversation/speakerPanel.ts';
@@ -12,6 +13,8 @@ let camera;
 let cameraStatus = 'off';
 let cameraAttempted = false;
 let cameraGeneration = 0;
+let cameraRetryTimer;
+let cameraRetryAttempt = 0;
 let state = initialSessionState();
 let wake;
 let theme = 'light';
@@ -35,8 +38,29 @@ function update(event) {
   if (delay !== undefined) bubbleTimer = setTimeout(() => update({ type: 'bubble_timeout', bubble }), delay);
   publish();
 }
+function resetCameraRetry() {
+  clearTimeout(cameraRetryTimer);
+  cameraRetryTimer = undefined;
+  cameraRetryAttempt = 0;
+}
+function scheduleCameraRetry() {
+  if (!current.cameraEnabled || state.connection !== 'online' || cameraRetryTimer !== undefined) return;
+  // 音声・ブラウザ接続と同じ指数バックオフ（最大30秒）。成功・切断・明示OFFでリセットする。
+  cameraRetryTimer = setTimeout(() => {
+    cameraRetryTimer = undefined;
+    cameraAttempted = false;
+    void startCamera();
+  }, retryDelay(++cameraRetryAttempt));
+}
+function reportCameraStatus(status) {
+  cameraStatus = status;
+  if (status === 'on') resetCameraRetry();
+  else if (status === 'error') scheduleCameraRetry();
+  void publish();
+}
 function stopCamera() {
   cameraGeneration++;
+  resetCameraRetry();
   camera?.stop();
   cameraAttempted = false;
   cameraStatus = 'off';
@@ -45,14 +69,17 @@ async function startCamera() {
   if (!current.cameraEnabled || state.connection !== 'online' || cameraAttempted) return;
   cameraAttempted = true;
   const generation = ++cameraGeneration;
+  // 既に許可されていない場合は、ページのカメラを止めたり許可ダイアログを出したりしない。
+  const permission = await cameraPermission();
+  if (generation !== cameraGeneration || !current.cameraEnabled || state.connection !== 'online') return;
+  if (permission?.state !== 'granted') { reportCameraStatus('off'); return; }
   // 同じChromeのページに取得を始めることを先に通知して、ページ側のカメラを止めてもらう。
   // 通知はあくまで抑止用であり、取得は既存の明示設定とブラウザ権限を満たした場合だけ行う。
   cameraStatus = 'starting';
   const response = await publish(true);
   if (generation !== cameraGeneration || !current.cameraEnabled || state.connection !== 'online') return;
   if (response?.result?.cameraReleased !== true) {
-    cameraStatus = 'error';
-    void publish();
+    reportCameraStatus('error');
     return;
   }
   await camera?.startAuthorized();
@@ -72,10 +99,7 @@ function configure(config, retryCamera = false) {
   current = config;
   setServer(config.serverURL);
   if (shouldConnect && !session) {
-    camera = createCameraCapture(message => session?.send(message), status => {
-      cameraStatus = status;
-      publish();
-    }, false);
+    camera = createCameraCapture(message => session?.send(message), reportCameraStatus, false);
     session = createVoiceSession({ initialVolume: 0.6, frontendVersion: '', retryDelay, deviceKey: config.deviceKey,
       audioSource: config.voiceEnabled ? 'local' : 'disabled',
       onVersionMismatch() {}, onEvent(event) {
@@ -95,8 +119,12 @@ function configure(config, retryCamera = false) {
     });
     session.connect();
   } else if (session) {
-    // 設定画面から保存された本人操作でだけ、失敗した共有を再試行できる。
-    if (retryCamera && config.cameraEnabled && !['starting', 'on'].includes(cameraStatus)) cameraAttempted = false;
+    // 明示保存ではバックオフを待たずに再試行する。定期設定確認はタイマーを重複させない。
+    if (retryCamera && config.cameraEnabled && !['starting', 'on'].includes(cameraStatus)) {
+      resetCameraRetry();
+      cameraAttempted = false;
+      cameraGeneration++;
+    }
     session.setAudioSource(config.voiceEnabled ? 'local' : 'disabled');
     void startCamera();
   }
