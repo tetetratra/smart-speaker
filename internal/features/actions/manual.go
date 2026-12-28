@@ -36,6 +36,7 @@ func (r *Runtime) ExecuteManual(parent context.Context, id string, args map[stri
 	}
 	ctx, cancel := context.WithTimeout(parent, javascript.MaxDuration)
 	defer cancel()
+	ctx = execution.WithUserInitiated(ctx)
 	ctx = execution.WithInputDelivery(ctx, r.Deliver)
 	var deliveryErr error
 	ctx = execution.WithObserver(ctx, func(child context.Context, req types.ToolRequest, result types.ToolResultRecord) error {

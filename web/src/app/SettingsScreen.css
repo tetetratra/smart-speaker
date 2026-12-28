@@ -53,3 +53,7 @@
   color: var(--live-text);
   white-space: nowrap;
 }
+
+.camera-toggle { display: inline-flex; align-items: center; gap: 4px; }
+.camera-toggle select { min-height: 30px; padding: 3px; border: 1px solid var(--live-line); border-radius: 8px; font-size: 11px; }
+.camera-toggle select:disabled { opacity: .45; }

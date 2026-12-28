@@ -222,7 +222,7 @@ flowchart LR
     ttsSelectionStore -.->|"使う音声合成"| ttsNode
     browser <-.->|"参照・切替"| ttsSelectionStore
     chat <-.->|"端末の登録・利用可能な機能・選択"| displayStore
-    capture["screencapture<br/>画面キャプチャ"] -.->|"共有許可・取得先"| displayStore
+    capture["screencapture<br/>画面・カメラキャプチャ"] -.->|"共有許可・取得先（画面／カメラ）"| displayStore
     browserControl["browser<br/>Chrome操作"] -.->|"操作可否・操作先"| displayStore
     rtIn -.->|"会話する端末の音声だけ送る<br/>替わったら未確定の音声を捨てる"| displayStore
     output -.->|"会話する端末にだけ送る"| displayStore

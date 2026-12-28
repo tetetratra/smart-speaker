@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVoiceSession } from '../features/conversation/useVoiceSession'
 import { useWakeMode } from '../features/wakemode/useWakeMode'
 import { useMessageListeners } from '../shared/useMessageListeners'
@@ -16,6 +16,7 @@ import { useScreen } from './routes'
 import { ChatScreen } from './ChatScreen'
 import { BoardHomeScreen } from './BoardHomeScreen'
 import { ConversationHistoryScreen } from '../features/conversation/ConversationHistoryScreen'
+import type { CameraFacing } from '../features/screencapture/capture'
 import { SettingsScreen } from './SettingsScreen'
 import { ShellInspectorScreen } from '../plugins/shell/ShellInspectorScreen'
 import { useRemoteNavigation } from './useRemoteNavigation'
@@ -24,6 +25,7 @@ import { useRemoteNavigation } from './useRemoteNavigation'
 // 再生音量を音声接続の音量へ、受信メッセージを各機能へつなぐ。
 export function App() {
   const [screen, navigate] = useScreen()
+  const [cameraFacing,setCameraFacing] = useState<CameraFacing>('auto')
   const lastAppScreen = useRef<'live' | 'chat'>('live')
   const appScreen = screen === 'live' || screen === 'chat'
   if (screen === 'live' || screen === 'chat') lastAppScreen.current = screen
@@ -66,6 +68,11 @@ export function App() {
         <SettingsScreen
           connection={voice.state.connection}
           captureStatus={voice.captureStatus}
+          cameraStatus={voice.cameraStatus}
+          cameraFacing={cameraFacing}
+          onCameraFacingChange={setCameraFacing}
+          onStartCamera={voice.startCamera}
+          onStopCamera={voice.stopCamera}
           onStartCapture={voice.startCapture}
           onStopCapture={voice.stopCapture}
           onToggleConnection={() => {

@@ -67,7 +67,7 @@ func TestCaptureUsesNewestPermittedSafariAndOnlyCurrentRequest(t *testing.T) {
 	}
 	executor := execution.New(map[string]tools.Handler{"capture_screen": screencapture.Tool{Store: capture}})
 	invoke := func() types.ToolResultRecord {
-		return executor.Execute(ctx, types.ToolRequest{Name: "capture_screen", Arguments: json.RawMessage("{}")})
+		return executor.Execute(execution.WithUserInitiated(ctx), types.ToolRequest{Name: "capture_screen", Arguments: json.RawMessage("{}")})
 	}
 	if result := invoke(); !strings.Contains(string(result.Output), "error") {
 		t.Fatal("共有許可のない画面を取得した")

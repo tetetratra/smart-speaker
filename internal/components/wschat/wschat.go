@@ -279,9 +279,14 @@ func (c *chatWS) handleWS(rw http.ResponseWriter, r *http.Request) {
 		c.displays.Register(connID, key, name)
 		defer c.displays.Leave(connID)
 	}
-	if c.capture != nil && screencapture.Safari(r.UserAgent()) && screenupdates.AcceptsResourceOrigin(r) {
+	if c.capture != nil && screenupdates.AcceptsResourceOrigin(r) {
 		conn.SetReadLimit(screencapture.ReadLimit)
-		c.capture.Join(connID, func(ctx context.Context, message map[string]any) bool { return c.writeMessage(ctx, message, connID) })
+		send := func(ctx context.Context, message map[string]any) bool { return c.writeMessage(ctx, message, connID) }
+		if screencapture.Safari(r.UserAgent()) {
+			c.capture.JoinFeature(connID, display.Screen, send)
+		}
+		// カメラはSafariに限定しない。ブラウザで許可された映像のみ受け付ける。
+		c.capture.JoinFeature(connID, display.Camera, send)
 		defer c.capture.Leave(connID)
 	}
 	joined := false
