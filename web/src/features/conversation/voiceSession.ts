@@ -51,7 +51,7 @@ export function createVoiceSession(options: {
   let volume = options.initialVolume
   let audioSource = options.audioSource ?? 'local'
   let versionChecked = false
-  // 一度でもpeerを開始したソケットはサーバーに端末として残っている可能性がある。
+  // 開始したpeerは、明示的に終了するまでサーバーに音声端末として残っている可能性がある。
   let audioStarted = false
   let socket: Socket | null = null
   let peer: Peer | null = null
@@ -183,10 +183,12 @@ export function createVoiceSession(options: {
     setAudioSource(source) {
       if (source === audioSource) return
       audioSource = source
-      if (source !== 'local' && audioStarted && socket) {
-        // 既存の切断経路で旧音声端末を一覧から外す。表示だけの新しいWSはofferを送らない。
-        session.connect()
-        return
+      if (source !== 'local' && audioStarted) {
+        // 音声だけを終了する。画面用WebSocket・カメラ・画面キャプチャは維持する。
+        stopPeer()
+        audioStarted = false
+        peerRetryAttempt = 0
+        socket?.send({ type: 'webrtc.close' })
       }
       onEvent({ type: 'audio_source', source })
       if (source === 'local' && socket && versionChecked) startPeer(socket)

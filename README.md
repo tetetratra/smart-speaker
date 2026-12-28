@@ -465,7 +465,9 @@ flowchart LR
     voice <-.->|"出来事を反映"| state
     state -.->|"SessionState"| live
     state -.-> settings & history & chatScreen
-    live -->|"アプリ画面だけ音声接続を有効化"| voice
+    settings -->|"端末ごとの音声会話ON/OFF"| voice
+    live -->|"入場時に音声ON"| voice
+    chatScreen -->|"入場時に音声OFF"| voice
     wake -->|"WakeModeState"| live
     wake --> settings
     theme -->|"ThemeState<br/>ライト・ダークの切替"| settings

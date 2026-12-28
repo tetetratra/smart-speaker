@@ -74,6 +74,34 @@ func TestCaptureDeviceSelectionToolUpdatesWebSocketAndCaptureRoute(t *testing.T)
 	defer newer.CloseNow()
 	permit(newer, "screen_capture", true)
 	permit(newer, "camera_capture", true)
+	// 同じ接続で音声をON/OFFしても、カメラと画面の許可は維持される。
+	voice := func(kind string) {
+		t.Helper()
+		send(newer, map[string]any{"type": kind, "sdp": "test"})
+		select {
+		case event := <-stage.Downstream:
+			signal, ok := event.(types.EventRTCSignal)
+			if !ok || signal.Type != kind {
+				t.Fatalf("unexpected voice signal: %#v", event)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	screenID, cameraID := devices.Resolve(display.Screen), devices.Resolve(display.Camera)
+	voice("webrtc.offer")
+	if devices.Resolve(display.Voice) == "" {
+		t.Fatal("voice not registered")
+	}
+	voice("webrtc.close")
+	if devices.Resolve(display.Voice) != "" || devices.Resolve(display.Screen) != screenID || devices.Resolve(display.Camera) != cameraID {
+		t.Fatal("closing voice changed capture permissions or retained voice")
+	}
+	voice("webrtc.offer")
+	if devices.Resolve(display.Voice) == "" {
+		t.Fatal("voice not re-registered")
+	}
+	voice("webrtc.close")
 	executor := execution.New(map[string]tools.Handler{
 		"list_camera_devices":          &display.CaptureDeviceTool{Store: devices, Feature: display.Camera, ReadOnly: true},
 		"select_camera_device":         &display.CaptureDeviceTool{Store: devices, Feature: display.Camera},

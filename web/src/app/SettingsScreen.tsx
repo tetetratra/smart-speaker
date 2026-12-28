@@ -12,7 +12,7 @@ import { PlaybackVolumeSlider } from '../plugins/playbackvolume/PlaybackVolumeSl
 import { MCPServerList } from '../plugins/mcp/MCPServerList'
 import type { PlaybackVolumeLevel } from '../plugins/playbackvolume/usePlaybackVolume'
 import { ParticipantList } from '../features/participants/ParticipantList'
-import type { ExtensionFeatures } from '../features/conversation/extensionAudio'
+import type { AudioSource, ExtensionFeatures } from '../features/conversation/extensionAudio'
 import type { CaptureStatus } from '../features/screencapture/capture'
 import './SettingsScreen.css'
 
@@ -26,6 +26,9 @@ const recognitionLabels: Record<RecognitionStatus, string> = {
 // 状態は会話の状態（sessionReducer）の値で受け取り、日本語の表示名にはここで直す。
 export function SettingsScreen(props: {
   connection: ConnectionStatus
+  audioEnabled: boolean
+  audioSource: AudioSource
+  onAudioEnabledChange: (enabled: boolean) => void
   captureStatus: CaptureStatus
   cameraStatus: CaptureStatus
   onStartCamera: () => void
@@ -46,7 +49,7 @@ export function SettingsScreen(props: {
   onPlaybackVolumeChange: (level: PlaybackVolumeLevel) => void
   onBack: () => void
 }) {
-  const { connection, captureStatus, cameraStatus, onStartCamera, onStopCamera, onStartCapture, onStopCapture, extension, mic, recognition, wakeMode, theme, displays, deviceRoutes, deviceSelectionError, onSelectDevice, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
+  const { connection, audioEnabled, audioSource, onAudioEnabledChange, captureStatus, cameraStatus, onStartCamera, onStopCamera, onStartCapture, onStopCapture, extension, mic, recognition, wakeMode, theme, displays, deviceRoutes, deviceSelectionError, onSelectDevice, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
@@ -58,11 +61,11 @@ export function SettingsScreen(props: {
             </div>
             <div className="live-status-card">
               <div className="live-status-label">マイク</div>
-              <div className="live-status-value">{micLabels[mic]}</div>
+              <div className="live-status-value">{audioSource === 'local' ? micLabels[mic] : '停止中'}</div>
             </div>
             <div className="live-status-card">
               <div className="live-status-label">認識</div>
-              <div className="live-status-value">{recognitionLabels[recognition]}</div>
+              <div className="live-status-value">{audioSource === 'local' ? recognitionLabels[recognition] : '停止中'}</div>
             </div>
             <div className="live-status-card">
               <div className="live-status-label">拡張機能</div>
@@ -78,6 +81,13 @@ export function SettingsScreen(props: {
         </SettingsSection>
         <SettingsSection title="端末設定">
           <div className="settings-toggles">
+            <div className="settings-toggle-row">
+              <button type="button" className="live-control-btn" role="switch" aria-label="音声会話"
+                aria-checked={audioEnabled} onClick={() => onAudioEnabledChange(!audioEnabled)}>
+                <span className={`live-toggle-switch ${audioEnabled ? 'on' : ''}`} aria-hidden="true" />
+                音声会話{extension.active ? '（Web）' : ''}
+              </button>
+            </div>
             <div className="settings-toggle-row">
               <button
                 className="live-control-btn"

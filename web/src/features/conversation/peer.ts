@@ -30,6 +30,8 @@ export function createPeer(send: (message: unknown) => void, onTrack: (stream: M
   // answer（remoteDescription）より先に届いた ICE の候補は、answer を反映してから足す。
   let pendingICE: RTCIceCandidateInit[] = []
   let stopped = false
+  let audioSession: { type: string } | undefined
+  let previousAudioSessionType: string | undefined
 
   connection.onconnectionstatechange = () => {
     if (!stopped) onState(connection.connectionState)
@@ -57,6 +59,10 @@ export function createPeer(send: (message: unknown) => void, onTrack: (stream: M
     connection.close()
     microphone?.getTracks().forEach((track) => track.stop())
     microphone = null
+    // Safariで通話用の音声セッションを指定した場合も、マイクと同時に解除する。
+    try {
+      if (audioSession?.type === 'play-and-record' && previousAudioSessionType !== undefined) audioSession.type = previousAudioSessionType
+    } catch { /* 非対応・失効した音声セッションはマイク停止を妨げない。 */ }
     pendingICE = []
     receiver = undefined
   }
@@ -65,8 +71,11 @@ export function createPeer(send: (message: unknown) => void, onTrack: (stream: M
     async start() {
       try {
         // 音声通話として扱うようブラウザに伝える。対応ブラウザでのみ、マイク取得前に設定する。
-        const audioSession = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
-        if (audioSession) audioSession.type = 'play-and-record'
+        audioSession = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+        if (audioSession) {
+          previousAudioSessionType = audioSession.type
+          audioSession.type = 'play-and-record'
+        }
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         })

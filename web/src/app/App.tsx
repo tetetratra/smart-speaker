@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useVoiceSession } from '../features/conversation/useVoiceSession'
+import { useAudioPreference } from '../features/conversation/useAudioPreference'
 import { useWakeMode } from '../features/wakemode/useWakeMode'
 import { useMessageListeners } from '../shared/useMessageListeners'
 import { useWhiteboard } from '../features/whiteboard/useWhiteboard'
@@ -27,12 +28,7 @@ export function App() {
   const lastAppScreen = useRef<'live' | 'chat'>('live')
   const appScreen = screen === 'live' || screen === 'chat'
   if (screen === 'live' || screen === 'chat') lastAppScreen.current = screen
-  // アプリから開いた設定では現在の音声接続を維持し、自端末の選択も可能にする。
-  // チャットや他の画面から開いた設定、設定URLの直接表示では音声接続を新たに開始しない。
-  const appAudio = useRef(false)
-  if (screen === 'live') appAudio.current = true
-  else if (screen !== 'settings') appAudio.current = false
-  const audioEnabled = screen === 'live' || (screen === 'settings' && appAudio.current)
+  const [audioEnabled, setAudioEnabled] = useAudioPreference(screen)
   const menuScrollLeft = useRef(0)
   const { listen, receive } = useMessageListeners()
   const voice = useVoiceSession(playbackVolumeGains[defaultPlaybackVolumeLevel], receive, audioEnabled)
@@ -65,6 +61,9 @@ export function App() {
       {screen === 'settings' && (
         <SettingsScreen
           connection={voice.state.connection}
+          audioEnabled={audioEnabled}
+          audioSource={voice.state.audioSource}
+          onAudioEnabledChange={setAudioEnabled}
           captureStatus={voice.captureStatus}
           cameraStatus={voice.cameraStatus}
           onStartCamera={voice.startCamera}
