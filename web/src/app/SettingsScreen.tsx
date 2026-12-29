@@ -15,6 +15,7 @@ import { ParticipantList } from '../features/participants/ParticipantList'
 import type { AudioSource, ExtensionFeatures } from '../features/conversation/extensionAudio'
 import type { CaptureStatus } from '../features/screencapture/capture'
 import './SettingsScreen.css'
+import '../shared/ui/SettingsSelect.css'
 import type { DevicePurpose } from '../features/conversation/devicePurpose'
 
 const connectionLabels: Record<ConnectionStatus, string> = { offline: 'オフライン', connecting: '接続中', online: 'オンライン' }
@@ -60,14 +61,11 @@ export function SettingsScreen(props: {
           <div className="settings-toggles">
             <div className="device-purpose-row">
               <span className="device-purpose-label">端末用途</span>
-              {onPurposeChange ? <div className="device-purpose-control" role="radiogroup" aria-label="端末用途">
-                {([['app', 'アプリ'], ['chat', 'チャット']] as const).map(([value, label]) => (
-                  <label key={value} className="device-purpose-option">
-                    <input type="radio" name="device-purpose" value={value} checked={purpose === value} onChange={() => onPurposeChange(value)} />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div> : <span className="device-purpose-fixed">アプリ</span>}
+              <select className="settings-select" aria-label="端末用途" value={purpose} disabled={!onPurposeChange}
+                onChange={(event) => onPurposeChange?.(event.currentTarget.value as DevicePurpose)}>
+                <option value="app">アプリ</option>
+                {onPurposeChange && <option value="chat">チャット</option>}
+              </select>
             </div>
             {onExtensionSettings && <button type="button" className="live-admin-btn" onClick={onExtensionSettings}>拡張機能の設定</button>}
             {!onExtensionSettings && <div className="settings-toggle-row">
