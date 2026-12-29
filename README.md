@@ -87,6 +87,7 @@ docker compose up --build
 │   │   ├── display/               # 接続中の端末と機能ごとの選択先の管理
 │   │   ├── events/                # 外部HTTPのイベント受信・会話へのイベント発行
 │   │   ├── generation/            # 応答世代の管理
+│   │   ├── globalstate/           # 任意のグローバル状態の管理
 │   │   ├── historyimage/          # 履歴の添付画像の再利用
 │   │   ├── memory/                # 長期メモリの作成と管理
 │   │   ├── participants/          # 外部の会話相手の管理
@@ -339,6 +340,8 @@ flowchart LR
     shellTool["【シェル】<br/>run_shell<br/>ファイル処理"]
     mcpTool["【MCP】<br/>&lt;サーバー名&gt;__&lt;ツール名&gt;<br/>config.yaml に登録したサーバーのツール"]
     switchBotTool["【SwitchBot】<br/>switchbot_execute_scene<br/>switchbot_list_scenes"]
+    stateTool["list_global_states / get_global_state<br/>set_global_state / delete_global_state"]
+    stateStore[("globalstate<br/>任意の共有状態")]
     memoryTool["list_memories<br/>add_memory<br/>update_memory<br/>delete_memory<br/>長期メモリ"]
     wakeModeTool["get_wake_mode<br/>set_wake_mode<br/>まどろみモード"]
     ttsTool["get_tts<br/>set_tts<br/>読み上げ音声の選択"]
@@ -386,7 +389,7 @@ flowchart LR
     executor("execution.Executor<br/>ツールの共通実行器")
     brain -->|"公開されたツールの実行"| executor
     executor --> claudeCodeTool & codexTool & shellTool & mcpTool & switchBotTool
-    executor --> memoryTool & wakeModeTool & ttsTool & themeTool & displayTool & volumeTool
+    executor --> memoryTool & stateTool & wakeModeTool & ttsTool & themeTool & displayTool & volumeTool
     executor --> scheduleTool & historyQueryTool & historyImageTool & progressSpeechTool & eventTool & remindTool
     executor --> actionTool & customAction & whiteboardTool & captureTool
     scheduler -->|"紐付いたアクションをevent引数で実行"| runner
@@ -406,6 +409,7 @@ flowchart LR
     mcpTool <-.->|"読み出し・更新後の保存"| mcpTokenStore
     switchBotTool <==>|"HTTPS<br/>シーン実行"| switchBot
     memoryTool <-.->|"一覧・追加・更新・削除"| memoryStore
+    stateTool <-.->|"一覧・取得・比較更新・削除"| stateStore
     wakeModeTool <-.->|"参照・切替"| wakeModeStore
     wakeModeStore <-.->|"まどろみ設定"| globalSettings
     ttsTool <-.->|"現在値の取得・切替（tts.Selector経由）"| globalSettings
@@ -443,7 +447,7 @@ flowchart LR
         subgraph settings["SettingsScreen 設定画面 /settings"]
             parts["状態表示・会話する端末・まどろみ・テーマ<br/>読み上げ音声・再生音量・会話相手・MCP サーバー"]
         end
-        pages["ほかの画面<br/>メモリ・スケジュール・アクション"]
+        pages["ほかの画面<br/>メモリ・グローバル状態・スケジュール・アクション"]
         history["ConversationHistoryScreen<br/>会話履歴"]
         subgraph chatScreen["ChatScreen チャット画面 /chat"]
             textForm["TextMessageForm<br/>文字・画像の投稿"]
@@ -491,7 +495,7 @@ flowchart LR
     history <==>|"requestJSON<br/>GET /api/conversation?since=…<br/>保存済みの履歴と容量の取得"| httpAPI
     usage <==>|"requestJSON<br/>/api/ai-usage"| httpAPI
     settings ==>|"location.href<br/>/oauth/mcp/start?server=…<br/>認可を始める（画面ごと移動し、終わると設定画面へ戻る）"| oauthMCP
-    pages <==>|"requestJSON<br/>/api/memories・/api/schedules・/api/actions"| httpAPI
+    pages <==>|"requestJSON<br/>/api/memories・/api/global-states・/api/schedules・/api/actions"| httpAPI
 ```
 
 ## 会話フロー

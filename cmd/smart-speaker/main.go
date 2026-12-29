@@ -30,6 +30,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/events"
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
+	"github.com/tetetratra/smart-speaker/internal/features/globalstate"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
@@ -67,6 +68,10 @@ func main() {
 		log.Fatalf("failed to init memory store: %v", err)
 	}
 
+	state, err := globalstate.NewStore(filepath.Join(filepath.Dir(cfg.Memory.StorePath), "global-state.json"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	settings, err := globalsettings.NewStore(globalsettings.Paths{
 		WakeMode: cfg.WakeModeStorePath,
 		Theme:    cfg.ThemeStorePath,
@@ -96,7 +101,7 @@ func main() {
 	if phraseErr != nil {
 		log.Printf("定型文の口調変換を読み込めないため既定の文を使います: %v", phraseErr)
 	}
-	services := runtimeServices{DecisionPhrases: phrases, Usage: usage, AppContext: ctx, TTS: ttsSelector, Settings: settings, History: historyStore, Participants: participantStore}
+	services := runtimeServices{DecisionPhrases: phrases, Usage: usage, AppContext: ctx, TTS: ttsSelector, Settings: settings, GlobalState: state, History: historyStore, Participants: participantStore}
 	services.HistoryCapacity = memory.NewHistoryCapacity(cfg.Memory.HistoryMaxBytes, cfg.Memory.HistoryRetainBytes, cfg.ConversationIdleTimeout > 0)
 	// グラフの外からの入力（Claude Codeの通知・外部イベント・室温などの変化）は、gateway を通ってグラフへ入る。
 	// サービスはグラフのコンポーネントより先に作るので、gateway だけ先に作って送り口を渡す。
@@ -313,6 +318,7 @@ func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *reg
 		WakeMode:      services.WakeMode,
 		TTS:           services.TTS,
 		Settings:      services.Settings,
+		GlobalState:   services.GlobalState,
 		ScreenCapture: services.ScreenCapture,
 		Displays:      services.Displays,
 		Schedules:     services.Schedules,

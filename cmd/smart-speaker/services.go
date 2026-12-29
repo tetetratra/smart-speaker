@@ -10,6 +10,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/actions"
 	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
+	"github.com/tetetratra/smart-speaker/internal/features/globalstate"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
@@ -36,6 +37,7 @@ type runtimeServices struct {
 	WakeMode *wakemode.Store
 	// Settings は全端末共通のユーザー設定の正本。
 	Settings      *globalsettings.Store
+	GlobalState   *globalstate.Store
 	ScreenCapture *screencapture.Sessions
 	// Displays は接続中の端末と、会話の音声を受け持つ端末。nil なら全端末で音声をやりとりする。
 	Displays  *display.Store
