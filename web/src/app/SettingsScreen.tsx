@@ -15,6 +15,8 @@ import { ParticipantList } from '../features/participants/ParticipantList'
 import type { AudioSource, ExtensionFeatures } from '../features/conversation/extensionAudio'
 import type { CaptureStatus } from '../features/screencapture/capture'
 import './SettingsScreen.css'
+import '../shared/ui/SettingsSelect.css'
+import type { DevicePurpose } from '../features/conversation/devicePurpose'
 
 const connectionLabels: Record<ConnectionStatus, string> = { offline: 'オフライン', connecting: '接続中', online: 'オンライン' }
 const micLabels: Record<MicStatus, string> = { idle: '待機中', detecting: '検出中' }
@@ -26,9 +28,10 @@ const recognitionLabels: Record<RecognitionStatus, string> = {
 // 状態は会話の状態（sessionReducer）の値で受け取り、日本語の表示名にはここで直す。
 export function SettingsScreen(props: {
   connection: ConnectionStatus
-  audioEnabled: boolean
+  purpose: DevicePurpose
+  onPurposeChange?: (purpose: DevicePurpose) => void
+  onExtensionSettings?: () => void
   audioSource: AudioSource
-  onAudioEnabledChange: (enabled: boolean) => void
   captureStatus: CaptureStatus
   cameraStatus: CaptureStatus
   onStartCamera: () => void
@@ -49,46 +52,23 @@ export function SettingsScreen(props: {
   onPlaybackVolumeChange: (level: PlaybackVolumeLevel) => void
   onBack: () => void
 }) {
-  const { connection, audioEnabled, audioSource, onAudioEnabledChange, captureStatus, cameraStatus, onStartCamera, onStopCamera, onStartCapture, onStopCapture, extension, mic, recognition, wakeMode, theme, displays, deviceRoutes, deviceSelectionError, onSelectDevice, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
+  const { connection, purpose, onPurposeChange, onExtensionSettings, audioSource, captureStatus, cameraStatus, onStartCamera, onStopCamera, onStartCapture, onStopCapture, extension, mic, recognition, wakeMode, theme, displays, deviceRoutes, deviceSelectionError, onSelectDevice, onRenameDisplay, playbackVolumeLevel, onPlaybackVolumeChange, onBack } = props
+  const app = purpose === 'app'
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
-        <SettingsSection title="状態">
-          <div className="live-status-grid">
-            <div className="live-status-card">
-              <div className="live-status-label">接続</div>
-              <div className="live-status-value">{connectionLabels[connection]}</div>
-            </div>
-            <div className="live-status-card">
-              <div className="live-status-label">マイク</div>
-              <div className="live-status-value">{audioSource === 'local' ? micLabels[mic] : '停止中'}</div>
-            </div>
-            <div className="live-status-card">
-              <div className="live-status-label">認識</div>
-              <div className="live-status-value">{audioSource === 'local' ? recognitionLabels[recognition] : '停止中'}</div>
-            </div>
-            <div className="live-status-card">
-              <div className="live-status-label">拡張機能</div>
-              <div className="live-status-value">{extension.active ? '動作中' : '停止中'}</div>
-            </div>
-          </div>
-        </SettingsSection>
-        <SettingsSection title="全体設定">
-          <div className="settings-toggle-row">
-            <WakeModeToggle state={wakeMode} />
-            <ThemeToggle state={theme} />
-          </div>
-        </SettingsSection>
         <SettingsSection title="端末設定">
           <div className="settings-toggles">
-            <div className="settings-toggle-row">
-              <button type="button" className="live-control-btn" role="switch" aria-label="音声会話"
-                aria-checked={audioEnabled} onClick={() => onAudioEnabledChange(!audioEnabled)}>
-                <span className={`live-toggle-switch ${audioEnabled ? 'on' : ''}`} aria-hidden="true" />
-                音声会話{extension.active ? '（Web）' : ''}
-              </button>
+            <div className="device-purpose-row">
+              <span className="device-purpose-label">端末用途</span>
+              <select className="settings-select" aria-label="端末用途" value={purpose} disabled={!onPurposeChange}
+                onChange={(event) => onPurposeChange?.(event.currentTarget.value as DevicePurpose)}>
+                <option value="app">アプリ</option>
+                {onPurposeChange && <option value="chat">チャット</option>}
+              </select>
             </div>
-            <div className="settings-toggle-row">
+            {onExtensionSettings && <button type="button" className="live-admin-btn" onClick={onExtensionSettings}>拡張機能の設定</button>}
+            {!onExtensionSettings && <div className="settings-toggle-row">
               <button
                 className="live-control-btn"
                 role="switch"
@@ -107,20 +87,46 @@ export function SettingsScreen(props: {
                 <span className={`live-toggle-switch ${cameraStatus === 'on' || extension.cameraInUse ? 'on' : ''}`}></span>
                 カメラ{extension.cameraInUse ? '（拡張）' : ''}
               </button>
-            </div>
+            </div>}
           </div>
           {captureStatus === 'error' && <div role="alert">画面共有を開始できませんでした。</div>}
           {cameraStatus === 'error' && <div role="alert">カメラ共有を開始できませんでした。</div>}
         </SettingsSection>
+        <SettingsSection title="状態">
+          <div className="live-status-grid">
+            <div className="live-status-card">
+              <div className="live-status-label">接続</div>
+              <div className="live-status-value">{connectionLabels[connection]}</div>
+            </div>
+            {app && <>
+            <div className="live-status-card">
+              <div className="live-status-label">マイク</div>
+              <div className="live-status-value">{audioSource === 'local' ? micLabels[mic] : '停止中'}</div>
+            </div>
+            <div className="live-status-card">
+              <div className="live-status-label">認識</div>
+              <div className="live-status-value">{audioSource === 'local' ? recognitionLabels[recognition] : '停止中'}</div>
+            </div>
+            </>}
+          </div>
+        </SettingsSection>
+        <SettingsSection title="全体設定">
+          <div className="settings-toggle-row">
+            {app && <WakeModeToggle state={wakeMode} />}
+            <ThemeToggle state={theme} />
+          </div>
+        </SettingsSection>
         <SettingsSection title="機能ごとの端末">
           <DisplaySelect displays={displays} routes={deviceRoutes} error={deviceSelectionError} onSelect={onSelectDevice} onRename={onRenameDisplay} />
         </SettingsSection>
+        {app && <>
         <SettingsSection title="読み上げ音声">
           <TTSSelect />
         </SettingsSection>
         <SettingsSection title="再生音量">
           <PlaybackVolumeSlider level={playbackVolumeLevel} onChange={onPlaybackVolumeChange} />
         </SettingsSection>
+        </>}
         <SettingsSection title="会話相手一覧">
           <ParticipantList />
         </SettingsSection>

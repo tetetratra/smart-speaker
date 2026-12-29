@@ -14,4 +14,5 @@ await build({
 });
 await build({entryPoints:[resolve(directory,'src/panel.js')],outfile:resolve(directory,'panel.js'),bundle:true,loader:{'.css':'text'}});
 await build({entryPoints:[resolve(directory,'src/options.js')],outfile:resolve(directory,'options.js'),bundle:true,format:'esm'});
+await build({entryPoints:[resolve(directory,'src/ui.js')],outfile:resolve(directory,'ui.js'),bundle:true,format:'esm',loader:{'.css':'text'}});
 console.log(`Chromeに読み込むディレクトリ: ${directory}`);

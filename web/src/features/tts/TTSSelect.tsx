@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { getTTS, setTTS, type TTSSelection } from './api'
 import './TTSSelect.css'
+import '../../shared/ui/SettingsSelect.css'
 
 // 読み上げ音声を選ぶ。マウントしたときに選択中のものを取得する。
 export function TTSSelect() {
@@ -32,6 +33,7 @@ export function TTSSelect() {
     <div className="tts-select">
       <label className="tts-select-row">
         <select
+          className="settings-select"
           aria-label="読み上げ音声"
           value={selection?.provider ?? ''}
           disabled={pending || !selection}
