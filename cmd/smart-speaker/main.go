@@ -101,7 +101,7 @@ func main() {
 	if phraseErr != nil {
 		log.Printf("定型文の口調変換を読み込めないため既定の文を使います: %v", phraseErr)
 	}
-	services := runtimeServices{DecisionPhrases: phrases, Usage: usage, AppContext: ctx, TTS: ttsSelector, Settings: settings, GlobalState: state, History: historyStore, Participants: participantStore}
+	services := runtimeServices{BrainActivity: &brain.ActivityStore{}, DecisionPhrases: phrases, Usage: usage, AppContext: ctx, TTS: ttsSelector, Settings: settings, GlobalState: state, History: historyStore, Participants: participantStore}
 	services.HistoryCapacity = memory.NewHistoryCapacity(cfg.Memory.HistoryMaxBytes, cfg.Memory.HistoryRetainBytes, cfg.ConversationIdleTimeout > 0)
 	// グラフの外からの入力（Claude Codeの通知・外部イベント・室温などの変化）は、gateway を通ってグラフへ入る。
 	// サービスはグラフのコンポーネントより先に作るので、gateway だけ先に作って送り口を渡す。
@@ -248,7 +248,7 @@ func buildStages(cfg app.Config, chatStage *graph.Stage, memoryStore *memory.Sto
 		return appStages{}, err
 	}
 	stages.session, stages.input, stages.response = rt.Session, rt.Input, rt.Response
-	stages.brain, err = brain.NewStage(brain.Config{Usage: services.Usage, APIKey: cfg.APIKey, Endpoint: cfg.Brain.Endpoint,
+	stages.brain, err = brain.NewStage(brain.Config{Activity: services.BrainActivity, Usage: services.Usage, APIKey: cfg.APIKey, Endpoint: cfg.Brain.Endpoint,
 		Model: cfg.Brain.Model, ReasoningEffort: cfg.Brain.ReasoningEffort, VoiceModels: cfg.Brain.VoiceModels,
 		Instructions: plugin.Instructions(cfg.BrainSystemPrompt, services.Plugins),
 		Recipients: func() []string {

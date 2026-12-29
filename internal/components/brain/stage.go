@@ -37,6 +37,7 @@ type ModelSettings struct {
 }
 
 type Config struct {
+	Activity *ActivityStore
 	Usage    *aiusage.Store
 	APIKey   string
 	Endpoint string
@@ -115,8 +116,14 @@ func (s *stage) run(ctx context.Context) {
 		}
 		// 考えている間も、後から届いた記録への対応など別の依頼を並行して受ける。
 		s.tasks.Add(1)
+		// 名前付きの外部会話相手への処理はチャットでの返答待ちではない。
+		finish := func() {}
+		if req.ReplyTo() == "" {
+			finish = s.cfg.Activity.begin()
+		}
 		go func() {
 			defer s.tasks.Done()
+			defer finish()
 			s.think(ctx, req.BrainRequest)
 		}()
 	}
