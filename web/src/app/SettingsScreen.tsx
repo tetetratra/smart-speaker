@@ -110,10 +110,6 @@ export function SettingsScreen(props: {
               <div className="live-status-value">{audioSource === 'local' ? recognitionLabels[recognition] : '停止中'}</div>
             </div>
             </>}
-            <div className="live-status-card">
-              <div className="live-status-label">拡張機能</div>
-              <div className="live-status-value">{onExtensionSettings || extension.active ? '動作中' : '停止中'}</div>
-            </div>
           </div>
         </SettingsSection>
         <SettingsSection title="全体設定">
