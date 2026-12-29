@@ -56,6 +56,44 @@ export function SettingsScreen(props: {
   return (
     <PageLayout onBack={onBack}>
       <div className="panel inset settings-panel">
+        <SettingsSection title="端末設定">
+          <div className="settings-toggles">
+            <div className="device-purpose-row">
+              <span className="device-purpose-label">端末用途</span>
+              {onPurposeChange ? <div className="device-purpose-control" role="radiogroup" aria-label="端末用途">
+                {([['app', 'アプリ'], ['chat', 'チャット']] as const).map(([value, label]) => (
+                  <label key={value} className="device-purpose-option">
+                    <input type="radio" name="device-purpose" value={value} checked={purpose === value} onChange={() => onPurposeChange(value)} />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div> : <span className="device-purpose-fixed">アプリ</span>}
+            </div>
+            {onExtensionSettings && <button type="button" className="live-admin-btn" onClick={onExtensionSettings}>拡張機能の設定</button>}
+            {!onExtensionSettings && <div className="settings-toggle-row">
+              <button
+                className="live-control-btn"
+                role="switch"
+                aria-label="画面キャプチャを許可"
+                aria-checked={captureStatus === 'on'}
+                aria-busy={captureStatus === 'starting'}
+                disabled={connection !== 'online' || captureStatus === 'unsupported'}
+                onClick={captureStatus === 'on' || captureStatus === 'starting' ? onStopCapture : onStartCapture}
+              >
+                <span className={`live-toggle-switch ${captureStatus === 'on' ? 'on' : ''}`}></span>
+                画面キャプチャ
+              </button>
+              <button className="live-control-btn" role="switch" aria-label="カメラ共有を許可" aria-checked={cameraStatus === 'on' || extension.cameraInUse} aria-busy={cameraStatus === 'starting'}
+                disabled={connection !== 'online' || cameraStatus === 'unsupported' || extension.cameraInUse}
+                onClick={cameraStatus === 'on' || cameraStatus === 'starting' ? onStopCamera : onStartCamera}>
+                <span className={`live-toggle-switch ${cameraStatus === 'on' || extension.cameraInUse ? 'on' : ''}`}></span>
+                カメラ{extension.cameraInUse ? '（拡張）' : ''}
+              </button>
+            </div>}
+          </div>
+          {captureStatus === 'error' && <div role="alert">画面共有を開始できませんでした。</div>}
+          {cameraStatus === 'error' && <div role="alert">カメラ共有を開始できませんでした。</div>}
+        </SettingsSection>
         <SettingsSection title="状態">
           <div className="live-status-grid">
             <div className="live-status-card">
@@ -83,38 +121,6 @@ export function SettingsScreen(props: {
             {app && <WakeModeToggle state={wakeMode} />}
             <ThemeToggle state={theme} />
           </div>
-        </SettingsSection>
-        <SettingsSection title="端末設定">
-          <div className="settings-toggles">
-            {onPurposeChange ? <div className="settings-toggle-row">
-              <label className="device-purpose-select">端末用途 <select aria-label="端末用途" value={purpose} onChange={e => onPurposeChange(e.target.value as DevicePurpose)}>
-                <option value="app">アプリ</option><option value="chat">チャット</option>
-              </select></label>
-            </div> : <div>端末用途：アプリ</div>}
-            {onExtensionSettings && <button type="button" className="live-admin-btn" onClick={onExtensionSettings}>拡張機能の設定</button>}
-            {!onExtensionSettings && <div className="settings-toggle-row">
-              <button
-                className="live-control-btn"
-                role="switch"
-                aria-label="画面キャプチャを許可"
-                aria-checked={captureStatus === 'on'}
-                aria-busy={captureStatus === 'starting'}
-                disabled={connection !== 'online' || captureStatus === 'unsupported'}
-                onClick={captureStatus === 'on' || captureStatus === 'starting' ? onStopCapture : onStartCapture}
-              >
-                <span className={`live-toggle-switch ${captureStatus === 'on' ? 'on' : ''}`}></span>
-                画面キャプチャ
-              </button>
-              <button className="live-control-btn" role="switch" aria-label="カメラ共有を許可" aria-checked={cameraStatus === 'on' || extension.cameraInUse} aria-busy={cameraStatus === 'starting'}
-                disabled={connection !== 'online' || cameraStatus === 'unsupported' || extension.cameraInUse}
-                onClick={cameraStatus === 'on' || cameraStatus === 'starting' ? onStopCamera : onStartCamera}>
-                <span className={`live-toggle-switch ${cameraStatus === 'on' || extension.cameraInUse ? 'on' : ''}`}></span>
-                カメラ{extension.cameraInUse ? '（拡張）' : ''}
-              </button>
-            </div>}
-          </div>
-          {captureStatus === 'error' && <div role="alert">画面共有を開始できませんでした。</div>}
-          {cameraStatus === 'error' && <div role="alert">カメラ共有を開始できませんでした。</div>}
         </SettingsSection>
         <SettingsSection title="機能ごとの端末">
           <DisplaySelect displays={displays} routes={deviceRoutes} error={deviceSelectionError} onSelect={onSelectDevice} onRename={onRenameDisplay} />
