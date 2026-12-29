@@ -53,7 +53,14 @@ func (h *handler) Run(ctx context.Context, args map[string]any) (map[string]any,
 	if err := resolved.Validate(args); err != nil {
 		return nil, fmt.Errorf("引数: %w", err)
 	}
-	r := h.runtime
+	return h.runtime.runScript(ctx, h.action.Script, args)
+}
+
+// runScript は登録済みアクションと一時実行で同じ実行器・履歴経路を使う。
+func (r *Runtime) runScript(ctx context.Context, source string, args map[string]any) (map[string]any, error) {
+	if r.Names == nil || r.Execute == nil {
+		return nil, fmt.Errorf("アクションの実行経路がありません")
+	}
 	var deliveryErr error
 	if !execution.HasObserver(ctx) {
 		ctx = execution.WithObserver(ctx, func(child context.Context, req types.ToolRequest, result types.ToolResultRecord) error {
@@ -72,7 +79,7 @@ func (h *handler) Run(ctx context.Context, args map[string]any) (map[string]any,
 			return deliveryErr
 		})
 	}
-	output, err := javascript.Run(ctx, h.action.Script, true, args, nil, r.Names(), func(child context.Context, name string, input map[string]any) (map[string]any, error) {
+	output, err := javascript.Run(ctx, source, true, args, nil, r.Names(), func(child context.Context, name string, input map[string]any) (map[string]any, error) {
 		if deliveryErr != nil {
 			return nil, deliveryErr
 		}

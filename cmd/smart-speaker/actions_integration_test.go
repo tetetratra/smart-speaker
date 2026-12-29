@@ -92,6 +92,21 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 		case 4:
 			name = "delete_action"
 			args["id"] = actionID
+		case 5:
+			name = "eval_js"
+			args["script"] = `set_whiteboard({content:"一時実行の表示"}); return {total: [1, 2, 3].reduce((a,b)=>a+b,0)};`
+		case 6:
+			found := false
+			for _, item := range request.Input {
+				if item["type"] == "function_call_output" {
+					var out map[string]any
+					_ = json.Unmarshal([]byte(item["output"].(string)), &out)
+					found = out["total"] == float64(6)
+				}
+			}
+			if !found {
+				t.Error("一時実行の結果が頭脳AIへ返っていません")
+			}
 		}
 		var output []any
 		if name != "" {
@@ -137,10 +152,10 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- g.Run(ctx) }()
 	defer func() { cancel(); <-done; _ = g.Close() }()
-	if err := gw.Deliver(ctx, types.ConversationInput{Role: types.RoleSystem, Source: "test", Record: types.ConversationRecord{Text: "アクションを作成、実行、更新、削除してください"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}}); err != nil {
+	if err := gw.Deliver(ctx, types.ConversationInput{Role: types.RoleSystem, Source: "test", Record: types.ConversationRecord{Text: "アクションを作成、実行、更新、削除し、一時的なJSを実行してください"}, ConversationFlags: types.ConversationFlags{ModelShouldRespond: true}}); err != nil {
 		t.Fatal(err)
 	}
-	var before, after, second, finished bool
+	var before, after, second, evaluated, evalRecord, finished bool
 	for !finished {
 		select {
 		case input := <-inputs:
@@ -159,7 +174,11 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 					before = before || strings.Contains(record.TextRecord().Text, "作成")
 					after = after || strings.Contains(record.TextRecord().Text, "更新")
 					second = second || strings.Contains(record.TextRecord().Text, "2つ目の表示")
+					evaluated = evaluated || strings.Contains(record.TextRecord().Text, "一時実行の表示")
 				}
+			}
+			if record.Source == "eval_js" {
+				evalRecord = true
 			}
 			if record.Source == types.BrainSource {
 				finished = true
@@ -168,8 +187,8 @@ func TestBrainManagesAndCallsCustomAction(t *testing.T) {
 			t.Fatal("頭脳AIの処理が完了しません")
 		}
 	}
-	if !before || !after || !second || len(store.List()) != 0 {
-		t.Fatal(before, after, second, store.List())
+	if !before || !after || !second || !evaluated || !evalRecord || len(store.List()) != 0 {
+		t.Fatal(before, after, second, evaluated, evalRecord, store.List())
 	}
 }
 
