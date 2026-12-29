@@ -26,7 +26,7 @@ func TestLocalVADInitFailureStopsRealtimeStartup(t *testing.T) {
 }
 
 func TestLocalVADWaitsInNormalModeAndBypassesInHalfAwake(t *testing.T) {
-	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+	store, err := newTestWakeStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

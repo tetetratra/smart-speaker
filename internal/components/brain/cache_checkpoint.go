@@ -8,9 +8,9 @@ import (
 	"log"
 	"maps"
 	"os"
-	"path/filepath"
 	"sync"
 
+	"github.com/tetetratra/smart-speaker/internal/states/statefile"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -43,21 +43,18 @@ func (s *checkpointStore) load(path string) {
 	if path == "" {
 		return
 	}
-	raw, err := os.ReadFile(path)
+	var value checkpointFile
+	err := statefile.ReadJSON(path, &value)
 	if os.IsNotExist(err) {
 		return
 	}
 	if err == nil {
-		var value checkpointFile
-		err = json.Unmarshal(raw, &value)
-		if err == nil && value.valid() && value.Finalized.valid() {
+		if value.valid() && value.Finalized.valid() {
 			s.saved.value = value
 			s.persisted = value
 			return
 		}
-		if err == nil {
-			err = fmt.Errorf("境目の件数または照合値が不正です")
-		}
+		err = fmt.Errorf("境目の件数または照合値が不正です")
 	}
 	log.Printf("brain: 履歴キャッシュの境目を読み込めないため、保存済みの境目は使いません: %v", err)
 }
@@ -96,24 +93,11 @@ func (s *checkpointStore) commit(candidate checkpointCandidate) {
 }
 
 func writeCheckpoint(path string, value checkpointFile) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".brain-history-prefix-*")
+	raw, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	encodeErr := json.NewEncoder(f).Encode(value)
-	closeErr := f.Close()
-	if encodeErr != nil {
-		return encodeErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(f.Name(), path)
+	return statefile.Replace(path, append(raw, '\n'), false)
 }
 
 // makeCheckpoint は境目までにAPIへ渡す入力を照合する。IDが同じまま本文や画像が変わることもあるため、IDだけでは判定しない。

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
 
+	"github.com/tetetratra/smart-speaker/internal/states/statefile"
 	"golang.org/x/oauth2"
 )
 
@@ -55,18 +55,7 @@ func (s *tokenStore) update(serverName string, change func(*savedServer)) error 
 	saved := all[serverName]
 	change(&saved)
 	all[serverName] = saved
-	data, err := json.MarshalIndent(all, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return fmt.Errorf("mcp: トークンの保存先を作れません: %w", err)
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return fmt.Errorf("mcp: トークンを保存できません: %w", err)
-	}
-	if err := os.Rename(tmp, s.path); err != nil {
+	if err := statefile.WriteJSON(s.path, all, false); err != nil {
 		return fmt.Errorf("mcp: トークンを保存できません: %w", err)
 	}
 	return nil

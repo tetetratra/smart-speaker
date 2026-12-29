@@ -4,35 +4,37 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/tetetratra/smart-speaker/internal/states/globalsettings"
 )
 
 func TestStoreSetAndStep(t *testing.T) {
-	var store Store
-	if got := store.Level(); got != Default {
-		t.Fatalf("初期値 = %s、期待値は%s", got, Default)
+	var store globalsettings.Store
+	if got := store.Volume(); got != globalsettings.DefaultVolume {
+		t.Fatalf("初期値 = %s、期待値は%s", got, globalsettings.DefaultVolume)
 	}
-	changed, unsubscribe := store.Subscribe()
+	changed, unsubscribe := store.SubscribeVolume()
 	defer unsubscribe()
 
-	if previous, ok := store.Set("normal"); !ok || previous != Default || store.Level() != "normal" {
-		t.Fatalf("Setが反映されない: previous=%s ok=%v level=%s", previous, ok, store.Level())
+	if previous, ok := store.SetVolume("normal"); !ok || previous != globalsettings.DefaultVolume || store.Volume() != "normal" {
+		t.Fatalf("Setが反映されない: previous=%s ok=%v level=%s", previous, ok, store.Volume())
 	}
 	select {
 	case <-changed:
 	default:
 		t.Fatal("変更が通知されない")
 	}
-	if _, ok := store.Set("loud"); ok || store.Level() != "normal" {
+	if _, ok := store.SetVolume("loud"); ok || store.Volume() != "normal" {
 		t.Fatal("段階にない値を受け付けた")
 	}
 
-	if previous, current := store.Step(-1); previous != "normal" || current != "low" {
+	if previous, current := store.StepVolume(-1); previous != "normal" || current != "low" {
 		t.Fatalf("1段階下げられない: %s -> %s", previous, current)
 	}
 	// 端では止まり、変わらなければ通知しない。
-	store.Step(-10)
+	store.StepVolume(-10)
 	<-changed
-	if previous, current := store.Step(-1); previous != "mute" || current != "mute" {
+	if previous, current := store.StepVolume(-1); previous != "mute" || current != "mute" {
 		t.Fatalf("下端で止まらない: %s -> %s", previous, current)
 	}
 	select {
@@ -40,7 +42,7 @@ func TestStoreSetAndStep(t *testing.T) {
 		t.Fatal("変わっていないのに通知した")
 	default:
 	}
-	if _, current := store.Step(10); current != "boost" {
+	if _, current := store.StepVolume(10); current != "boost" {
 		t.Fatalf("上端で止まらない: %s", current)
 	}
 }
@@ -48,27 +50,27 @@ func TestStoreSetAndStep(t *testing.T) {
 // 変えた音量はファイルに保存され、作り直したStoreに引き継がれる。
 func TestStorePersistsLevel(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "playback-volume.json")
-	store, err := NewStore(path)
+	store, err := globalsettings.NewStore(globalsettings.Paths{Volume: path})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := store.Level(); got != Default {
-		t.Fatalf("保存がないときの音量 = %s、期待値は%s", got, Default)
+	if got := store.Volume(); got != globalsettings.DefaultVolume {
+		t.Fatalf("保存がないときの音量 = %s、期待値は%s", got, globalsettings.DefaultVolume)
 	}
-	store.Set("quiet")
-	store.Step(-1)
-	reopened, err := NewStore(path)
+	store.SetVolume("quiet")
+	store.StepVolume(-1)
+	reopened, err := globalsettings.NewStore(globalsettings.Paths{Volume: path})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reopened.Level(); got != "mute" {
+	if got := reopened.Volume(); got != "mute" {
 		t.Fatalf("再起動後の音量 = %s、期待値はmute", got)
 	}
 
 	if err := os.WriteFile(path, []byte(`{"level":"loud"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewStore(path); err == nil {
+	if _, err := globalsettings.NewStore(globalsettings.Paths{Volume: path}); err == nil {
 		t.Fatal("不正な音量の保存を受け付けた")
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/events"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
+	"github.com/tetetratra/smart-speaker/internal/states/globalsettings"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -21,7 +22,7 @@ func TestPluginsAreWiredIntoApp(t *testing.T) {
 	plugins, err := buildPlugins(plugin.Deps{Deliver: func(_ context.Context, input types.ConversationInput) error {
 		delivered = append(delivered, input)
 		return nil
-	}})
+	}}, &globalsettings.Store{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +85,7 @@ func TestShellPluginOnlyRegisteredWithSocket(t *testing.T) {
 		{"/run/speaker-shell/run.sock", true},
 	} {
 		t.Setenv("SPEAKER_SHELL_SOCKET", tc.socket)
-		plugins, err := buildPlugins(deps)
+		plugins, err := buildPlugins(deps, &globalsettings.Store{})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -50,7 +50,7 @@ func captureImageHistory(t *testing.T, tool, prefix, question, userAgent string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	capture := screencapture.NewStore()
+	capture := screencapture.NewSessions()
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 16, 8)), nil); err != nil {
 		t.Fatal(err)

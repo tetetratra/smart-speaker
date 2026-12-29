@@ -2,13 +2,13 @@
 package participants
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/tetetratra/smart-speaker/internal/states/statefile"
 )
 
 type Store struct {
@@ -19,14 +19,11 @@ type Store struct {
 
 func NewStore(path string) (*Store, error) {
 	s := &Store{path: path, names: []string{}}
-	raw, err := os.ReadFile(path)
+	err := statefile.ReadJSON(path, &s.names)
 	if os.IsNotExist(err) {
 		return s, nil
 	}
 	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(raw, &s.names); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -49,26 +46,7 @@ func (s *Store) Register(name string) error {
 		return nil
 	}
 	names := append(append([]string{}, s.names...), name)
-	raw, err := json.MarshalIndent(names, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(filepath.Dir(s.path), ".participants-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	if _, err := file.Write(raw); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(file.Name(), s.path); err != nil {
+	if err := statefile.WriteJSON(s.path, names, false); err != nil {
 		return err
 	}
 	s.names = names

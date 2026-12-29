@@ -9,7 +9,7 @@ import (
 
 // 会話からまどろみモードを切り替えられ、廃止した判定設定は受け付けない。
 func TestSetWakeModeOnlySwitchesRequired(t *testing.T) {
-	store, err := NewStore(filepath.Join(t.TempDir(), "mode.json"), DefaultSettings())
+	store, err := newTestWakeStore(filepath.Join(t.TempDir(), "mode.json"), DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

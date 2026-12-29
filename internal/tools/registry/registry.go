@@ -22,6 +22,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
+	"github.com/tetetratra/smart-speaker/internal/states/globalsettings"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 	"github.com/tetetratra/smart-speaker/internal/types"
 )
@@ -44,8 +45,8 @@ type Config struct {
 	AppContext    context.Context
 	Actions       *actions.Runtime
 	WakeMode      *wakemode.Store
-	Theme         *theme.Store
-	ScreenCapture *screencapture.Store
+	Settings      *globalsettings.Store
+	ScreenCapture *screencapture.Sessions
 	Displays      *display.Store
 	Schedules     *schedules.Service
 	Memory        *memory.Store
@@ -63,7 +64,7 @@ func New(cfg Config) *Registry {
 
 	var toolEntries []entry
 	for _, feature := range []display.Feature{display.Screen, display.Camera} {
-		capture := screencapture.Tool{Store: cfg.ScreenCapture, Feature: feature}
+		capture := screencapture.Tool{Sessions: cfg.ScreenCapture, Feature: feature}
 		toolEntries = append(toolEntries, entry{def: capture.Definition(), handler: capture})
 	}
 	for _, target := range []whiteboard.Target{whiteboard.WhiteboardTarget, whiteboard.WidgetTarget} {
@@ -98,8 +99,8 @@ func New(cfg Config) *Registry {
 		t := &events.Tool{Deliver: cfg.Deliver}
 		toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 	}
-	if cfg.Theme != nil {
-		t := &theme.Tool{Store: cfg.Theme}
+	if cfg.Settings != nil {
+		t := &theme.Tool{Store: cfg.Settings}
 		toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
 	}
 	if cfg.Displays != nil {

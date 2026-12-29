@@ -1,14 +1,13 @@
-// Package wakemode はまどろみモードの保存と、タップ後の半覚醒状態を管理する。
+// Package wakemode は、グローバル設定のまどろみモードと半覚醒状態を組み合わせて管理する。
 package wakemode
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/states/globalsettings"
 )
 
 // DefaultConversationTimeoutは、最後の会話からまどろみに戻るまでの時間。
@@ -40,37 +39,23 @@ func (s Snapshot) Gated() bool { return s.Required && !s.Awake }
 
 type Store struct {
 	mu          sync.Mutex
-	path        string
-	config      Config
+	settings    *globalsettings.Store
+	duration    Settings
 	awake       bool
 	subscribers map[chan struct{}]struct{}
 }
 
-// NewStoreは保存済みのまどろみモードを読み込む。
-func NewStore(path string, settings Settings) (*Store, error) {
-	if settings.ConversationTimeout <= 0 {
+// NewStoreは半覚醒状態を初期化する。Requiredの正本はグローバル設定が持つ。
+func NewStore(settings *globalsettings.Store, duration Settings) (*Store, error) {
+	if duration.ConversationTimeout <= 0 {
 		return nil, fmt.Errorf("半覚醒の継続時間は0より大きい値を指定してください")
 	}
-	s := &Store{path: path, config: Config{Settings: settings}}
-	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	if err == nil {
-		// 以前は言葉やしきい値も保存していたが、現在はまどろみモードだけを読み込む。
-		var saved struct {
-			Required bool `json:"required"`
-		}
-		if err = json.Unmarshal(data, &saved); err != nil {
-			return nil, err
-		}
-		s.config.Required = saved.Required
-	}
-	return s, nil
+	return &Store{settings: settings, duration: duration}, nil
 }
 
 func (s *Store) snapshotLocked() Snapshot {
-	return Snapshot{Config: s.config, Awake: s.config.Required && s.awake}
+	required := s.settings.WakeRequired()
+	return Snapshot{Config: Config{Required: required, Settings: s.duration}, Awake: required && s.awake}
 }
 func (s *Store) Snapshot() Snapshot {
 	s.mu.Lock()
@@ -82,33 +67,9 @@ func (s *Store) Snapshot() Snapshot {
 func (s *Store) SetRequired(required bool) (Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
+	if err := s.settings.SetWakeRequired(required); err != nil {
 		return Snapshot{}, err
 	}
-	data, err := json.MarshalIndent(map[string]bool{"required": required}, "", "  ")
-	if err != nil {
-		return Snapshot{}, err
-	}
-	file, err := os.CreateTemp(filepath.Dir(s.path), ".wake-mode-*")
-	if err != nil {
-		return Snapshot{}, err
-	}
-	defer os.Remove(file.Name())
-	if _, err = file.Write(data); err != nil {
-		file.Close()
-		return Snapshot{}, err
-	}
-	if err = file.Sync(); err != nil {
-		file.Close()
-		return Snapshot{}, err
-	}
-	if err = file.Close(); err != nil {
-		return Snapshot{}, err
-	}
-	if err = os.Rename(file.Name(), s.path); err != nil {
-		return Snapshot{}, err
-	}
-	s.config.Required = required
 	s.awake = false
 	s.notifyLocked()
 	return s.snapshotLocked(), nil
@@ -119,7 +80,7 @@ func (s *Store) SetRequired(required bool) (Snapshot, error) {
 func (s *Store) Wake() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.config.Required && !s.awake {
+	if s.settings.WakeRequired() && !s.awake {
 		s.awake = true
 		s.notifyLocked()
 	}
@@ -139,7 +100,7 @@ func (s *Store) Doze() {
 // DozeAction は、最後の会話から半覚醒の継続時間だけたったら、まどろみに戻す処理。会話の時計（conversationclock）から呼ばれる。
 type DozeAction struct{ Store *Store }
 
-func (a DozeAction) After() time.Duration    { return a.Store.config.ConversationTimeout }
+func (a DozeAction) After() time.Duration    { return a.Store.duration.ConversationTimeout }
 func (a DozeAction) Run(ctx context.Context) { a.Store.Doze() }
 
 // Subscribeは状態の変更を通知する。購読後にSnapshotを読むことで初期取得中の変更も取りこぼさない。

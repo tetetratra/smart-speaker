@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -55,9 +54,7 @@ var ErrTestExecution = errors.New("スケジュールのテスト実行に失敗
 
 // Test は紐付くアクションを即時実行する。次回日時・実行状態は変更せず、一度きりのスケジュールも残す。
 func (s *Service) Test(ctx context.Context, id string, event json.RawMessage) error {
-	s.mu.Lock()
-	schedule, ok := s.schedules[id]
-	s.mu.Unlock()
+	schedule, ok := s.store.get(id)
 	if !ok {
 		return os.ErrNotExist
 	}
@@ -101,10 +98,9 @@ func (s *Service) Test(ctx context.Context, id string, event json.RawMessage) er
 }
 
 type Service struct {
-	mu        sync.Mutex
-	path      string
-	schedules map[string]Schedule
-	deliver   func(context.Context, Delivery) error
+	mu      sync.Mutex
+	store   *Store
+	deliver func(context.Context, Delivery) error
 	// sources は trigger.source に指定できる記録の Source と説明。main が購読可能な記録を送る側と揃える。
 	sources    map[string]string
 	actionList func() []actions.Action
@@ -166,34 +162,11 @@ func (s *Service) checkSource(spec Spec) error {
 }
 
 func New(path string, deliver func(context.Context, Delivery) error) (*Service, error) {
-	s := &Service{path: path, schedules: map[string]Schedule{}, deliver: deliver}
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return s, nil
-	}
+	store, err := NewStore(path)
 	if err != nil {
 		return nil, err
 	}
-	var schedules []Schedule
-	if err = json.Unmarshal(data, &schedules); err != nil {
-		return nil, fmt.Errorf("スケジュールの読み込み: %w", err)
-	}
-	if len(schedules) > 100 {
-		return nil, fmt.Errorf("スケジュールが100件を超えています")
-	}
-	for _, schedule := range schedules {
-		if schedule.ID == "" {
-			return nil, fmt.Errorf("スケジュールのIDが空です")
-		}
-		if _, err := validate(schedule.Spec, time.Now(), false); err != nil {
-			return nil, err
-		}
-		if _, exists := s.schedules[schedule.ID]; exists {
-			return nil, fmt.Errorf("スケジュールのIDが重複しています")
-		}
-		s.schedules[schedule.ID] = schedule
-	}
-	return s, nil
+	return &Service{store: store, deliver: deliver}, nil
 }
 func validate(spec Spec, now time.Time, creating bool) (Spec, error) {
 	spec.ActionID = strings.TrimSpace(spec.ActionID)
@@ -213,49 +186,7 @@ func validate(spec Spec, now time.Time, creating bool) (Spec, error) {
 	}
 	return spec, nil
 }
-func (s *Service) List() []Schedule { s.mu.Lock(); defer s.mu.Unlock(); return s.listLocked() }
-func (s *Service) listLocked() []Schedule {
-	schedules := make([]Schedule, 0, len(s.schedules))
-	for _, j := range s.schedules {
-		schedules = append(schedules, j)
-	}
-	sort.Slice(schedules, func(i, j int) bool {
-		if schedules[i].NextRunAt.Equal(schedules[j].NextRunAt) {
-			return schedules[i].ID < schedules[j].ID
-		}
-		return schedules[i].NextRunAt.Before(schedules[j].NextRunAt)
-	})
-	return schedules
-}
-func (s *Service) saveLocked() error {
-	if s.path == "" {
-		return fmt.Errorf("スケジュールの保存先がありません")
-	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(s.listLocked(), "", "  ")
-	if err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(s.path), ".schedules-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), s.path)
-}
+func (s *Service) List() []Schedule { return s.store.List() }
 func (s *Service) Create(spec Spec, now time.Time) (Schedule, error) {
 	spec, err := validate(spec, now, true)
 	if err != nil {
@@ -269,17 +200,7 @@ func (s *Service) Create(spec Spec, now time.Time) (Schedule, error) {
 	}
 	next, _ := spec.Trigger.next(now, false)
 	schedule := Schedule{ID: uuid.NewString(), Spec: spec, NextRunAt: next, LastStatus: "scheduled"}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.schedules) >= 100 {
-		return Schedule{}, fmt.Errorf("スケジュールは100件までです")
-	}
-	s.schedules[schedule.ID] = schedule
-	if err := s.saveLocked(); err != nil {
-		delete(s.schedules, schedule.ID)
-		return Schedule{}, err
-	}
-	return schedule, nil
+	return s.store.create(schedule)
 }
 func (s *Service) Update(id string, spec Spec, now time.Time) (Schedule, error) {
 	spec, err := validate(spec, now, true)
@@ -293,38 +214,9 @@ func (s *Service) Update(id string, spec Spec, now time.Time) (Schedule, error) 
 		return Schedule{}, err
 	}
 	next, _ := spec.Trigger.next(now, false)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	old, ok := s.schedules[id]
-	if !ok {
-		return Schedule{}, os.ErrNotExist
-	}
-	schedule := old
-	schedule.Spec = spec
-	schedule.NextRunAt = next
-	schedule.LastStatus = "scheduled"
-	schedule.LastError = ""
-	s.schedules[id] = schedule
-	if err := s.saveLocked(); err != nil {
-		s.schedules[id] = old
-		return Schedule{}, err
-	}
-	return schedule, nil
+	return s.store.update(id, spec, next)
 }
-func (s *Service) Delete(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	old, ok := s.schedules[id]
-	if !ok {
-		return os.ErrNotExist
-	}
-	delete(s.schedules, id)
-	if err := s.saveLocked(); err != nil {
-		s.schedules[id] = old
-		return err
-	}
-	return nil
-}
+func (s *Service) Delete(id string) error { return s.store.delete(id) }
 func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -340,36 +232,10 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 func (s *Service) RunDue(ctx context.Context, now time.Time) error {
-	s.mu.Lock()
-	var due []Schedule
-	old := map[string]Schedule{}
-	for _, schedule := range s.listLocked() {
-		if schedule.NextRunAt.IsZero() || schedule.NextRunAt.After(now) {
-			continue
-		}
-		due = append(due, schedule)
-		old[schedule.ID] = schedule
-		schedule.LastRunAt = now
-		schedule.LastStatus = "queued"
-		schedule.LastError = ""
-		if schedule.Trigger.Cron == "" {
-			// 日時指定のスケジュールは一度きりなので、実行時に一覧から削除する。
-			delete(s.schedules, schedule.ID)
-			continue
-		}
-		schedule.NextRunAt, _ = schedule.Trigger.next(now, false)
-		s.schedules[schedule.ID] = schedule
+	due, err := s.store.takeDue(now)
+	if err != nil {
+		return err
 	}
-	if len(due) > 0 {
-		if err := s.saveLocked(); err != nil {
-			for id, j := range old {
-				s.schedules[id] = j
-			}
-			s.mu.Unlock()
-			return err
-		}
-	}
-	s.mu.Unlock()
 	// 実行済みの状態を先に保存し、再起動で同じ一度きりのスケジュールを繰り返さない。
 	for _, schedule := range due {
 		err := s.run(ctx, Delivery{ID: schedule.ID, ActionID: schedule.ActionID, Event: clockEvent(now)})
@@ -377,7 +243,7 @@ func (s *Service) RunDue(ctx context.Context, now time.Time) error {
 			// 削除済みの一度きりのスケジュールは一覧に残らないため、実行履歴に加えてログにも出す。
 			fmt.Fprintf(os.Stderr, "スケジュールの実行失敗 id=%s action_id=%s: %v\n", schedule.ID, schedule.ActionID, err)
 		}
-		if saveErr := s.finish(schedule.ID, now, err); saveErr != nil {
+		if saveErr := s.store.finish(schedule.ID, now, err); saveErr != nil {
 			return saveErr
 		}
 	}
@@ -387,28 +253,13 @@ func (s *Service) RunDue(ctx context.Context, now time.Time) error {
 // HandleRecord は、届いた購読可能な記録で動くスケジュール（source と、指定されていれば title が一致するもの）を順に動かす。
 // payload はスクリプトの event 変数に渡す記録の中身。
 func (s *Service) HandleRecord(ctx context.Context, source, title string, payload json.RawMessage, now time.Time) error {
-	s.mu.Lock()
-	var matched []Schedule
-	for _, schedule := range s.listLocked() {
-		if schedule.Trigger.Source != source || (schedule.Trigger.Title != "" && schedule.Trigger.Title != title) {
-			continue
-		}
-		schedule.LastRunAt = now
-		schedule.LastStatus = "queued"
-		schedule.LastError = ""
-		s.schedules[schedule.ID] = schedule
-		matched = append(matched, schedule)
+	matched, err := s.store.takeMatching(source, title, now)
+	if err != nil {
+		return err
 	}
-	if len(matched) > 0 {
-		if err := s.saveLocked(); err != nil {
-			s.mu.Unlock()
-			return err
-		}
-	}
-	s.mu.Unlock()
 	for _, schedule := range matched {
 		err := s.run(ctx, Delivery{ID: schedule.ID, ActionID: schedule.ActionID, Event: payload})
-		if saveErr := s.finish(schedule.ID, now, err); saveErr != nil {
+		if saveErr := s.store.finish(schedule.ID, now, err); saveErr != nil {
 			return saveErr
 		}
 	}
@@ -420,21 +271,4 @@ func (s *Service) run(ctx context.Context, delivery Delivery) error {
 		return fmt.Errorf("アクションの実行経路がありません")
 	}
 	return s.deliver(ctx, delivery)
-}
-
-// finish は、now に動かしたスケジュールの結果を記録する。その間に更新・削除されたスケジュールには触らない。
-func (s *Service) finish(id string, now time.Time, err error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	current, ok := s.schedules[id]
-	if !ok || !current.LastRunAt.Equal(now) {
-		return nil
-	}
-	current.LastStatus = "succeeded"
-	if err != nil {
-		current.LastStatus = "failed"
-		current.LastError = err.Error()
-	}
-	s.schedules[id] = current
-	return s.saveLocked()
 }

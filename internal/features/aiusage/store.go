@@ -1,18 +1,15 @@
 package aiusage
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"log"
-	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/states/statefile"
 )
 
 // event は指標だけを持つ。会話の本文や秘密情報を渡せるフィールドは設けない。
@@ -56,32 +53,19 @@ type group struct {
 // Open は既存の記録を復元し、ファイルの書き込みを会話のゴルーチンから分ける。
 // 計測が使えない場合にも、呼び出し元は会話を開始できる。
 func Open(ctx context.Context, path string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
+	f, err := statefile.OpenJSONL(path)
 	if err != nil {
 		return nil, err
 	}
 	s := newStore()
-	scan := bufio.NewScanner(f)
-	scan.Buffer(make([]byte, 4096), 128*1024)
-	for scan.Scan() {
-		var e event
-		if json.Unmarshal(scan.Bytes(), &e) != nil {
-			s.limited.Store(true)
-			continue
-		}
-		s.apply(e)
-	}
-	if err := scan.Err(); err != nil {
+	if err := statefile.ReplayJSONL(f, 128*1024, s.apply, func() { s.limited.Store(true) }); err != nil {
 		f.Close()
 		return nil, err
 	}
 	// 再起動前に開いていた行に、新しい入力を混ぜない。
 	if s.active != "" {
 		e := event{Kind: "close", At: time.Now().UTC()}
-		if err := json.NewEncoder(f).Encode(e); err != nil {
+		if err := f.Append(e); err != nil {
 			s.failed.Store(true)
 		}
 		s.apply(e)
@@ -94,12 +78,12 @@ func newStore() *Store {
 	return &Store{queue: make(chan event, 512), groups: make(map[string]*group), anchors: make(map[string]string), seen: make(map[string]bool), calls: make(map[string]*event)}
 }
 
-func (s *Store) run(ctx context.Context, f *os.File) {
+func (s *Store) run(ctx context.Context, f *statefile.JSONL) {
 	defer f.Close()
 	appendEvent := func(e event) {
 		// JSONを1行ずつ保存する。ファイルが書けなくなったときは、欠落を画面に出す。
 		if !s.failed.Load() {
-			if err := json.NewEncoder(f).Encode(e); err != nil {
+			if err := f.Append(e); err != nil {
 				s.failed.Store(true)
 				log.Print("aiusage: 計測データを保存できません")
 			}

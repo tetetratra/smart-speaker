@@ -2,15 +2,16 @@ package realtime
 
 import (
 	"context"
-	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
-	"github.com/tetetratra/smart-speaker/internal/types"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 func TestDozingIgnoresSpeechWithoutRecording(t *testing.T) {
-	store, _ := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+	store, _ := newTestWakeStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
 	store.SetRequired(true)
 	r := newRig(t, func(c *Config) { c.WakeMode = store })
 	for _, kind := range []string{"input_audio_buffer.speech_started", "input_audio_buffer.speech_stopped", "input_audio_buffer.committed"} {
@@ -24,7 +25,7 @@ func TestDozingIgnoresSpeechWithoutRecording(t *testing.T) {
 
 // 頭脳AIのツールでまどろみモードが解除されたら、接続を作り直して、通常の発話にも応答できるようにする。
 func TestRequiredModeChangedOutsideIsAppliedToSession(t *testing.T) {
-	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+	store, err := newTestWakeStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +50,7 @@ func TestRequiredModeChangedOutsideIsAppliedToSession(t *testing.T) {
 
 // 半覚醒中は、接続を作り直さずに音声とクラウドの発話検出を使い、終了時に未確定の音声を捨てる。
 func TestConversationAfterWakeUsesAudioUntilItEnds(t *testing.T) {
-	s, _ := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+	s, _ := newTestWakeStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
 	s.SetRequired(true)
 	r := newRig(t, func(c *Config) { c.WakeMode = s })
 	frame := types.EventRTCPeerAudioFrame{RTCPeerAudioFrame: types.RTCPeerAudioFrame{PeerID: "test", PCM: make([]byte, 1920), SampleRate: 48000, Channels: 1}}
@@ -83,7 +84,7 @@ func TestConversationAfterWakeUsesAudioUntilItEnds(t *testing.T) {
 
 // まどろみに戻ったら、クラウドに音声を送らず、残った音声も捨てる。
 func TestDozeStopsAudio(t *testing.T) {
-	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+	store, err := newTestWakeStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,7 @@ func TestDozeStopsAudio(t *testing.T) {
 
 // タップなどで半覚醒になったら、会話の時計を進める合図を1回だけ出す。話さなくても、時計がまどろみに戻せるようにするため。
 func TestWakeSendsConversationActiveOnce(t *testing.T) {
-	store, _ := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+	store, _ := newTestWakeStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
 	store.SetRequired(true)
 	s := newTestStage(t)
 	s.cfg.WakeMode = store
@@ -130,7 +131,7 @@ func TestReminderWakesAtResponseStart(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s := newTestStage(t)
 			if mode != "ストアなし" {
-				store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+				store, err := newTestWakeStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -175,7 +176,7 @@ func TestReminderWakesAtResponseStart(t *testing.T) {
 }
 
 func TestResponseWithoutWakeKeepsDozing(t *testing.T) {
-	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
+	store, err := newTestWakeStore(filepath.Join(t.TempDir(), "mode.json"), wakemode.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

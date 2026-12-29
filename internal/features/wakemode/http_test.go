@@ -10,7 +10,7 @@ import (
 
 func TestWakeModeAPIControlsPersistentSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mode.json")
-	store, _ := NewStore(path, DefaultSettings())
+	store, _ := newTestWakeStore(path, DefaultSettings())
 	mux := http.NewServeMux()
 	RegisterHTTP(mux, store)
 	request := func(method, body string) *httptest.ResponseRecorder {
@@ -29,7 +29,7 @@ func TestWakeModeAPIControlsPersistentSettings(t *testing.T) {
 	if rec := request("PUT", `{"required":true}`); rec.Code != 200 {
 		t.Fatal(rec.Code, rec.Body)
 	}
-	restored, err := NewStore(path, DefaultSettings())
+	restored, err := newTestWakeStore(path, DefaultSettings())
 	if err != nil || !restored.Snapshot().Required {
 		t.Fatal(err, restored)
 	}
@@ -39,7 +39,7 @@ func TestWakeModeAPIControlsPersistentSettings(t *testing.T) {
 }
 
 func TestWakeModeAPIWakesWithoutWakeWord(t *testing.T) {
-	store, _ := NewStore(filepath.Join(t.TempDir(), "mode.json"), DefaultSettings())
+	store, _ := newTestWakeStore(filepath.Join(t.TempDir(), "mode.json"), DefaultSettings())
 	if _, err := store.SetRequired(true); err != nil {
 		t.Fatal(err)
 	}

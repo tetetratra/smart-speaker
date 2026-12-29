@@ -92,7 +92,8 @@ docker compose up --build
 │   │   ├── participants/          # 外部の会話相手の管理
 │   │   ├── playbackpause/         # 読み上げの一時停止
 │   │   ├── reminders/             # 頭脳AIへの対応依頼
-│   │   ├── schedules/             # スケジュールの設定と発火判定
+│   │   ├── schedules/             # スケジュールの状態管理と実行
+│   │   ├── screencapture/         # 画面・カメラ共有セッション
 │   │   ├── screenoperation/       # 画面操作の会話記録
 │   │   ├── screenupdates/         # 会話 WebSocket で画面に設定と更新通知を配信
 │   │   ├── progressspeech/        # 作業途中の短い返答
@@ -114,7 +115,9 @@ docker compose up --build
 │   ├── resultfile/                # 大きなツール結果のファイル参照
 │   ├── shellinspect/              # シェル実行環境の状態を取得する共通型
 │   ├── states/                    # 本体の状態ストア
-│   │   └── conversationhistory/   # 会話記録と添付画像の保存
+│   │   ├── conversationhistory/   # 会話記録と添付画像の保存
+│   │   ├── globalsettings/        # 全端末共通の設定ストア
+│   │   └── statefile/             # ストアで共有するJSON・JSONLの入出力
 │   ├── tools/                     # ツールの共通基盤
 │   │   ├── execution/             # ツールの実行処理
 │   │   ├── javascript/            # アクション用JavaScriptの実行
@@ -166,8 +169,8 @@ flowchart LR
     subgraph g2["ストア"]
         generationStore[("generation<br/>応答世代")]
         pauseStore[("playbackpause<br/>読み上げの一時停止")]
-        wakeModeStore[("wakemode<br/>まどろみモード")]
-        ttsSelectionStore[("tts.Selector<br/>使う音声合成（tts.json）")]
+        wakeModeStore[("wakemode<br/>半覚醒の状態")]
+        globalSettings[("globalsettings<br/>全端末共通の設定")]
         displayStore[("display<br/>接続端末・利用可能な機能・機能ごとの選択（メモリのみ）")]
     end
 
@@ -219,8 +222,9 @@ flowchart LR
     rtOut -.->|"remind・本人の文字投稿への返答時に半覚醒にする"| wakeModeStore
     rtSession -.->|"まどろみモードの切り替えで張り直す"| wakeModeStore
     clock -->|"DozeAction<br/>会話が途切れたら、まどろみに戻す"| wakeModeStore
-    ttsSelectionStore -.->|"使う音声合成"| ttsNode
-    browser <-.->|"参照・切替"| ttsSelectionStore
+    wakeModeStore <-.->|"まどろみ設定"| globalSettings
+    globalSettings -.->|"選択した音声合成（tts.Selectorが参照）"| ttsNode
+    browser <-.->|"音声合成の参照・切替"| globalSettings
     chat <-.->|"端末の登録・利用可能な機能・選択"| displayStore
     capture["screencapture<br/>画面・カメラキャプチャ"] -.->|"共有許可・取得先（画面／カメラ）"| displayStore
     browserControl["browser<br/>Chrome操作"] -.->|"操作可否・操作先"| displayStore
@@ -259,7 +263,7 @@ flowchart LR
     subgraph g0["ストア"]
         historyStore[("conversationhistory<br/>会話履歴")]
         memoryStore[("memory<br/>長期メモリ")]
-        scheduleStore[("schedules<br/>スケジュール")]
+        scheduleStore[("schedules.Store<br/>スケジュール")]
         participantStore[("participants<br/>会話相手と返答先")]
         generationStore[("generation<br/>応答世代")]
         usageStore[("aiusage<br/>AI利用量と推定費用")]
@@ -363,12 +367,10 @@ flowchart LR
     mcpTokenStore[("【MCP】<br/>mcp_oauth.json<br/>OAuth のトークン")]
     switchBot{{"SwitchBot API<br/>https://api.switch-bot.com"}}
     memoryStore[("memory<br/>長期メモリ")]
-    wakeModeStore[("wakemode<br/>まどろみモード")]
-    ttsSelectionStore[("tts.Selector<br/>使う音声合成（tts.json）")]
+    wakeModeStore[("wakemode<br/>半覚醒の状態")]
+    globalSettings[("globalsettings<br/>全端末共通の設定")]
     displayStore[("display<br/>接続端末・利用可能な機能・機能ごとの選択（メモリのみ）")]
-    themeStore[("theme<br/>画面の色（ライト・ダーク）")]
-    volumeStore[("【再生音量】<br/>playbackvolume<br/>全端末の再生音量")]
-    scheduleStore[("schedules<br/>スケジュール")]
+    scheduleStore[("schedules.Store<br/>スケジュール")]
     actionStore[("actions<br/>自作アクションの定義")]
     browser{{"ブラウザ<br/>web/"}}
 
@@ -405,10 +407,11 @@ flowchart LR
     switchBotTool <==>|"HTTPS<br/>シーン実行"| switchBot
     memoryTool <-.->|"一覧・追加・更新・削除"| memoryStore
     wakeModeTool <-.->|"参照・切替"| wakeModeStore
-    ttsTool <-.->|"選択肢と現在値の取得・切替"| ttsSelectionStore
+    wakeModeStore <-.->|"まどろみ設定"| globalSettings
+    ttsTool <-.->|"現在値の取得・切替（tts.Selector経由）"| globalSettings
     displayTool <-.->|"参照・切替"| displayStore
-    themeTool <-.->|"切替"| themeStore
-    volumeTool <-.->|"参照・切替"| volumeStore
+    themeTool <-.->|"テーマの切替"| globalSettings
+    volumeTool <-.->|"音量の参照・切替"| globalSettings
     scheduleTool <-.->|"登録・一覧・詳細取得・更新・削除"| scheduleStore
     whiteboardTool ==>|"既存の /ws/chat<br/>各表示枠の最新のブロック全体"| browser
     captureTool <==>|"既存の /ws/chat<br/>許可状態・要求ごとの静止画"| browser

@@ -13,23 +13,22 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tetetratra/smart-speaker/internal/features/conversation"
+	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/screencapture"
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
+	"github.com/tetetratra/smart-speaker/internal/graph"
+	types "github.com/tetetratra/smart-speaker/internal/types"
 	"github.com/tetetratra/smart-speaker/internal/wskeepalive"
 	"nhooyr.io/websocket"
 	"nhooyr.io/websocket/wsjson"
-
-	"github.com/tetetratra/smart-speaker/internal/features/display"
-	"github.com/tetetratra/smart-speaker/internal/graph"
-	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
 // NewStage registers /ws/chat on the provided mux and returns a stage that
 // pushes graph events to the connected client, and receives WebRTC signaling
 // messages from the client.
 // displays には接続した端末を登録し、端末の一覧と選択の変更を各接続へ送る。nil なら端末を扱わない。
-func NewStage(mux *http.ServeMux, displays *display.Store, operations screenoperation.Recorder, frontendVersion string, screens screenupdates.Config, capture *screencapture.Store) *graph.Stage {
+func NewStage(mux *http.ServeMux, displays *display.Store, operations screenoperation.Recorder, frontendVersion string, screens screenupdates.Config, capture *screencapture.Sessions) *graph.Stage {
 	holder := &connHolder{}
 	c := &chatWS{
 		upstream:        make(chan types.Event),
@@ -119,7 +118,7 @@ func (h *connHolder) clearAll() {
 type chatWS struct {
 	frontendVersion string
 	screens         screenupdates.Config
-	capture         *screencapture.Store
+	capture         *screencapture.Sessions
 	node            *graph.Stage
 	upstream        chan types.Event
 	downstream      chan types.Event

@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/google/uuid"
+	"github.com/tetetratra/smart-speaker/internal/states/statefile"
 	"github.com/tetetratra/smart-speaker/internal/tools/javascript"
 )
 
@@ -39,15 +39,12 @@ type Store struct {
 
 func New(path string) (*Store, error) {
 	s := &Store{path: path, actions: map[string]Action{}}
-	data, err := os.ReadFile(path)
+	var list []Action
+	err := statefile.ReadJSON(path, &list)
 	if os.IsNotExist(err) {
 		return s, nil
 	}
 	if err != nil {
-		return nil, err
-	}
-	var list []Action
-	if err := json.Unmarshal(data, &list); err != nil {
 		return nil, err
 	}
 	for _, a := range list {
@@ -194,28 +191,5 @@ func (s *Store) saveLocked() error {
 	if s.path == "" {
 		return fmt.Errorf("アクションの保存先がありません")
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
-		return err
-	}
-	raw, err := json.MarshalIndent(s.listLocked(), "", "  ")
-	if err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(s.path), ".actions-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(raw); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), s.path)
+	return statefile.WriteJSON(s.path, s.listLocked(), true)
 }

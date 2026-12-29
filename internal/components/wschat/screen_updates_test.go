@@ -11,18 +11,19 @@ import (
 
 	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
+	"github.com/tetetratra/smart-speaker/internal/states/globalsettings"
 	"nhooyr.io/websocket"
 	"nhooyr.io/websocket/wsjson"
 )
 
 func TestForeignOriginNeverSubscribesButExistingThemeProtocolStillWorks(t *testing.T) {
-	store, err := theme.NewStore(filepath.Join(t.TempDir(), "theme.json"))
+	store, err := globalsettings.NewStore(globalsettings.Paths{Theme: filepath.Join(t.TempDir(), "theme.json")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	called := make(chan struct{}, 1)
-	NewStage(mux, nil, nil, "", screenupdates.Config{Settings: []screenupdates.Setting{store.ScreenSetting(nil)}, Watches: map[string]screenupdates.WatchResource{"fixture": func(ctx context.Context, notify func(bool)) { called <- struct{}{}; notify(true); <-ctx.Done() }}}, nil)
+	NewStage(mux, nil, nil, "", screenupdates.Config{Settings: []screenupdates.Setting{theme.ScreenSetting(store, nil)}, Watches: map[string]screenupdates.WatchResource{"fixture": func(ctx context.Context, notify func(bool)) { called <- struct{}{}; notify(true); <-ctx.Done() }}}, nil)
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -63,13 +64,13 @@ func TestForeignOriginNeverSubscribesButExistingThemeProtocolStillWorks(t *testi
 }
 
 func TestScreenWatchesOnlySelectedResourceAndStopsOnDisconnect(t *testing.T) {
-	store, err := theme.NewStore(filepath.Join(t.TempDir(), "theme.json"))
+	store, err := globalsettings.NewStore(globalsettings.Paths{Theme: filepath.Join(t.TempDir(), "theme.json")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	stopped := make(chan struct{}, 2)
-	NewStage(mux, nil, nil, "", screenupdates.Config{Settings: []screenupdates.Setting{store.ScreenSetting(nil)}, Watches: map[string]screenupdates.WatchResource{"fixture": func(ctx context.Context, notify func(bool)) { notify(true); <-ctx.Done(); stopped <- struct{}{} }}}, nil)
+	NewStage(mux, nil, nil, "", screenupdates.Config{Settings: []screenupdates.Setting{theme.ScreenSetting(store, nil)}, Watches: map[string]screenupdates.WatchResource{"fixture": func(ctx context.Context, notify func(bool)) { notify(true); <-ctx.Done(); stopped <- struct{}{} }}}, nil)
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)

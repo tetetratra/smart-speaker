@@ -12,7 +12,7 @@ import (
 )
 
 func TestTTSAPIThroughHTTPServer(t *testing.T) {
-	selector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "voicevox", URL: "http://tts-voicevox:8080/tts"}, {ID: "elevenlabs", URL: "http://tts-elevenlabs:8080/tts"}}})
+	selector, err := newTestSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "voicevox", URL: "http://tts-voicevox:8080/tts"}, {ID: "elevenlabs", URL: "http://tts-elevenlabs:8080/tts"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestTTSAPIThroughHTTPServer(t *testing.T) {
 }
 
 func TestTTSAPIUnavailableAndUnknown(t *testing.T) {
-	selector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "voicevox", URL: "http://tts-voicevox:8080/tts"}}})
+	selector, err := newTestSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "voicevox", URL: "http://tts-voicevox:8080/tts"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

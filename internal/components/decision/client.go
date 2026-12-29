@@ -214,7 +214,7 @@ type Client struct {
 	APIKey, Endpoint, Model string
 	Instructions            string
 	HTTP                    *http.Client
-	Phrases                 map[string][]string
+	Phrases                 *PhraseStore
 	Usage                   *aiusage.Store
 	Recent                  []Result // 直近の採用済み定型応答。呼び出しごとのスナップショット。
 }
@@ -285,7 +285,7 @@ func (c Client) Decide(ctx context.Context, history, notes, transcript, origin s
 		if patternChoice(p, result.Delegate).Value == selected {
 			result.Pattern = p.Value
 			result.Reply = p.Text
-			if texts := c.Phrases[p.Value]; len(texts) > 0 {
+			if texts := c.Phrases.Variants(p.Value); len(texts) > 0 {
 				result.Reply = texts[rand.IntN(len(texts))]
 			}
 			return result, nil
@@ -300,7 +300,7 @@ func (c Client) recentPattern(p Pattern) bool {
 		if recent.Pattern == p.Value {
 			return true
 		}
-		texts := c.Phrases[p.Value]
+		texts := c.Phrases.Variants(p.Value)
 		if len(texts) == 0 {
 			texts = []string{p.Text}
 		}

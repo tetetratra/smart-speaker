@@ -131,25 +131,21 @@ func TestArchiveRetryAfterSaveFailed(t *testing.T) {
 	if err := store.Append(types.ConversationInput{ID: "1", Record: types.ConversationRecord{Text: "発言"}}); err != nil {
 		t.Fatal(err)
 	}
-	// 書き込み先と衝突させ、履歴の置き換えを失敗させる。
-	if err := os.Mkdir(path+".tmp", 0o700); err != nil {
-		t.Fatal(err)
-	}
+	// 保存ファイルを置き換えられない状態にし、履歴の永続化を失敗させる。
+	restore := blockHistoryReplace(t, path)
 	if err := store.ArchivePrefix(store.Snapshot()); err == nil {
 		t.Fatal("退避が成功しました")
 	}
 	if len(store.Snapshot()) != 1 || len(allOriginals(t, store)) != 1 {
 		t.Fatal("失敗時に履歴が変わりました")
 	}
+	restore()
 	restored, err := NewStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(restored.Snapshot()) != 1 || len(allOriginals(t, restored)) != 1 {
 		t.Fatal("未確定のアーカイブ状態が読み込まれました")
-	}
-	if err := os.Remove(path + ".tmp"); err != nil {
-		t.Fatal(err)
 	}
 	if err := restored.ArchivePrefix(restored.Snapshot()); err != nil {
 		t.Fatal(err)
@@ -529,6 +525,28 @@ func TestModelHistoryRequiresPastFlagAndSixHours(t *testing.T) {
 					})
 				}
 			}
+		}
+	}
+}
+
+// blockHistoryReplace は保存済みのファイルを一時的に退避し、保存先にディレクトリを置いて置き換えを失敗させる。
+// 一時ファイルの命名規則に依存せず、実際のファイル保存経路で失敗を再現する。
+func blockHistoryReplace(t *testing.T, path string) func() {
+	t.Helper()
+	backup := path + ".backup"
+	if err := os.Rename(path, backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(backup, path); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

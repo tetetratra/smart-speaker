@@ -24,7 +24,7 @@ import (
 )
 
 func TestCaptureUsesNewestPermittedSafariAndOnlyCurrentRequest(t *testing.T) {
-	capture := screencapture.NewStore()
+	capture := screencapture.NewSessions()
 	mux := http.NewServeMux()
 	NewStage(mux, nil, nil, "", screenupdates.Config{}, capture)
 	server := httptest.NewServer(mux)
@@ -66,7 +66,7 @@ func TestCaptureUsesNewestPermittedSafariAndOnlyCurrentRequest(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	executor := execution.New(map[string]tools.Handler{"capture_screen": screencapture.Tool{Store: capture}})
+	executor := execution.New(map[string]tools.Handler{"capture_screen": screencapture.Tool{Sessions: capture}})
 	invoke := func() types.ToolResultRecord {
 		return executor.Execute(execution.WithUserInitiated(ctx), types.ToolRequest{Name: "capture_screen", Arguments: json.RawMessage("{}")})
 	}
@@ -120,7 +120,7 @@ func TestCaptureUsesNewestPermittedSafariAndOnlyCurrentRequest(t *testing.T) {
 }
 
 func TestExtensionOriginAllowsOnlyExplicitCameraCapture(t *testing.T) {
-	capture := screencapture.NewStore()
+	capture := screencapture.NewSessions()
 	mux := http.NewServeMux()
 	NewStage(mux, nil, nil, "", screenupdates.Config{}, capture)
 	server := httptest.NewServer(mux)
@@ -158,8 +158,8 @@ func TestExtensionOriginAllowsOnlyExplicitCameraCapture(t *testing.T) {
 	other := connect("https://other.example")
 	invalid := connect("chrome-extension://invalid")
 	executor := execution.New(map[string]tools.Handler{
-		"capture_camera": screencapture.Tool{Store: capture, Feature: display.Camera},
-		"capture_screen": screencapture.Tool{Store: capture},
+		"capture_camera": screencapture.Tool{Sessions: capture, Feature: display.Camera},
+		"capture_screen": screencapture.Tool{Sessions: capture},
 	})
 	invoke := func(callCtx context.Context, name string) types.ToolResultRecord {
 		return executor.Execute(callCtx, types.ToolRequest{Name: name, Arguments: json.RawMessage("{}")})

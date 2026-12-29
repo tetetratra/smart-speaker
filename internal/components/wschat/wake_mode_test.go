@@ -3,7 +3,6 @@ package wschat
 import (
 	"context"
 	"encoding/json"
-	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"nhooyr.io/websocket"
 )
@@ -18,7 +18,7 @@ import (
 func TestWakeModeSyncAndExpiry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	store, err := wakemode.NewStore(filepath.Join(t.TempDir(), "wake.json"), wakemode.DefaultSettings())
+	store, err := newTestWakeStore(filepath.Join(t.TempDir(), "wake.json"), wakemode.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

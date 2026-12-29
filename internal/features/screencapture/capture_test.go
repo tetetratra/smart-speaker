@@ -3,16 +3,16 @@ package screencapture
 import (
 	"context"
 	"encoding/json"
-	"github.com/tetetratra/smart-speaker/internal/features/display"
-	"github.com/tetetratra/smart-speaker/internal/tools/execution"
-
 	"testing"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/features/display"
+	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 )
 
 func TestCaptureRoutesThroughSharedSelection(t *testing.T) {
 	devices := display.NewStore()
-	store := NewStore(devices)
+	store := NewSessions(devices)
 	type message struct {
 		id      string
 		payload map[string]any
@@ -59,7 +59,7 @@ func TestCaptureRoutesThroughSharedSelection(t *testing.T) {
 
 func TestScreenAndCameraPermissionsAndRequestsAreIndependent(t *testing.T) {
 	devices := display.NewStore()
-	store := NewStore(devices)
+	store := NewSessions(devices)
 	devices.Register("both", "both", "両方")
 	devices.Register("camera", "camera", "カメラだけ")
 	type sentMessage struct {
@@ -118,13 +118,13 @@ func TestScreenAndCameraPermissionsAndRequestsAreIndependent(t *testing.T) {
 
 func TestCaptureToolRequiresUserAndCancelsOnTurnEnd(t *testing.T) {
 	devices := display.NewStore()
-	store := NewStore(devices)
+	store := NewSessions(devices)
 	devices.Register("camera", "camera", "Camera")
 	sent := make(chan map[string]any, 5)
 	store.JoinFeature("camera", display.Camera, func(_ context.Context, m map[string]any) bool { sent <- m; return true })
 	store.Handle(t.Context(), "camera", "camera_capture_permission", []byte(`{"enabled":true}`))
 	<-sent
-	tool := Tool{Store: store, Feature: display.Camera}
+	tool := Tool{Sessions: store, Feature: display.Camera}
 	if _, err := tool.Run(t.Context(), map[string]any{}); err == nil {
 		t.Fatal("本人操作でない撮影が許可された")
 	}

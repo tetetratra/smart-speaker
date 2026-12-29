@@ -1,14 +1,14 @@
 package memory
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/states/statefile"
 )
 
 const currentVersion = 1
@@ -142,15 +142,12 @@ func (s *Store) saveLocked() error {
 }
 
 func loadRecords(path string) ([]Record, error) {
-	raw, err := os.ReadFile(path)
+	var payload filePayload
+	err := statefile.ReadJSON(path, &payload)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
-		return nil, err
-	}
-	var payload filePayload
-	if err := json.Unmarshal(raw, &payload); err != nil {
 		return nil, err
 	}
 	if payload.Version != currentVersion {
@@ -164,25 +161,10 @@ func loadRecords(path string) ([]Record, error) {
 }
 
 func saveRecords(path string, records []Record) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	raw, err := json.MarshalIndent(filePayload{
+	return statefile.WriteJSON(path, filePayload{
 		Version: currentVersion,
 		Records: cloneRecords(records),
-	}, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, raw, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
+	}, false)
 }
 
 func cloneRecords(records []Record) []Record {
