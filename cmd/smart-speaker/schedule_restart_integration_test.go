@@ -23,7 +23,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
-	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
@@ -44,10 +43,6 @@ func TestScheduleRecoveryThroughHTTPAndActionGraph(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			board, err := whiteboard.NewStore(filepath.Join(dir, "board.json"), whiteboard.WhiteboardTarget)
-			if err != nil {
-				t.Fatal(err)
-			}
 			actionStore, err := actions.New(filepath.Join(dir, "actions.json"))
 			if err != nil {
 				t.Fatal(err)
@@ -62,7 +57,7 @@ func TestScheduleRecoveryThroughHTTPAndActionGraph(t *testing.T) {
 			}
 			svc.SetSources(map[string]string{events.ExternalSource: events.ExternalSourceDescription})
 			scheduleStage := schedule.New(svc)
-			services := runtimeServices{AppContext: ctx, Gateway: gw, Deliver: gw.Deliver, History: history, Whiteboard: board, Actions: &actions.Runtime{Store: actionStore, Deliver: gw.Deliver}, Schedules: svc}
+			services := runtimeServices{AppContext: ctx, Gateway: gw, Deliver: gw.Deliver, History: history, Actions: &actions.Runtime{Store: actionStore, Deliver: gw.Deliver}, Schedules: svc}
 			registry := buildToolRegistry(nil, services)
 			executor := execution.NewDynamic(registry.Handlers)
 			runner = script.New(executor.Execute, scheduleStage.Deliver).WithActions(svc.ResolveAction).WithTitle(executor.Title)

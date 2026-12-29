@@ -38,7 +38,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/screencapture"
 	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
-	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/plugins/browser"
@@ -120,14 +119,6 @@ func main() {
 		log.Fatal(err)
 	}
 	services.Theme, err = theme.NewStore(cfg.ThemeStorePath)
-	if err != nil {
-		log.Fatal(err)
-	}
-	services.Whiteboard, err = whiteboard.NewStore(cfg.WhiteboardStorePath, whiteboard.WhiteboardTarget)
-	if err != nil {
-		log.Fatal(err)
-	}
-	services.Widget, err = whiteboard.NewStore(cfg.WidgetStorePath, whiteboard.WidgetTarget)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -317,9 +308,7 @@ func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *reg
 		WakeMode:      services.WakeMode,
 		TTS:           services.TTS,
 		Theme:         services.Theme,
-		Whiteboard:    services.Whiteboard,
 		ScreenCapture: services.ScreenCapture,
-		Widget:        services.Widget,
 		Displays:      services.Displays,
 		Schedules:     services.Schedules,
 		Memory:        memoryStore,

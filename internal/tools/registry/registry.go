@@ -46,8 +46,6 @@ type Config struct {
 	WakeMode      *wakemode.Store
 	Theme         *theme.Store
 	ScreenCapture *screencapture.Store
-	Whiteboard    *whiteboard.Store
-	Widget        *whiteboard.Store
 	Displays      *display.Store
 	Schedules     *schedules.Service
 	Memory        *memory.Store
@@ -68,17 +66,8 @@ func New(cfg Config) *Registry {
 		capture := screencapture.Tool{Store: cfg.ScreenCapture, Feature: feature}
 		toolEntries = append(toolEntries, entry{def: capture.Definition(), handler: capture})
 	}
-	for _, board := range []struct {
-		store  *whiteboard.Store
-		target whiteboard.Target
-	}{
-		{cfg.Whiteboard, whiteboard.WhiteboardTarget},
-		{cfg.Widget, whiteboard.WidgetTarget},
-	} {
-		if board.store == nil {
-			board.store, _ = whiteboard.NewStore("", board.target)
-		}
-		tool := &whiteboard.Tool{Store: board.store}
+	for _, target := range []whiteboard.Target{whiteboard.WhiteboardTarget, whiteboard.WidgetTarget} {
+		tool := &whiteboard.Tool{Target: target}
 		toolEntries = append(toolEntries, entry{def: tool.Definition(), handler: tool})
 	}
 	progressSpeech := progressspeech.Tool{}

@@ -91,11 +91,7 @@ func captureImageHistory(t *testing.T, tool, prefix, question, userAgent string)
 	}))
 	defer api.Close()
 	gw, gen := gateway.New(), generation.NewStore()
-	board, err := whiteboard.NewStore(filepath.Join(t.TempDir(), "board.json"), whiteboard.WhiteboardTarget)
-	if err != nil {
-		t.Fatal(err)
-	}
-	services := runtimeServices{History: history, Deliver: gw.Deliver, ScreenCapture: capture, Whiteboard: board}
+	services := runtimeServices{History: history, Deliver: gw.Deliver, ScreenCapture: capture}
 	reg := buildToolRegistry(nil, services)
 	flow, err := conversationflow.NewStage(conversationflow.Config{Generation: gen, Pause: playbackpause.NewStore()})
 	if err != nil {
@@ -107,7 +103,7 @@ func captureImageHistory(t *testing.T, tool, prefix, question, userAgent string)
 	}
 	mux := http.NewServeMux()
 	registerConversationHTTP(mux, services)
-	chat := wschat.NewStage(mux, nil, nil, "", screenupdates.Config{Settings: []screenupdates.Setting{board.ScreenSetting()}}, capture)
+	chat := wschat.NewStage(mux, nil, nil, "", screenupdates.Config{Settings: []screenupdates.Setting{whiteboard.NewView(history, whiteboard.WhiteboardTarget).ScreenSetting()}}, capture)
 	g := graph.New()
 	wireGraph(g, appStages{gateway: gw.Stage(), recorder: conversationrecorder.NewStage(conversationrecorder.Config{History: history}), flow: flow, brain: brainStage, chat: chat})
 	done := make(chan error, 1)

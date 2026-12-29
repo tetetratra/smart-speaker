@@ -40,9 +40,9 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 		Settings: plugin.ScreenSettings(services.Plugins),
 		Watches:  plugin.ResourceWatches(services.Plugins),
 	}
-	for _, board := range []*whiteboard.Store{services.Whiteboard, services.Widget} {
-		if board != nil {
-			screens.Settings = append(screens.Settings, board.ScreenSetting())
+	if services.History != nil {
+		for _, target := range []whiteboard.Target{whiteboard.WhiteboardTarget, whiteboard.WidgetTarget} {
+			screens.Settings = append(screens.Settings, whiteboard.NewView(services.History, target).ScreenSetting())
 		}
 	}
 	if services.Theme != nil {

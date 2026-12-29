@@ -28,6 +28,7 @@ type Store struct {
 	path         string
 	records      []storedRecord
 	currentStart int // 今の会話の先頭位置。保存するのは位置ではなく記録ID。
+	subscribers  map[chan struct{}]func(types.ConversationInput) bool
 	firstActive  int // 先頭のアーカイブ済み記録を通常の読み出しで走査しないための位置。
 }
 
@@ -181,7 +182,17 @@ func (s *Store) AppendToConversation(input types.ConversationInput) (currentStar
 		currentStartID = input.ID
 	}
 	s.records = append(s.records, storedRecord{Input: input})
-	return currentStartID, s.saveLocked(s.records)
+	err = s.saveLocked(s.records)
+	for ch, matches := range s.subscribers {
+		if !matches(input) {
+			continue
+		}
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	return currentStartID, err
 }
 
 // omitPastDetails は過去の会話のモデル向けコピーのうち、見出しだけ渡す指定があり、会話開始時に記録から6時間以上経過している行の詳細を空にする。
@@ -223,4 +234,21 @@ func (s *Store) saveLocked(records []storedRecord) error {
 		return err
 	}
 	return nil
+}
+
+// Subscribe は条件に合う記録が追加されたことを通知する。
+// 条件は記録の内容だけを参照する。購読側は通知後に現在値を読み直す。
+func (s *Store) Subscribe(matches func(types.ConversationInput) bool) (<-chan struct{}, func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ch := make(chan struct{}, 1)
+	if s.subscribers == nil {
+		s.subscribers = make(map[chan struct{}]func(types.ConversationInput) bool)
+	}
+	s.subscribers[ch] = matches
+	return ch, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.subscribers, ch)
+	}
 }

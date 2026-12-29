@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,19 +27,20 @@ import (
 func TestWhiteboardToolAndScheduleUseExistingChatConnection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	board, err := whiteboard.NewStore(filepath.Join(t.TempDir(), "whiteboard.json"), whiteboard.WhiteboardTarget)
+	history, err := conversationhistory.NewStore(filepath.Join(t.TempDir(), "history.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	actionRuntime := fixtureActionRuntime(t, func(context.Context, types.ConversationInput) error { return nil })
-	registry := buildToolRegistry(nil, runtimeServices{Whiteboard: board, Actions: actionRuntime})
+	deliver := func(_ context.Context, input types.ConversationInput) error { return history.Append(input) }
+	actionRuntime := fixtureActionRuntime(t, deliver)
+	registry := buildToolRegistry(nil, runtimeServices{History: history, Actions: actionRuntime})
 	execute := execution.NewDynamic(registry.Handlers)
 	mux := http.NewServeMux()
 	// WebRTC offer を送らない表示専用の接続が、会話中の端末を奪わないことも確認する。
 	displays := display.NewStore()
 	displays.Join("voice", "会話端末")
 	activeID, revision := displays.ActiveSelection()
-	stage := wschat.NewStage(mux, displays, nil, "fixture", screenupdates.Config{Settings: []screenupdates.Setting{board.ScreenSetting()}}, nil)
+	stage := wschat.NewStage(mux, displays, nil, "fixture", screenupdates.Config{Settings: []screenupdates.Setting{whiteboard.NewView(history, whiteboard.WhiteboardTarget).ScreenSetting()}}, nil)
 	stage.Run(ctx)
 	defer stage.CloseFn()
 	server := httptest.NewServer(mux)
@@ -76,7 +79,7 @@ func TestWhiteboardToolAndScheduleUseExistingChatConnection(t *testing.T) {
 		t.Fatal(got)
 	}
 	// 定期スケジュールと同じアクションの呼び出し口。
-	runner := script.New(execute.Execute, func(context.Context, types.ConversationInput) error { return nil }).WithTitle(execute.Title).WithActions(func(id string) (actions.Action, error) { return actions.ScheduledAction(actionRuntime.List(), id) })
+	runner := script.New(execute.Execute, deliver).WithTitle(execute.Title).WithActions(func(id string) (actions.Action, error) { return actions.ScheduledAction(actionRuntime.List(), id) })
 	action := scheduledFixture(t, actionRuntime, "board_fixture", "朝の予定", `set_whiteboard({content:"定期スケジュールの表示"});`)
 	if err := runner.Run(ctx, "fixture", action.ID, json.RawMessage(`{"source":"schedule"}`), false); err != nil {
 		t.Fatal(err)
@@ -84,7 +87,9 @@ func TestWhiteboardToolAndScheduleUseExistingChatConnection(t *testing.T) {
 	if got := read(first); !strings.Contains(got, "定期スケジュールの表示") {
 		t.Fatal(got)
 	}
-	result := execute.Execute(ctx, types.ToolRequest{Name: "set_whiteboard", Arguments: json.RawMessage(`{"blocks":[{"type":"markdown","text":"新しいボード"}]}`)})
+	result := execute.Execute(execution.WithObserver(ctx, func(c context.Context, req types.ToolRequest, result types.ToolResultRecord) error {
+		return execution.Record(c, req, result, req.Name, false, deliver)
+	}), types.ToolRequest{Name: "set_whiteboard", Arguments: json.RawMessage(`{"blocks":[{"type":"markdown","text":"新しいボード"}]}`)})
 	if types.OutputError(string(result.Output)) != "" {
 		t.Fatal(string(result.Output))
 	}
@@ -98,7 +103,9 @@ func TestWhiteboardToolAndScheduleUseExistingChatConnection(t *testing.T) {
 		t.Fatal(got)
 	}
 	// HTMLブロックも別の配信経路を作らず、接続中の画面と後から接続した画面に届く。
-	result = execute.Execute(ctx, types.ToolRequest{Name: "set_whiteboard", Arguments: json.RawMessage(`{"blocks":[{"type":"html","html":"<h2>図の見出し</h2><svg viewBox=\"0 0 10 10\"></svg>"}]}`)})
+	result = execute.Execute(execution.WithObserver(ctx, func(c context.Context, req types.ToolRequest, result types.ToolResultRecord) error {
+		return execution.Record(c, req, result, req.Name, false, deliver)
+	}), types.ToolRequest{Name: "set_whiteboard", Arguments: json.RawMessage(`{"blocks":[{"type":"html","html":"<h2>図の見出し</h2><svg viewBox=\"0 0 10 10\"></svg>"}]}`)})
 	if types.OutputError(string(result.Output)) != "" {
 		t.Fatal(string(result.Output))
 	}
@@ -128,18 +135,13 @@ func TestWidgetAndWhiteboardIndependentThroughHTTPServer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	dir := t.TempDir()
-	boardPath := filepath.Join(dir, "whiteboard.json")
-	widgetPath := filepath.Join(dir, "widget.json")
-	board, err := whiteboard.NewStore(boardPath, whiteboard.WhiteboardTarget)
+	historyPath := filepath.Join(dir, "history.json")
+	history, err := conversationhistory.NewStore(historyPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	widget, err := whiteboard.NewStore(widgetPath, whiteboard.WidgetTarget)
-	if err != nil {
-		t.Fatal(err)
-	}
-	deliver := func(context.Context, types.ConversationInput) error { return nil }
-	services := runtimeServices{Whiteboard: board, Widget: widget, Actions: fixtureActionRuntime(t, deliver), Displays: display.NewStore(), Deliver: deliver}
+	deliver := func(_ context.Context, input types.ConversationInput) error { return history.Append(input) }
+	services := runtimeServices{History: history, Actions: fixtureActionRuntime(t, deliver), Displays: display.NewStore(), Deliver: deliver}
 	reg := buildToolRegistry(nil, services)
 	execute := execution.NewDynamic(reg.Handlers)
 	serverConfig, stage, err := buildHTTPServer(app.Config{WebDistDir: frontendFixture(t)}, nil, services)
@@ -186,11 +188,14 @@ func TestWidgetAndWhiteboardIndependentThroughHTTPServer(t *testing.T) {
 	}
 	call := func(name, args string) {
 		t.Helper()
-		result := execute.Execute(ctx, types.ToolRequest{Name: name, Arguments: json.RawMessage(args)})
-		if types.OutputError(string(result.Output)) != "" {
-			t.Fatal(name, string(result.Output))
+		req := httptest.NewRequest("POST", "/api/actions/builtin:"+name+"/execute", strings.NewReader(args))
+		w := httptest.NewRecorder()
+		serverConfig.Handler.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatal(name, w.Code, w.Body.String())
 		}
 	}
+
 	first := connect()
 	second := connect()
 	defer first.CloseNow()
@@ -233,18 +238,31 @@ func TestWidgetAndWhiteboardIndependentThroughHTTPServer(t *testing.T) {
 	defer last.CloseNow()
 	waitBoards(last, map[string]string{"whiteboard": consultation, "widget": "[]"})
 
-	// 同じStoreを開き直しても、両方は別ファイルに保存されている。
+	// 履歴をメモリ化して再起動しても、最後の両方の値を原本から復元する。
+	if err := history.ArchivePrefix(history.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := conversationhistory.NewStore(historyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reopened.Snapshot()) != 0 {
+		t.Fatal("未退避の履歴が残っています")
+	}
 	for _, tc := range []struct {
-		path   string
 		target whiteboard.Target
 		want   string
-	}{{boardPath, whiteboard.WhiteboardTarget, consultation}, {widgetPath, whiteboard.WidgetTarget, "[]"}} {
-		store, err := whiteboard.NewStore(tc.path, tc.target)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := string(store.ScreenSetting().Snapshot()["blocks"].(json.RawMessage)); got != tc.want {
+	}{
+		{whiteboard.WhiteboardTarget, consultation}, {whiteboard.WidgetTarget, "[]"},
+	} {
+		view := whiteboard.NewView(reopened, tc.target)
+		if got := string(view.ScreenSetting().Snapshot()["blocks"].(json.RawMessage)); got != tc.want {
 			t.Fatal(got)
+		}
+	}
+	for _, name := range []string{"whiteboard.json", "widget.json"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatal("別ファイルが作成された", name, err)
 		}
 	}
 }
