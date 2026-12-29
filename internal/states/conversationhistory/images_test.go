@@ -131,16 +131,15 @@ func TestFailedArchivePreservesImage(t *testing.T) {
 	if err := store.Append(types.ConversationInput{ID: "photo", Record: images[0]}); err != nil {
 		t.Fatal(err)
 	}
-	// 一時ファイルと同名のディレクトリを作り、記録の入れ替え前に失敗させる。
-	if err := os.Mkdir(store.path+".tmp", 0o700); err != nil {
-		t.Fatal(err)
-	}
+	// 保存先を置き換えられない状態にする。
+	restore := blockHistoryReplace(t, store.path)
 	if err := store.ArchivePrefix(store.Snapshot()); err == nil {
 		t.Fatal("退避が成功しました")
 	}
 	if _, _, err := store.SnapshotWithImages(); err != nil || len(store.Snapshot()) != 1 {
 		t.Fatal("退避失敗で元の記録が変わりました", err)
 	}
+	restore()
 	store, err = NewStore(store.path)
 	if err != nil {
 		t.Fatal(err)

@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/states/statefile"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -222,18 +222,7 @@ func (s *Store) saveLocked(records []storedRecord) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	tmpPath := s.path + ".tmp"
-	if err := os.WriteFile(tmpPath, raw, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, s.path); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
+	return statefile.Replace(s.path, raw, false)
 }
 
 // Subscribe は条件に合う記録が追加されたことを通知する。
