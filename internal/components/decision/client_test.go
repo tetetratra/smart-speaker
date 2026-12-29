@@ -3,8 +3,6 @@ package decision
 import (
 	"context"
 	"encoding/json"
-	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
-	"github.com/tetetratra/smart-speaker/internal/types"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +11,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
+	"github.com/tetetratra/smart-speaker/internal/types"
 )
 
 func TestDecideSelectsRouteThenPhrase(t *testing.T) {
@@ -109,7 +110,7 @@ func TestAllChoicesUseOriginalPhraseIDs(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": selected}}})
 			}))
 			defer srv.Close()
-			client := Client{Endpoint: srv.URL, APIKey: "fixture", Phrases: map[string][]string{p.Value: {"保存済みの文"}}}
+			client := Client{Endpoint: srv.URL, APIKey: "fixture", Phrases: &PhraseStore{phrases: map[string][]string{p.Value: {"保存済みの文"}}}}
 			got, err := client.Decide(t.Context(), "", "", "合成の発話", "")
 			if err != nil || got.Delegate != delegate || got.Reply != "保存済みの文" {
 				t.Fatal(got, err)
@@ -158,7 +159,7 @@ func TestLoadPhrasesGeneratesOnceAndUsesSavedValues(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "phrases.json")
 	for i := 0; i < 2; i++ {
 		got, err := LoadPhrases(context.Background(), path, "合成の口調", "fixture", "fixture", srv.URL, nil)
-		if err != nil || !reflect.DeepEqual(got["hello"], out["hello"]) {
+		if err != nil || !reflect.DeepEqual(got.Variants("hello"), out["hello"]) {
 			t.Fatal(got, err)
 		}
 	}
@@ -278,7 +279,7 @@ func TestSelectedPhraseChoosesSavedVariant(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"answers": []map[string]string{{"name": "turn", "type": "choice", "choice": selected}}})
 	}))
 	defer srv.Close()
-	c := Client{Endpoint: srv.URL, APIKey: "fixture", Phrases: map[string][]string{"operation_request": {"試してみるよ。", "任せてね。", "やってみます。"}}}
+	c := Client{Endpoint: srv.URL, APIKey: "fixture", Phrases: &PhraseStore{phrases: map[string][]string{"operation_request": {"試してみるよ。", "任せてね。", "やってみます。"}}}}
 	seen := map[string]bool{}
 	for range 32 {
 		got, err := c.Decide(t.Context(), "", "", "操作して", "")

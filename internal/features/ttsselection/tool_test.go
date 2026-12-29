@@ -14,7 +14,7 @@ func TestToolsShareAndPersistSelection(t *testing.T) {
 		{ID: "voicevox", Label: "VOICEVOX", URL: "http://voicevox.test/tts"},
 		{ID: "elevenlabs", Label: "ElevenLabs", URL: "http://elevenlabs.test/tts"},
 	}}
-	selector, err := tts.NewSelector(cfg)
+	selector, err := newTestSelector(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestToolsShareAndPersistSelection(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(read, got) {
 			t.Fatalf("取得結果 = %#v, err = %v", read, err)
 		}
-		restored, err := tts.NewSelector(cfg)
+		restored, err := newTestSelector(cfg)
 		if err != nil || restored.Snapshot().Provider != provider {
 			t.Fatalf("選択が保存されていません: %v", err)
 		}
@@ -42,7 +42,7 @@ func TestToolsShareAndPersistSelection(t *testing.T) {
 }
 
 func TestToolsRejectInvalidArgumentsWithoutChangingSelection(t *testing.T) {
-	selector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "voicevox", URL: "http://voicevox.test/tts"}}})
+	selector, err := newTestSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "voicevox", URL: "http://voicevox.test/tts"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

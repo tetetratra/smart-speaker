@@ -36,7 +36,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules/script"
 	"github.com/tetetratra/smart-speaker/internal/features/screencapture"
-	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
@@ -47,6 +46,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/plugins/shell"
 	"github.com/tetetratra/smart-speaker/internal/plugins/switchbot"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
+	"github.com/tetetratra/smart-speaker/internal/states/globalsettings"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 	"github.com/tetetratra/smart-speaker/internal/tools/registry"
@@ -67,7 +67,16 @@ func main() {
 		log.Fatalf("failed to init memory store: %v", err)
 	}
 
-	ttsSelector, err := tts.NewSelector(cfg.TTS)
+	settings, err := globalsettings.NewStore(globalsettings.Paths{
+		WakeMode: cfg.WakeModeStorePath,
+		Theme:    cfg.ThemeStorePath,
+		Volume:   filepath.Join(filepath.Dir(cfg.Memory.StorePath), "playback-volume.json"),
+		TTS:      cfg.TTS.StorePath,
+	})
+	if err != nil {
+		log.Fatalf("グローバル設定の読み込み: %v", err)
+	}
+	ttsSelector, err := tts.NewSelector(cfg.TTS, settings)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -87,14 +96,14 @@ func main() {
 	if phraseErr != nil {
 		log.Printf("定型文の口調変換を読み込めないため既定の文を使います: %v", phraseErr)
 	}
-	services := runtimeServices{DecisionPhrases: phrases, Usage: usage, AppContext: ctx, TTS: ttsSelector, History: historyStore, Participants: participantStore}
+	services := runtimeServices{DecisionPhrases: phrases, Usage: usage, AppContext: ctx, TTS: ttsSelector, Settings: settings, History: historyStore, Participants: participantStore}
 	services.HistoryCapacity = memory.NewHistoryCapacity(cfg.Memory.HistoryMaxBytes, cfg.Memory.HistoryRetainBytes, cfg.ConversationIdleTimeout > 0)
 	// グラフの外からの入力（Claude Codeの通知・外部イベント・室温などの変化）は、gateway を通ってグラフへ入る。
 	// サービスはグラフのコンポーネントより先に作るので、gateway だけ先に作って送り口を渡す。
 	services.Gateway = gateway.New()
 	services.Deliver = services.Gateway.Deliver
 	services.Displays = display.NewStore()
-	services.Plugins, err = buildPlugins(plugin.Deps{AppContext: ctx, Deliver: services.Deliver, Config: cfg.DecodePluginConfig, DataDir: filepath.Dir(cfg.Memory.StorePath)}, services.Displays)
+	services.Plugins, err = buildPlugins(plugin.Deps{AppContext: ctx, Deliver: services.Deliver, Config: cfg.DecodePluginConfig, DataDir: filepath.Dir(cfg.Memory.StorePath)}, settings, services.Displays)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -114,15 +123,11 @@ func main() {
 	// スケジュールはグラフのコンポーネントで、実行結果は gateway を通さず記録係へ送る。
 	// Runner はコンポーネントより先に作るので、コンポーネントだけ先に作って送り口を渡す。
 	services.ScheduleStage = schedule.New(services.Schedules)
-	services.WakeMode, err = wakemode.NewStore(cfg.WakeModeStorePath, wakemode.DefaultSettings())
+	services.WakeMode, err = wakemode.NewStore(settings, wakemode.DefaultSettings())
 	if err != nil {
 		log.Fatal(err)
 	}
-	services.Theme, err = theme.NewStore(cfg.ThemeStorePath)
-	if err != nil {
-		log.Fatal(err)
-	}
-	services.ScreenCapture = screencapture.NewStore(services.Displays)
+	services.ScreenCapture = screencapture.NewSessions(services.Displays)
 	actionStore, err := actions.New(cfg.ActionStorePath)
 	if err != nil {
 		log.Fatal(err)
@@ -307,7 +312,7 @@ func buildToolRegistry(memoryStore *memory.Store, services runtimeServices) *reg
 	reg := registry.New(registry.Config{AppContext: services.AppContext,
 		WakeMode:      services.WakeMode,
 		TTS:           services.TTS,
-		Theme:         services.Theme,
+		Settings:      services.Settings,
 		ScreenCapture: services.ScreenCapture,
 		Displays:      services.Displays,
 		Schedules:     services.Schedules,
@@ -388,7 +393,7 @@ func wireGraph(g *graph.Graph, s appStages) {
 }
 
 // buildPlugins は本体に組み込むプラグインを作る。並び順はツールの並び順になる。
-func buildPlugins(deps plugin.Deps, displays ...*display.Store) ([]plugin.Plugin, error) {
+func buildPlugins(deps plugin.Deps, settings *globalsettings.Store, displays ...*display.Store) ([]plugin.Plugin, error) {
 	switchBot, err := switchbot.New(deps)
 	if err != nil {
 		return nil, err
@@ -405,10 +410,7 @@ func buildPlugins(deps plugin.Deps, displays ...*display.Store) ([]plugin.Plugin
 	if err != nil {
 		return nil, err
 	}
-	playbackVolume, err := playbackvolume.New(deps)
-	if err != nil {
-		return nil, err
-	}
+	playbackVolume := playbackvolume.New(deps, settings)
 	return []plugin.Plugin{
 		browser.New(displays...),
 		playbackVolume,

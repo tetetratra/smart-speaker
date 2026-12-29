@@ -4,6 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/google/uuid"
 	"github.com/pion/webrtc/v4"
 	"github.com/tetetratra/smart-speaker/internal/app"
@@ -22,19 +33,8 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
 	"github.com/tetetratra/smart-speaker/internal/types"
-
 	opus "gopkg.in/hraban/opus.v2"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"nhooyr.io/websocket"
-	"os"
-	"path/filepath"
-	"strings"
-	"sync"
-	"sync/atomic"
-	"testing"
-	"time"
 )
 
 func TestRealtimeConversationLocal(t *testing.T) {
@@ -215,7 +215,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	ttsSelector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "local", URL: fake.URL + "/tts"}}})
+	ttsSelector, err := newTestSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "local", URL: fake.URL + "/tts"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func testRealtimeConversationLocal(t *testing.T, reminder bool) {
 	conversation.RegisterHTTP(mux, &conversation.Service{History: history, Deliver: services.Gateway.Deliver})
 	screens := screenupdates.Config{}
 	if reminder {
-		services.WakeMode, err = wakemode.NewStore(filepath.Join(t.TempDir(), "wake.json"), wakemode.Settings{ConversationTimeout: 3 * time.Second})
+		services.WakeMode, err = newTestWakeStore(filepath.Join(t.TempDir(), "wake.json"), wakemode.Settings{ConversationTimeout: 3 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}

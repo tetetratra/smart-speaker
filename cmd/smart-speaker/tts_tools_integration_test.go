@@ -47,7 +47,7 @@ func TestTTSToolsSwitchSynthesisAndShareHTTPSelection(t *testing.T) {
 		_, _ = w.Write(wav)
 	}))
 	defer adapter.Close()
-	selector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{
+	selector, err := newTestSelector(tts.Config{Providers: []tts.ProviderConfig{
 		{ID: "voicevox", Label: "VOICEVOX", URL: adapter.URL + "/voicevox"},
 		{ID: "elevenlabs", Label: "ElevenLabs", URL: adapter.URL + "/elevenlabs"},
 	}})

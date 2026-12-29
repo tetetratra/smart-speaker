@@ -115,7 +115,7 @@ func TestMCPAllowHooksThroughConversationAndSchedule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "fixture", URL: ai.URL}}})
+	selector, err := newTestSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "fixture", URL: ai.URL}}})
 	if err != nil {
 		t.Fatal(err)
 	}

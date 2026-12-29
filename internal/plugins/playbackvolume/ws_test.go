@@ -3,14 +3,15 @@ package playbackvolume
 import (
 	"context"
 	"encoding/json"
-	"github.com/tetetratra/smart-speaker/internal/components/wschat"
-	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/components/wschat"
+	"github.com/tetetratra/smart-speaker/internal/features/screenupdates"
+	"github.com/tetetratra/smart-speaker/internal/states/globalsettings"
 	"nhooyr.io/websocket"
 )
 
@@ -18,7 +19,7 @@ import (
 func TestPlaybackVolumeSync(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	store := &Store{}
+	store := &globalsettings.Store{}
 	mux := http.NewServeMux()
 	wschat.NewStage(mux, nil, nil, "test-version", screenupdates.Config{Settings: (&Plugin{store: store}).ScreenSettings()}, nil)
 	server := httptest.NewServer(mux)
@@ -67,7 +68,7 @@ func TestPlaybackVolumeSync(t *testing.T) {
 	if err := second.Write(ctx, websocket.MessageText, []byte(`{"type":"set_playback_volume","level":"loud"}`)); err != nil {
 		t.Fatal(err)
 	}
-	store.Step(1)
+	store.StepVolume(1)
 	for _, conn := range []*websocket.Conn{first, second} {
 		if got := read(conn); got != "low" {
 			t.Fatalf("ツールからの変更が届かない: %s", got)

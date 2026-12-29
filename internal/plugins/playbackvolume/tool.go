@@ -3,11 +3,13 @@ package playbackvolume
 import (
 	"context"
 	"fmt"
+
+	"github.com/tetetratra/smart-speaker/internal/states/globalsettings"
 )
 
 // Toolは接続中の全端末の再生音量を一律に切り替える。
 type Tool struct {
-	Store *Store
+	Store *globalsettings.Store
 }
 
 func (t *Tool) Name() string { return "set_playback_volume" }
@@ -22,12 +24,12 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 	var previous, current string
 	switch level {
 	case "up":
-		previous, current = t.Store.Step(1)
+		previous, current = t.Store.StepVolume(1)
 	case "down":
-		previous, current = t.Store.Step(-1)
+		previous, current = t.Store.StepVolume(-1)
 	default:
 		var ok bool
-		if previous, ok = t.Store.Set(level); !ok {
+		if previous, ok = t.Store.SetVolume(level); !ok {
 			return nil, fmt.Errorf("levelにはmute・quiet・low・normal・boost・up・downのいずれかを指定してください")
 		}
 		current = level
@@ -36,7 +38,7 @@ func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, er
 }
 
 func (t *Tool) Definition() map[string]any {
-	levels := append(append([]string{}, Levels...), "up", "down")
+	levels := append(append([]string{}, globalsettings.VolumeLevels...), "up", "down")
 	return map[string]any{
 		"type": "function",
 		"tags": []string{"会話", "システム"},
@@ -57,7 +59,7 @@ func (t *Tool) Definition() map[string]any {
 // GetToolは、接続中の全端末で共通の今の再生音量を返す。
 // 画面のスライダーでの変更は会話の履歴に残らないため、AI が今の音量を知るのに使う。
 type GetTool struct {
-	Store *Store
+	Store *globalsettings.Store
 }
 
 func (t *GetTool) Name() string { return "get_playback_volume" }
@@ -66,7 +68,7 @@ func (t *GetTool) Run(_ context.Context, args map[string]any) (map[string]any, e
 	if len(args) > 0 {
 		return nil, fmt.Errorf("引数は指定しません")
 	}
-	return map[string]any{"level": t.Store.Level()}, nil
+	return map[string]any{"level": t.Store.Volume()}, nil
 }
 
 func (t *GetTool) Definition() map[string]any {

@@ -11,7 +11,7 @@ import (
 
 func TestDozingAndAwakeLifecycle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mode.json")
-	s, err := NewStore(path, DefaultSettings())
+	s, err := newTestWakeStore(path, DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestDozingAndAwakeLifecycle(t *testing.T) {
 		t.Fatal("まどろみに戻りません")
 	}
 	s.Wake()
-	restored, err := NewStore(path, DefaultSettings())
+	restored, err := newTestWakeStore(path, DefaultSettings())
 	if err != nil || !restored.Snapshot().Gated() {
 		t.Fatal("半覚醒状態を永続化しました", err)
 	}
@@ -48,7 +48,7 @@ func TestDozingAndAwakeLifecycle(t *testing.T) {
 func TestLegacySettingsOnlyRestoreRequired(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mode.json")
 	os.WriteFile(path, []byte(`{"required":true,"words":["起きて"],"min_similarity":0.9}`), 0600)
-	s, err := NewStore(path, DefaultSettings())
+	s, err := newTestWakeStore(path, DefaultSettings())
 	if err != nil || !s.Snapshot().Gated() {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestLegacySettingsOnlyRestoreRequired(t *testing.T) {
 
 func TestTimeoutMustBePositive(t *testing.T) {
 	for _, timeout := range []time.Duration{0, -time.Second} {
-		if _, err := NewStore(filepath.Join(t.TempDir(), "mode.json"), Settings{ConversationTimeout: timeout}); err == nil {
+		if _, err := newTestWakeStore(filepath.Join(t.TempDir(), "mode.json"), Settings{ConversationTimeout: timeout}); err == nil {
 			t.Fatal("不正な継続時間を受理しました")
 		}
 	}

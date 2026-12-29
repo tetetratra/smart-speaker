@@ -17,7 +17,7 @@ const (
 // Config は音声合成の設定。音声合成はすべて、URL を叩いて WAV を受け取る外部のアダプタに任せる。
 type Config struct {
 	Providers []ProviderConfig
-	// StorePath は画面で選んだ音声合成を保存するファイル。空なら保存せず、毎回先頭から始める。
+	// StorePath はグローバル設定が画面で選んだ音声合成を保存するファイル。空なら保存せず、毎回先頭から始める。
 	StorePath string
 }
 

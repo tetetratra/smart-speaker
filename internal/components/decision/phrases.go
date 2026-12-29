@@ -9,22 +9,41 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
+	"github.com/tetetratra/smart-speaker/internal/states/statefile"
 )
+
+// PhraseStore は、生成済みの定型応答の候補を共有する読み取り専用のStore。
+// 定型文のIDや既定の文はコードで定義し、保存するのは生成した候補だけ。
+type PhraseStore struct {
+	phrases map[string][]string
+}
+
+// Variants は候補のコピーを返す。保存済みの候補が使えない場合は呼び出し元が既定の文を使う。
+func (s *PhraseStore) Variants(id string) []string {
+	if s == nil {
+		return nil
+	}
+	return slices.Clone(s.phrases[id])
+}
 
 // LoadPhrases は未生成時だけ、全定型文を口調に合わせて一括変換する。
 // ID・選択に使う意味はコードで固定し、変換した文だけを保存する。
 const phraseVariants = 3
 
-func LoadPhrases(ctx context.Context, path, style, apiKey, model, endpoint string, usage *aiusage.Store) (map[string][]string, error) {
+func LoadPhrases(ctx context.Context, path, style, apiKey, model, endpoint string, usage *aiusage.Store) (*PhraseStore, error) {
 	raw, err := os.ReadFile(path)
 	if err == nil {
-		return decodePhrases(raw)
+		phrases, err := decodePhrases(raw)
+		if err != nil {
+			return nil, err
+		}
+		return &PhraseStore{phrases: phrases}, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -92,22 +111,10 @@ func LoadPhrases(ctx context.Context, path, style, apiKey, model, endpoint strin
 	if err != nil {
 		return nil, err
 	}
-	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	if err := statefile.Replace(path, raw, false); err != nil {
 		return nil, err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".phrases-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(f.Name())
-	_, werr := f.Write(raw)
-	if err = errors.Join(werr, f.Close()); err != nil {
-		return nil, err
-	}
-	if err = os.Rename(f.Name(), path); err != nil {
-		return nil, err
-	}
-	return phrases, nil
+	return &PhraseStore{phrases: phrases}, nil
 }
 func decodePhrases(raw []byte) (map[string][]string, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))

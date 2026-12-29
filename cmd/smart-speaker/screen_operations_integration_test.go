@@ -18,12 +18,12 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
-	"github.com/tetetratra/smart-speaker/internal/features/theme"
 	"github.com/tetetratra/smart-speaker/internal/features/wakemode"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
 	"github.com/tetetratra/smart-speaker/internal/plugins/playbackvolume"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
+	"github.com/tetetratra/smart-speaker/internal/states/globalsettings"
 	"github.com/tetetratra/smart-speaker/internal/types"
 	"nhooyr.io/websocket"
 )
@@ -48,11 +48,11 @@ func TestScreenOperationsAreSavedAndBroadcastWithoutStartingAI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wake, err := wakemode.NewStore(filepath.Join(dir, "wake.json"), wakemode.Settings{ConversationTimeout: 3 * time.Minute})
+	settings, err := globalsettings.NewStore(globalsettings.Paths{WakeMode: filepath.Join(dir, "wake.json"), Theme: filepath.Join(dir, "theme.json"), Volume: filepath.Join(dir, "playback-volume.json"), TTS: filepath.Join(dir, "tts.json")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	colors, err := theme.NewStore(filepath.Join(dir, "theme.json"))
+	wake, err := wakemode.NewStore(settings, wakemode.Settings{ConversationTimeout: 3 * time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,15 +66,12 @@ func TestScreenOperationsAreSavedAndBroadcastWithoutStartingAI(t *testing.T) {
 	firstAction := scheduledFixture(t, fixtureRuntime, "first_fixture", "検証用スケジュール", `1 + 1;`)
 	secondAction := scheduledFixture(t, fixtureRuntime, "second_fixture", "変更後のスケジュール", `1 + 1;`)
 	jobs.SetActions(fixtureRuntime.List)
-	volume, err := playbackvolume.New(plugin.Deps{Deliver: gw.Deliver})
+	volume := playbackvolume.New(plugin.Deps{Deliver: gw.Deliver}, settings)
+	selector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "local", URL: api.URL}}}, settings)
 	if err != nil {
 		t.Fatal(err)
 	}
-	selector, err := tts.NewSelector(tts.Config{Providers: []tts.ProviderConfig{{ID: "local", URL: api.URL}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	services := runtimeServices{Gateway: gw, Deliver: gw.Deliver, History: history, WakeMode: wake, Theme: colors, Schedules: jobs, TTS: selector, Plugins: []plugin.Plugin{volume}}
+	services := runtimeServices{Gateway: gw, Deliver: gw.Deliver, History: history, WakeMode: wake, Settings: settings, Schedules: jobs, TTS: selector, Plugins: []plugin.Plugin{volume}}
 	cfg := app.Config{APIKey: "local", RealtimeEndpoint: "ws" + strings.TrimPrefix(api.URL, "http"), Brain: app.BrainConfig{Endpoint: api.URL, Model: "local"}, Memory: app.MemoryConfig{Model: "local"}}
 	server, chat, err := buildHTTPServer(cfg, memories, services)
 	if err != nil {

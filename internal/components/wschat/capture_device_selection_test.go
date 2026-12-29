@@ -27,7 +27,7 @@ func TestCaptureDeviceSelectionToolUpdatesWebSocketAndCaptureRoute(t *testing.T)
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
 	devices := display.NewStore()
-	capture := screencapture.NewStore(devices)
+	capture := screencapture.NewSessions(devices)
 	mux := http.NewServeMux()
 	stage := NewStage(mux, devices, nil, "", screenupdates.Config{}, capture)
 	stage.Run(ctx)
@@ -107,8 +107,8 @@ func TestCaptureDeviceSelectionToolUpdatesWebSocketAndCaptureRoute(t *testing.T)
 		"select_camera_device":         &display.CaptureDeviceTool{Store: devices, Feature: display.Camera},
 		"list_screen_capture_devices":  &display.CaptureDeviceTool{Store: devices, Feature: display.Screen, ReadOnly: true},
 		"select_screen_capture_device": &display.CaptureDeviceTool{Store: devices, Feature: display.Screen},
-		"capture_camera":               screencapture.Tool{Store: capture, Feature: display.Camera},
-		"capture_screen":               screencapture.Tool{Store: capture, Feature: display.Screen},
+		"capture_camera":               screencapture.Tool{Sessions: capture, Feature: display.Camera},
+		"capture_screen":               screencapture.Tool{Sessions: capture, Feature: display.Screen},
 	})
 	userCtx := execution.WithUserInitiated(ctx)
 	invoke := func(name, args string) types.ToolResultRecord {

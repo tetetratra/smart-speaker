@@ -142,7 +142,7 @@ func TestSchedulesAPITestRunsSavedScriptWithoutChangingTrigger(t *testing.T) {
 	if payload["source"] != "user_location" || payload["created_at"] == nil || payload["metadata"].(map[string]any)["place"] != "自宅" {
 		t.Fatal(payload)
 	}
-	reloaded, err := newTestService(service.path, nil)
+	reloaded, err := newTestService(service.store.path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

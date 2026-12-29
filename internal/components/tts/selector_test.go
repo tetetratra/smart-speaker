@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetetratra/smart-speaker/internal/states/globalsettings"
 	types "github.com/tetetratra/smart-speaker/internal/types"
 )
 
@@ -30,7 +31,9 @@ func (s *blockingSynthesizer) SynthesizeSpeech(ctx context.Context, _ string) (s
 func TestSelectorSwitchDuringSpeechPreservesCurrentAndChangesNext(t *testing.T) {
 	first := &blockingSynthesizer{started: make(chan struct{}), release: make(chan struct{})}
 	next := &fakeSynthesizer{pcm: []byte{3, 4}}
-	selector := &Selector{selected: "first", synthesizers: map[string]speechSynthesizer{"first": first, "next": next}}
+	settings := &globalsettings.Store{}
+	settings.SetTTSProvider("first")
+	selector := &Selector{settings: settings, options: []ProviderOption{{ID: "first"}, {ID: "next"}}, synthesizers: map[string]speechSynthesizer{"first": first, "next": next}}
 	stage, err := NewStage(selector)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +69,7 @@ func TestSelectorSwitchDuringSpeechPreservesCurrentAndChangesNext(t *testing.T) 
 }
 
 func TestNewSelectorBuildsOptionsFromProviders(t *testing.T) {
-	s, err := NewSelector(Config{Providers: []ProviderConfig{
+	s, err := newTestSelector(Config{Providers: []ProviderConfig{
 		{ID: "zundamon", Label: "VOICEVOX（ずんだもん）", URL: "http://tts-voicevox:8080/tts?speaker=1", Credit: " VOICEVOX:ずんだもん "},
 		{ID: "eleven", URL: "https://tts.example.test/tts"},
 	}})
@@ -87,7 +90,7 @@ func TestNewSelectorBuildsOptionsFromProviders(t *testing.T) {
 func TestSelectorPersistsSelection(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "tts.json")
 	cfg := Config{StorePath: path, Providers: []ProviderConfig{{ID: "a", URL: "http://a.test/tts"}, {ID: "b", URL: "http://b.test/tts"}}}
-	s, err := NewSelector(cfg)
+	s, err := newTestSelector(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,12 +100,12 @@ func TestSelectorPersistsSelection(t *testing.T) {
 	if _, err := s.Select("b"); err != nil {
 		t.Fatal(err)
 	}
-	if s, err = NewSelector(cfg); err != nil || s.Snapshot().Provider != "b" {
+	if s, err = newTestSelector(cfg); err != nil || s.Snapshot().Provider != "b" {
 		t.Fatalf("再起動後に選択が引き継がれない: %v %v", s, err)
 	}
 
 	cfg.Providers = cfg.Providers[:1]
-	if s, err = NewSelector(cfg); err != nil || s.Snapshot().Provider != "a" {
+	if s, err = newTestSelector(cfg); err != nil || s.Snapshot().Provider != "a" {
 		t.Fatalf("一覧にない選択から先頭に戻らない: %v %v", s, err)
 	}
 }
@@ -120,7 +123,7 @@ func TestNewSelectorRejectsInvalidConfig(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := NewSelector(tt.cfg); err == nil {
+			if _, err := newTestSelector(tt.cfg); err == nil {
 				t.Fatal("expected error")
 			}
 		})
@@ -128,7 +131,7 @@ func TestNewSelectorRejectsInvalidConfig(t *testing.T) {
 }
 
 func TestSelectorRejectsUnknownProviderWithoutChangingSelection(t *testing.T) {
-	s, err := NewSelector(Config{Providers: []ProviderConfig{{ID: "a", URL: "http://a.test/tts"}}})
+	s, err := newTestSelector(Config{Providers: []ProviderConfig{{ID: "a", URL: "http://a.test/tts"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

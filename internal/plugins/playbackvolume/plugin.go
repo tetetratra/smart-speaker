@@ -6,29 +6,21 @@
 package playbackvolume
 
 import (
-	"path/filepath"
-
 	"github.com/tetetratra/smart-speaker/internal/features/screenoperation"
 	"github.com/tetetratra/smart-speaker/internal/plugin"
+	"github.com/tetetratra/smart-speaker/internal/states/globalsettings"
 	"github.com/tetetratra/smart-speaker/internal/tools"
 )
 
 // Plugin は再生音量のプラグイン。
 type Plugin struct {
-	store      *Store
+	store      *globalsettings.Store
 	operations screenoperation.Recorder
 }
 
-// New は再生音量のプラグインを作る。deps.DataDir が空なら、音量をファイルに保存しない。
-func New(deps plugin.Deps) (*Plugin, error) {
-	store := &Store{}
-	if deps.DataDir != "" {
-		var err error
-		if store, err = NewStore(filepath.Join(deps.DataDir, "playback-volume.json")); err != nil {
-			return nil, err
-		}
-	}
-	return &Plugin{store: store, operations: screenoperation.New(deps.Deliver)}, nil
+// New は本体で共有するグローバル設定を使う再生音量プラグインを作る。
+func New(deps plugin.Deps, settings *globalsettings.Store) *Plugin {
+	return &Plugin{store: settings, operations: screenoperation.New(deps.Deliver)}
 }
 
 func (p *Plugin) Name() string { return "playbackvolume" }

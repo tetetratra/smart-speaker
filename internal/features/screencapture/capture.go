@@ -18,7 +18,8 @@ import (
 // ReadLimit はJPEGの上限3MiBのbase64表現とJSONの外枠を収める。
 const ReadLimit = 4<<20 + 4096
 
-type Store struct {
+// Sessions は接続ごとの共有可否とキャプチャ要求の応答待ちを管理する。
+type Sessions struct {
 	mu         sync.Mutex
 	devices    *display.Store
 	ownDevices bool
@@ -60,14 +61,14 @@ type result struct {
 	err   error
 }
 
-func NewStore(shared ...*display.Store) *Store {
+func NewSessions(shared ...*display.Store) *Sessions {
 	devices := display.NewStore()
 	own := true
 	if len(shared) > 0 && shared[0] != nil {
 		devices = shared[0]
 		own = false
 	}
-	return &Store{sessions: make(map[sessionKey]*session), devices: devices, ownDevices: own}
+	return &Sessions{sessions: make(map[sessionKey]*session), devices: devices, ownDevices: own}
 }
 
 // Safari はSafariのみに絞る。iPadのデスクトップ表示も許容する。
@@ -85,10 +86,10 @@ func Safari(ua string) bool {
 }
 
 // Join は接続時刻の順序を確定する。許可はまだない。
-func (s *Store) Join(id string, send func(context.Context, map[string]any) bool) {
+func (s *Sessions) Join(id string, send func(context.Context, map[string]any) bool) {
 	s.JoinFeature(id, display.Screen, send)
 }
-func (s *Store) JoinFeature(id string, feature display.Feature, send func(context.Context, map[string]any) bool) {
+func (s *Sessions) JoinFeature(id string, feature display.Feature, send func(context.Context, map[string]any) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ownDevices {
@@ -97,7 +98,7 @@ func (s *Store) JoinFeature(id string, feature display.Feature, send func(contex
 	s.sessions[sessionKey{id, feature}] = &session{send: send, pending: make(map[string]chan result)}
 }
 
-func (s *Store) stop(client *session, kind captureKind) {
+func (s *Sessions) stop(client *session, kind captureKind) {
 	client.enabled = false
 	client.epoch++
 	for id, ch := range client.pending {
@@ -106,7 +107,7 @@ func (s *Store) stop(client *session, kind captureKind) {
 	}
 }
 
-func (s *Store) Leave(id string) {
+func (s *Sessions) Leave(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, kind := range kinds {
@@ -124,7 +125,7 @@ func (s *Store) Leave(id string) {
 }
 
 // Handle は既存の/ws/chat接続のメッセージを振り分ける。画像は要求元とIDが一致した場合だけ受理する。
-func (s *Store) Handle(ctx context.Context, id, kind string, data []byte) bool {
+func (s *Sessions) Handle(ctx context.Context, id, kind string, data []byte) bool {
 	var mode captureKind
 	for _, k := range kinds {
 		if kind == k.prefix+"_permission" || kind == k.prefix+"_result" {
@@ -192,10 +193,10 @@ func (s *Store) Handle(ctx context.Context, id, kind string, data []byte) bool {
 	return true
 }
 
-func (s *Store) Capture(ctx context.Context) (tools.ImageResult, error) {
+func (s *Sessions) Capture(ctx context.Context) (tools.ImageResult, error) {
 	return s.CaptureFeature(ctx, display.Screen)
 }
-func (s *Store) CaptureFeature(ctx context.Context, feature display.Feature) (tools.ImageResult, error) {
+func (s *Sessions) CaptureFeature(ctx context.Context, feature display.Feature) (tools.ImageResult, error) {
 	kind := kindFor(feature)
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -240,8 +241,8 @@ func (s *Store) CaptureFeature(ctx context.Context, feature display.Feature) (to
 }
 
 type Tool struct {
-	Store   *Store
-	Feature display.Feature
+	Sessions *Sessions
+	Feature  display.Feature
 }
 
 func (t Tool) Name() string { return kindFor(t.Feature).toolName }
@@ -258,10 +259,10 @@ func (t Tool) Run(ctx context.Context, args map[string]any) (map[string]any, err
 	if !allowed {
 		return nil, fmt.Errorf("画面やカメラの取得は本人の有効な会話または手動実行に限ります")
 	}
-	if t.Store == nil {
+	if t.Sessions == nil {
 		return nil, fmt.Errorf("%s", kindFor(t.Feature).unavailable)
 	}
-	image, err := t.Store.CaptureFeature(ctx, t.Feature)
+	image, err := t.Sessions.CaptureFeature(ctx, t.Feature)
 	if err != nil {
 		return nil, err
 	}
