@@ -20,7 +20,6 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/generation"
 	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/features/playbackpause"
-	"github.com/tetetratra/smart-speaker/internal/features/whiteboard"
 	"github.com/tetetratra/smart-speaker/internal/graph"
 	"github.com/tetetratra/smart-speaker/internal/states/conversationhistory"
 	"github.com/tetetratra/smart-speaker/internal/tools/execution"
@@ -42,16 +41,12 @@ func TestHTTPQuestionRetainsPreviousBoardForSixHours(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		board, err := whiteboard.NewStore(filepath.Join(dir, "whiteboard.json"), whiteboard.WhiteboardTarget)
-		if err != nil {
-			t.Fatal(err)
-		}
 		peers, err := participants.NewStore(filepath.Join(dir, "participants.json"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		gw := gateway.New()
-		services := runtimeServices{AppContext: ctx, Gateway: gw, Deliver: gw.Deliver, History: history, Whiteboard: board, Participants: peers}
+		services := runtimeServices{AppContext: ctx, Gateway: gw, Deliver: gw.Deliver, History: history, Participants: peers}
 		reg := buildToolRegistry(nil, services)
 		executor := execution.NewDynamic(reg.AIHandlers)
 		server, _, err := buildHTTPServer(app.Config{WebDistDir: dir}, nil, services)

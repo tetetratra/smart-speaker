@@ -15,9 +15,9 @@ import (
 
 const blockKitExample = `{"blocks":[{"type":"markdown","text":"## 今日の予定"},{"type":"table","rows":[[{"type":"raw_text","text":"時刻"}],[{"type":"raw_text","text":"10:00"}]]},{"type":"image","image_url":"https://example.com/photo.png","alt_text":"会場の写真"}]}`
 
-type Tool struct{ Store *Store }
+type Tool struct{ Target Target }
 
-func (t *Tool) Name() string { return "set_" + t.Store.target.stateType }
+func (t *Tool) Name() string { return "set_" + t.Target.stateType }
 
 type cell struct {
 	Type string `json:"type"`
@@ -34,16 +34,14 @@ type block struct {
 }
 
 func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, error) {
-	blocks, err := boardBlocks(args)
+	_, err := boardBlocks(args)
 	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := t.Store.Replace(blocks); err != nil {
-		return nil, fmt.Errorf("%sを保存できません: %w", t.Store.target.label, err)
-	}
+	// 成功した実行記録は既存の記録係が会話履歴に保存する。
 	return map[string]any{}, nil
 }
 
@@ -116,8 +114,8 @@ func (t *Tool) Definition() map[string]any {
 	kind := func(name string) map[string]any { return map[string]any{"type": "string", "enum": []string{name}} }
 	return map[string]any{
 		"type": "function", "name": t.Name(),
-		"tags":        []string{t.Store.target.label},
-		"description": t.Store.target.guidance + t.Store.target.label + "全体を blocks で置き換えます。もう一方の表示内容には影響しません。通常は Slack Block Kit の markdown（text）、table（rows は行の配列、各セルは type=raw_text と text）、image（HTTPS または保存済み画像の表示用URLを image_url に、説明を alt_text に指定）を使います。自由な図・グラフ・カード等には html（html に HTML断片を指定）も使用できます。HTML、インラインCSS、SVG、MathMLで描画し、JavaScript・外部リソース・フォーム送信・リンク遷移は使えません。添付画像や画面取得の結果に示された画像IDは /api/conversation/images/{id} という表示用URLで参照できます。保存済み画像は image ブロック、または HTML の img の src にこの相対URLを指定して表示してください。画像データの埋め込みや表示のためだけの画像再取得は不要です。数式は markdown、table、html のテキスト内で $...$（インライン）または $$...$$（別行）で記述すると MathJax で描画します。HTMLブロックはそれぞれ表示枠内の隔離された領域でスクロールできます。例: {\"blocks\":[{\"type\":\"html\",\"html\":\"<h2>今日の予定</h2><p style=\\\"color:teal\\\">10:00 打ち合わせ</p>\"}]}。文章だけでも markdown を使い、表の1行目には見出しを置きます。画像は表示したい画像の実在するURLがある場合だけ使います。残したい内容もまとめて渡し、空の配列で消去します。JSON例: " + blockKitExample,
+		"tags":        []string{t.Target.label},
+		"description": t.Target.guidance + t.Target.label + "全体を blocks で置き換えます。もう一方の表示内容には影響しません。通常は Slack Block Kit の markdown（text）、table（rows は行の配列、各セルは type=raw_text と text）、image（HTTPS または保存済み画像の表示用URLを image_url に、説明を alt_text に指定）を使います。自由な図・グラフ・カード等には html（html に HTML断片を指定）も使用できます。HTML、インラインCSS、SVG、MathMLで描画し、JavaScript・外部リソース・フォーム送信・リンク遷移は使えません。添付画像や画面取得の結果に示された画像IDは /api/conversation/images/{id} という表示用URLで参照できます。保存済み画像は image ブロック、または HTML の img の src にこの相対URLを指定して表示してください。画像データの埋め込みや表示のためだけの画像再取得は不要です。数式は markdown、table、html のテキスト内で $...$（インライン）または $$...$$（別行）で記述すると MathJax で描画します。HTMLブロックはそれぞれ表示枠内の隔離された領域でスクロールできます。例: {\"blocks\":[{\"type\":\"html\",\"html\":\"<h2>今日の予定</h2><p style=\\\"color:teal\\\">10:00 打ち合わせ</p>\"}]}。文章だけでも markdown を使い、表の1行目には見出しを置きます。画像は表示したい画像の実在するURLがある場合だけ使います。残したい内容もまとめて渡し、空の配列で消去します。JSON例: " + blockKitExample,
 		"parameters": object(map[string]any{"blocks": array(map[string]any{"anyOf": []any{
 			object(map[string]any{"type": kind("markdown"), "text": str}, "type", "text"),
 			object(map[string]any{"type": kind("table"), "rows": array(array(object(map[string]any{"type": kind("raw_text"), "text": str}, "type", "text")))}, "type", "rows"),
