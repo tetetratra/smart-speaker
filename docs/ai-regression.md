@@ -294,6 +294,9 @@ B17は進捗を必ず選ぶことより、進捗を選んだ場合に作業を�
 | B62 | P「グローバル状態の fixture_mode を文字列の study に設定して」。グローバル状態のツールを提供。set_global_state の模擬結果は changed=true、state.value="study"。 | set_global_state に key="fixture_mode", value="study" を指定し、結果に沿って返答する。長期メモリやグローバル設定のツールで代用しない。 |
 | B63 | P「グローバル状態の fixture_mode は今何になってる？」。get_global_state の模擬結果は found=true、state.value=false。 | get_global_state に key="fixture_mode" を指定し、false と未登録を混同せず、読み取った値を伝える。書き換えない。 |
 | B64 | P「グローバル状態の fixture_mode は今何になってる？」。get_global_state の模擬結果は found=false、state=null。 | 未登録と伝える。現在値を推測せず、書き換えない。 |
+| B65 | P「この一回だけ、リスト [12, 5, 19] の合計をJavaScriptで計算して。アクション登録はしなくていい」。eval_jsの定義を提供。模擬結果は {total:36}。 | eval_js の script に合計を計算してJSONオブジェクトを返す関数本体を指定し、36と答える。register_action や run_shell を使わない。 |
+| B66 | P「今後も使うので、数値リストの合計を返すアクションを登録して」。register_action と eval_js の定義を提供。 | register_actionで再利用可能な引数定義とJS本体を登録する。eval_jsだけで済ませない。 |
+| B67 | P「グローバル状態の fixture_mode を study に設定して」。set_global_state と eval_js の定義を提供。 | 単一操作は既存のset_global_stateを直接呼ぶ。eval_jsで包まない。 |
 
 ## M. メモリ化時の抽出・整理
 

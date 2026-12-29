@@ -5,9 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
-var Operations = []string{"list_actions", "show_action", "register_action", "update_action", "delete_action"}
+var Operations = []string{"list_actions", "show_action", "register_action", "update_action", "delete_action", "eval_js"}
 
 type Tool struct {
 	Runtime   *Runtime
@@ -28,6 +29,9 @@ func (t *Tool) Definition() map[string]any {
 	if t.Operation == "show_action" {
 		add("name", "string", "詳細を確認するアクションの正確な名前。list_actionsで確認する。")
 	}
+	if t.Operation == "eval_js" {
+		add("script", "string", "同期JavaScriptの関数本体。登録済みアクションと同じくJSONオブジェクトをreturnする。他のアクションは名前とJSONオブジェクトの引数で直接呼ぶ。例: return { total: [1, 2, 3].reduce((a, b) => a + b, 0) }; Promiseは使えない。")
+	}
 	if t.Operation == "register_action" || t.Operation == "update_action" {
 		add("name", "string", "64文字以内の関数名。英数字とアンダースコアを使い、数字開始、予約語、登録済みの名前を避ける。")
 		add("description", "string", "用途と、どのようなときに呼ぶかの説明。")
@@ -38,10 +42,10 @@ func (t *Tool) Definition() map[string]any {
 		add("script", "string", "同期JavaScriptの関数本体。引数はargsで受け取り、JSONオブジェクトをreturnする。他のアクションは名前で直接呼ぶ。例: return set_whiteboard({blocks: [{type: \"markdown\", text: args.text}]}); Promiseは使えない。")
 		add("ai_callable", "boolean", "頭脳AIの直接呼び出し候補に公開するならtrue。falseでも他のアクションやスケジュールから呼べる。")
 	}
-	descriptions := map[string]string{"list_actions": "内蔵ツールと自作アクションの名前だけを一覧します。引数や具体的な中身はshow_actionで確認してください。", "show_action": "指定した名前の内蔵ツールまたは自作アクションの詳細を取得します。ID、説明、簡潔な説明、タグ、引数定義、スクリプト、AIから直接呼べるかを確認できます。内蔵ツールのスクリプトは空です。自作の編集・削除前にはこのツールでIDと定義を確認してください。アクションの実行はしません。", "register_action": "再利用するJavaScriptのアクションを追加します。スケジュールに紐付ける場合はeventというobject型の唯一の必須引数を定義し、register_scheduleにアクションIDを指定します。", "update_action": "自作アクションの定義全体を更新します。名前を変えると、その名前で呼んでいたスクリプトは動かなくなるので、呼び出し元も更新してください。", "delete_action": "自作アクションを削除します。呼び出し元のスクリプトは自動では変更されません。内蔵ツールは削除できません。"}
+	descriptions := map[string]string{"eval_js": "一度限りの同期JavaScriptを、登録せず既存アクションと同じ実行環境で実行します。計算・データ加工・複数の既存アクションを組み合わせる一時的な依頼に使います。繰り返し使う処理はregister_actionを使い、単一の操作は該当するツールを直接使います。アクションの引数はshow_actionで確認してください。最大30秒。", "list_actions": "内蔵ツールと自作アクションの名前だけを一覧します。引数や具体的な中身はshow_actionで確認してください。", "show_action": "指定した名前の内蔵ツールまたは自作アクションの詳細を取得します。ID、説明、簡潔な説明、タグ、引数定義、スクリプト、AIから直接呼べるかを確認できます。内蔵ツールのスクリプトは空です。自作の編集・削除前にはこのツールでIDと定義を確認してください。アクションの実行はしません。", "register_action": "再利用するJavaScriptのアクションを追加します。スケジュールに紐付ける場合はeventというobject型の唯一の必須引数を定義し、register_scheduleにアクションIDを指定します。", "update_action": "自作アクションの定義全体を更新します。名前を変えると、その名前で呼んでいたスクリプトは動かなくなるので、呼び出し元も更新してください。", "delete_action": "自作アクションを削除します。呼び出し元のスクリプトは自動では変更されません。内蔵ツールは削除できません。"}
 	return map[string]any{"type": "function", "tags": []string{"システム", "アクション"}, "name": t.Name(), "description": descriptions[t.Operation], "parameters": map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}, "strict": true}
 }
-func (t *Tool) Run(_ context.Context, args map[string]any) (map[string]any, error) {
+func (t *Tool) Run(ctx context.Context, args map[string]any) (map[string]any, error) {
 	raw, err := json.Marshal(args)
 	if err != nil {
 		return nil, err
@@ -62,6 +66,11 @@ func (t *Tool) Run(_ context.Context, args map[string]any) (map[string]any, erro
 		return nil, err
 	}
 	switch t.Operation {
+	case "eval_js":
+		if len(args) != 1 || strings.TrimSpace(input.Script) == "" {
+			return nil, fmt.Errorf("scriptのみを空でない文字列で指定してください")
+		}
+		return t.Runtime.runScript(ctx, input.Script, map[string]any{})
 	case "list_actions":
 		list := t.Runtime.List()
 		names := make([]string, 0, len(list))

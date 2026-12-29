@@ -355,7 +355,7 @@ flowchart LR
     eventTool["publish_event<br/>会話へのイベント発行"]
     remindTool["remind<br/>頭脳AIへ対応を依頼<br/>スケジュールでは先行記録と同じ待機列"]
     actionTool["list_actions<br/>show_action<br/>register_action<br/>update_action<br/>delete_action<br/>自作アクションの管理"]
-    customAction["自作アクション<br/>同期JavaScriptの関数本体<br/>名前で別のアクションも呼べる"]
+    customAction["自作アクション・eval_js<br/>同期JavaScriptの関数本体<br/>名前で別のアクションも呼べる"]
     whiteboardTool["set_whiteboard / set_widget<br/>独立した表示枠への書き込み"]
     captureTool["capture_screen<br/>許可済みSafariの現在画面"]
 
@@ -377,7 +377,7 @@ flowchart LR
     actionStore[("actions<br/>自作アクションの定義")]
     browser{{"ブラウザ<br/>web/"}}
 
-    customAction <-.->|"定義の参照"| actionStore
+    customAction <-.->|"自作アクションのみ定義の参照"| actionStore
     customAction -->|"Deliver（会話からの実行時）<br/>子アクションの実行記録（通常の表示では非表示）"| gateway
     actionTool <-.->|"一覧・詳細取得・追加・編集・削除"| actionStore
     historyImageTool -->|"Deliver<br/>画像を添付して、元の質問への回答を依頼"| gateway
