@@ -45,6 +45,9 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 		Settings: plugin.ScreenSettings(services.Plugins),
 		Watches:  plugin.ResourceWatches(services.Plugins),
 	}
+	if services.BrainActivity != nil {
+		screens.Settings = append(screens.Settings, services.BrainActivity.ScreenSetting())
+	}
 	if services.History != nil {
 		for _, target := range []whiteboard.Target{whiteboard.WhiteboardTarget, whiteboard.WidgetTarget} {
 			screens.Settings = append(screens.Settings, whiteboard.NewView(services.History, target).ScreenSetting())

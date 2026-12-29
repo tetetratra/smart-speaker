@@ -9,7 +9,9 @@ import { entryTone, type HistoryEntry } from '../features/whiteboard/history'
 import { apiURL } from '../shared/backend'
 import type { Screen } from './routes'
 import { bindChatViewport } from './chatViewport'
+import '../features/conversation/speakerControl.css'
 import './ChatScreen.css'
+import { boardSwipeTarget } from './chatBoardSwipe'
 
 const time = new Intl.DateTimeFormat('ja-JP', { hour: '2-digit', minute: '2-digit' })
 const day = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' })
@@ -20,15 +22,14 @@ function HistoryContent({ entry }: { entry: HistoryEntry }) {
   return <div>{entry.title ?? 'メディア'}</div>
 }
 
-function Icon({ children }: { children: React.ReactNode }) {
-  return <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
-}
-
-export function ChatScreen({ history, navigate, whiteboard, theme }: {
+export function ChatScreen({ history, navigate, whiteboard, theme, brainProcessing }: {
   history: ActiveConversation
+  brainProcessing: boolean
   navigate: (screen: Screen) => void; whiteboard: WhiteboardState; theme?: ThemeMode
 }) {
   const [boardOpen, setBoardOpen] = useState(false)
+  const swipeStart = useRef<{ x: number; y: number }>()
+  const swiped = useRef(false)
   const screenRef = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const screen = screenRef.current
@@ -41,7 +42,7 @@ export function ChatScreen({ history, navigate, whiteboard, theme }: {
   const follow = useRef(true)
   // 末尾を見ている間だけ着信や画像の描画、入力欄の伸縮に追従する。
   const seek = () => { if (list.current && follow.current) list.current.scrollTop = list.current.scrollHeight }
-  useLayoutEffect(() => { seek() }, [rows, boardOpen])
+  useLayoutEffect(() => { seek() }, [rows, boardOpen, brainProcessing])
   useLayoutEffect(() => {
     const observer = new ResizeObserver(seek)
     if (list.current) observer.observe(list.current)
@@ -49,15 +50,29 @@ export function ChatScreen({ history, navigate, whiteboard, theme }: {
     return () => observer.disconnect()
   }, [])
   return <main className="chat-screen" ref={screenRef} data-app-screen>
-    <header className="chat-topbar">
-      <button type="button" aria-label="設定画面" onClick={() => navigate('settings')}><Icon><path d="M10.3 2.5h3.4l.6 2.6 1.5.9 2.5-.8 1.7 2.9-1.9 1.8v1.8l1.9 1.9-1.7 2.9-2.5-.8-1.5.9-.6 2.9h-3.4l-.6-2.9-1.5-.9-2.5.8-1.7-2.9 1.9-1.9V9.9L4 8.1l1.7-2.9 2.5.8 1.5-.9Z" transform="translate(0 1)" /><circle cx="12" cy="12" r="3.2" /></Icon></button>
-      <button type="button" aria-label={boardOpen ? 'ホワイトボードを閉じる' : 'ホワイトボードを開く'} aria-expanded={boardOpen} aria-controls="chat-board" onClick={() => setBoardOpen(open => !open)}>
-        <Icon><rect x="3" y="4" width="18" height="14" rx="2" /><path d="M8 21h8m-4-3v3M7 9h10m-10 4h6" /></Icon>
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d={boardOpen ? 'm3 10 5-5 5 5' : 'm3 6 5 5 5-5'} /></svg>
+    <section className={`chat-board${boardOpen ? ' chat-board-open' : ''}`}
+      onTouchStart={event => {
+        swiped.current = false
+        const touch = event.touches[0]
+        swipeStart.current = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : undefined
+      }}
+      onTouchCancel={() => { swipeStart.current = undefined }}
+      onTouchEnd={event => {
+        const start = swipeStart.current
+        swipeStart.current = undefined
+        const touch = event.changedTouches[0]
+        if (!start || !touch) return
+        const target = boardSwipeTarget(touch.clientX - start.x, touch.clientY - start.y)
+        if (target !== undefined) { swiped.current = true; setBoardOpen(target) }
+      }}>
+      <div className="chat-board-content" id="chat-board" hidden={!boardOpen}>
+        <Whiteboard board={whiteboard} theme={theme} label="ホワイトボード" />
+      </div>
+      <button type="button" className="chat-board-grip" aria-label={boardOpen ? 'ホワイトボードを閉じる' : 'ホワイトボードを開く'} aria-expanded={boardOpen} aria-controls="chat-board"
+        onPointerDown={event => { if (event.pointerType !== 'touch') swiped.current = false }}
+        onClick={event => { if (!swiped.current || event.detail === 0) setBoardOpen(open => !open); swiped.current = false }}>
+        <span aria-hidden="true" />
       </button>
-    </header>
-    <section className="chat-board" id="chat-board" hidden={!boardOpen}>
-      <Whiteboard board={whiteboard} theme={theme} label="ホワイトボード" />
     </section>
     <div className="chat-history" ref={list} aria-label="チャット履歴" tabIndex={0} data-remote-scroll onScroll={() => {
       const el = list.current
@@ -85,9 +100,16 @@ export function ChatScreen({ history, navigate, whiteboard, theme }: {
             </div>}
           </React.Fragment>
         })}
+        {brainProcessing && <div className="chat-row chat-row-assistant" role="status" aria-label="AIが思考中">
+          <div className="chat-bubble chat-thinking" aria-hidden="true"><span>・</span><span>・</span><span>・</span></div>
+        </div>}
       </div>
     </div>
     <footer className="chat-composer">
+      <div className="chat-controls">
+        <button type="button" className="speaker-round-control" aria-label="設定" title="設定" onClick={() => navigate('settings')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 2.5h3.4l.6 2.6 1.5.9 2.5-.8 1.7 2.9-1.9 1.8v1.8l1.9 1.9-1.7 2.9-2.5-.8-1.5.9-.6 2.9h-3.4l-.6-2.9-1.5-.9-2.5.8-1.7-2.9 1.9-1.9V9.9L4 8.1l1.7-2.9 2.5.8 1.5-.9Z" transform="translate(0 1)" /><circle cx="12" cy="12" r="3.2" /></svg></button>
+        <span className="speaker-round-control chat-home-control" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10 12 3l8 7v11H4Z" /></svg></span>
+      </div>
       <TextMessageForm />
     </footer>
   </main>

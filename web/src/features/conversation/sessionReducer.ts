@@ -44,6 +44,7 @@ export type SessionState = {
   speech?: PlaybackSpeech
   // 読み上げ中かどうか。吹き出しを光らせるのに使う。
   speaking: boolean
+  brainProcessing: boolean
   // 返答待ちでは、吹き出しを通常より長く残す。
   waitingForResponse: boolean
   // 発話と同時に表示するイベント。履歴の保存とは別の一時表示。
@@ -90,6 +91,7 @@ export function initialSessionState(): SessionState {
     utteranceFloor: 0,
     speech: undefined,
     speaking: false,
+    brainProcessing: false,
     waitingForResponse: false,
     bubbleEvents: [],
     records: new Map(),
@@ -137,7 +139,7 @@ export function sessionReducer(state: SessionState, event: SessionEvent): Sessio
 function reduceSession(state: SessionState, event: SessionEvent, now: number): SessionState {
   switch (event.type) {
     case 'connecting':
-      return { ...state, ...emptyBubble, connection: 'connecting', audioSource: event.audioSource ?? state.audioSource, audioConnection: (event.audioSource ?? state.audioSource) === 'local' ? 'connecting' : 'offline', currentConversationStartId: undefined, vadWaiting: false, generation: 0, utteranceFloor: 0, mic: 'idle', recognition: 'connecting' }
+      return { ...state, ...emptyBubble, brainProcessing: false, connection: 'connecting', audioSource: event.audioSource ?? state.audioSource, audioConnection: (event.audioSource ?? state.audioSource) === 'local' ? 'connecting' : 'offline', currentConversationStartId: undefined, vadWaiting: false, generation: 0, utteranceFloor: 0, mic: 'idle', recognition: 'connecting' }
     case 'open':
       return { ...state, connection: 'online' }
     case 'audio_source':
@@ -150,7 +152,7 @@ function reduceSession(state: SessionState, event: SessionEvent, now: number): S
       return { ...state, audioConnection: 'failed', mic: 'idle', recognition: 'stopped' }
     case 'closed':
     case 'disconnected':
-      return { ...state, ...emptyBubble, connection: 'offline', audioConnection: 'offline', vadWaiting: false, mic: 'idle', recognition: 'stopped', displays: [], deviceRoutes: undefined, deviceSelectionError: undefined }
+      return { ...state, ...emptyBubble, brainProcessing: false, connection: 'offline', audioConnection: 'offline', vadWaiting: false, mic: 'idle', recognition: 'stopped', displays: [], deviceRoutes: undefined, deviceSelectionError: undefined }
     case 'message':
       return reduceMessage(state, event.message, now)
     case 'bubble_timeout':
@@ -167,6 +169,8 @@ function reduceMessage(previous: SessionState, message: any, now: number): Sessi
   // 届いたメッセージの世代が新しければ、今の世代を進める。古い世代かどうかは、進める前の世代と比べる。
   const state = generation !== undefined && generation > previous.generation ? { ...previous, generation } : previous
   switch (message.type) {
+    case 'brain_activity':
+      return typeof message.processing === 'boolean' ? { ...state, brainProcessing: message.processing } : state
     case 'playback_progress': {
       if (generation === undefined || generation < previous.generation) return state
       if (message.end) return { ...state, speaking: false, waitingForResponse: false }

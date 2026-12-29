@@ -10,34 +10,35 @@
   color: var(--live-text);
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
-.chat-topbar {
+/* ホワイトボードを畳んでも、枠の下端を操作できるように残す。 */
+.chat-board {
   flex: none;
+  min-height: 0;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: max(5px, env(safe-area-inset-top)) 32px 5px;
-  border-bottom: 1px solid var(--live-line);
-  background: var(--live-panel);
+  flex-direction: column;
+  margin: max(6px, env(safe-area-inset-top)) 6px 0;
+  touch-action: pan-y;
 }
-.chat-topbar button {
-  width: 66px;
-  height: 36px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 5px;
-  border: none;
-  border-radius: 11px;
-  background: var(--live-status-inactive);
-  color: var(--live-text);
+.chat-board-open { flex: 2 1 0; overflow: hidden; }
+.chat-board-content { min-height: 0; flex: 1; overflow: hidden; }
+.chat-board-content[hidden] { display: none; }
+.chat-board-open .live-board { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom: 0; }
+.chat-board-grip {
+  flex: none;
+  width: 100%;
+  height: 24px;
+  background: var(--live-panel-soft);
+  border: 2px solid var(--live-line-strong);
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+  display: grid;
+  place-items: center;
+  touch-action: pan-y;
   cursor: pointer;
 }
-.chat-topbar button[aria-expanded="true"] { background: var(--live-status-awake); }
-/* アプリ画面と同じボードの枠を使い、操作バーと入力欄を除いた高さの約2/3を割り当てる。 */
-.chat-board { flex: 2 1 0; min-height: 0; overflow: hidden; margin: 6px 6px 0; }
-.chat-board[hidden] { display: none; }
+.chat-board-grip span { width: 36px; height: 3px; border-radius: 3px; background: var(--live-muted); opacity: .55; }
 .chat-history { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; }
-.chat-history-content { min-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; padding: 12px 16px; }
+.chat-history-content { min-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; padding: 12px 16px calc(12px + var(--speaker-control-size) + var(--speaker-panel-gap)); }
 .chat-day { text-align: center; font-size: 11px; color: var(--live-muted); }
 .chat-row { display: flex; gap: 7px; align-items: flex-end; }
 .chat-row-user { flex-direction: row-reverse; }
@@ -67,7 +68,7 @@
 .chat-event summary time { white-space: nowrap; font-size: 10px; }
 .chat-event[open] { width: 100%; }
 .chat-event-body { padding: 8px; background: var(--live-panel); border: 1px solid var(--live-line); font-size: 12px; overflow-wrap: anywhere; }
-.chat-composer { flex: none; border-top: 1px solid var(--live-line); background: var(--live-panel); padding: 9px 12px max(13px, env(safe-area-inset-bottom)); }
+.chat-composer { position: relative; flex: none; border-top: 1px solid var(--live-line); background: var(--live-panel); padding: 9px 12px max(13px, env(safe-area-inset-bottom)); }
 .chat-composer .text-message-multiline {
   grid-template-columns: 34px minmax(0, 1fr) 38px;
   align-items: end; gap: 6px;
@@ -87,3 +88,21 @@
 
 .chat-composer .text-message-multiline button[type="submit"] { background: var(--live-text); color: var(--live-panel); border-color: transparent; }
 .chat-composer .text-message-multiline button[type="submit"]:disabled { background: var(--live-status-inactive); color: var(--live-muted); }
+
+/* 丸い操作ボタンは入力欄の上に重ね、履歴の末尾には同じ高さの余白を持たせる。 */
+.chat-controls {
+  position: absolute;
+  bottom: calc(100% + var(--speaker-panel-gap));
+  inset-inline: var(--speaker-panel-offset);
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.chat-controls .speaker-round-control { background: var(--live-panel); pointer-events: auto; }
+.chat-controls .chat-home-control { cursor: default; pointer-events: none; }
+.chat-thinking { display: flex; gap: 1px; color: var(--live-muted); }
+.chat-thinking span { animation: chat-thinking-pulse 1.2s infinite alternate; }
+.chat-thinking span:nth-child(2) { animation-delay: .2s; }
+.chat-thinking span:nth-child(3) { animation-delay: .4s; }
+@keyframes chat-thinking-pulse { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .chat-thinking span { animation: none; } }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 
+	"github.com/tetetratra/smart-speaker/internal/components/brain"
 	"github.com/tetetratra/smart-speaker/internal/components/decision"
 	"github.com/tetetratra/smart-speaker/internal/components/gateway"
 	"github.com/tetetratra/smart-speaker/internal/components/schedule"
@@ -28,6 +29,7 @@ import (
 type runtimeServices struct {
 	Usage           *aiusage.Store
 	DecisionPhrases *decision.PhraseStore
+	BrainActivity   *brain.ActivityStore
 	// Plugins は本体に組み込むプラグイン。ツール・HTTP・指示文・購読できる記録をここから集める。
 	Plugins    []plugin.Plugin
 	AppContext context.Context

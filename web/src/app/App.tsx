@@ -50,7 +50,7 @@ export function App() {
       {/* 最後に開いたアプリ画面は設定を開いている間も維持する。画面切り替え時には同じ状態を使う。 */}
       <div hidden={!appScreen}>
         {lastAppScreen.current === 'chat'
-          ? <ChatScreen history={history} navigate={navigate} whiteboard={whiteboard} theme={theme.mode} />
+          ? <ChatScreen history={history} brainProcessing={voice.state.brainProcessing} navigate={navigate} whiteboard={whiteboard} theme={theme.mode} />
           : <BoardHomeScreen session={voice.state} connect={voice.connect} selectDisplay={voice.selectDisplay} wakeMode={wakeMode} navigate={navigate} whiteboard={whiteboard} widget={widget} theme={theme.mode} />}
       </div>
       {screen === 'history' && <ConversationHistoryScreen history={history} onBack={goLive} />}
