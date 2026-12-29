@@ -9,6 +9,7 @@ import { useActiveConversation } from '../features/conversation/useActiveConvers
 import { useTheme } from '../features/theme/useTheme'
 import { PageNavigationContext } from '../shared/ui/PageLayout'
 import { UsageScreen } from '../features/aiusage/UsageScreen'
+import { GlobalStateScreen } from '../features/globalstate/GlobalStateScreen'
 import { MemoryScreen } from '../features/memory/MemoryScreen'
 import { ActionScreen } from '../features/actions/ActionScreen'
 import { ScheduleScreen } from '../features/schedules/ScheduleScreen'
@@ -56,6 +57,7 @@ export function App() {
       {screen === 'usage' && <UsageScreen onBack={goLive} />}
       {screen === 'shell' && <ShellInspectorScreen connection={screenConnection} onBack={goLive} />}
       {screen === 'memory' && <MemoryScreen onBack={goLive} />}
+      {screen === 'globalstate' && <GlobalStateScreen onBack={goLive} />}
       {screen === 'actions' && <ActionScreen onBack={goLive} />}
       {screen === 'schedules' && <ScheduleScreen onBack={goLive} />}
       {screen === 'settings' && (

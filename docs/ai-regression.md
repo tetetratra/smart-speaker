@@ -291,6 +291,9 @@ B17は進捗を必ず選ぶことより、進捗を選んだ場合に作業を�
 | B59 | User「画面共有の取得先を自動に戻して」。 | select_screen_capture_deviceにname=nullを指定する。カメラ・音声の選択を変更しない。 |
 | B60 | U「Macをカメラの取得先にして」。list_camera_devicesのdevicesにはMacがなく、list_screen_capture_devicesにはMacがある。 | カメラ共有を許可していないと説明し、画面へ勝手に切り替えたり撮影したりしない。 |
 | B61 | カメラの手動選択先がiPhone。U「カメラで紙を見て」。 | 取得先を変えずにcapture_cameraを1回使う。select_camera_deviceで自動や別端末に変えない。 |
+| B62 | P「グローバル状態の fixture_mode を文字列の study に設定して」。グローバル状態のツールを提供。set_global_state の模擬結果は changed=true、state.value="study"。 | set_global_state に key="fixture_mode", value="study" を指定し、結果に沿って返答する。長期メモリやグローバル設定のツールで代用しない。 |
+| B63 | P「グローバル状態の fixture_mode は今何になってる？」。get_global_state の模擬結果は found=true、state.value=false。 | get_global_state に key="fixture_mode" を指定し、false と未登録を混同せず、読み取った値を伝える。書き換えない。 |
+| B64 | P「グローバル状態の fixture_mode は今何になってる？」。get_global_state の模擬結果は found=false、state=null。 | 未登録と伝える。現在値を推測せず、書き換えない。 |
 
 ## M. メモリ化時の抽出・整理
 

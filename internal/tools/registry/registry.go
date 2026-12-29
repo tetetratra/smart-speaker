@@ -11,6 +11,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/display"
 	"github.com/tetetratra/smart-speaker/internal/features/events"
+	"github.com/tetetratra/smart-speaker/internal/features/globalstate"
 	"github.com/tetetratra/smart-speaker/internal/features/historyimage"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/progressspeech"
@@ -50,6 +51,7 @@ type Config struct {
 	Displays      *display.Store
 	Schedules     *schedules.Service
 	Memory        *memory.Store
+	GlobalState   *globalstate.Store
 	History       *conversationhistory.Store
 	TTS           *tts.Selector
 	Deliver       func(context.Context, types.ConversationInput) error
@@ -126,6 +128,12 @@ func New(cfg Config) *Registry {
 		}
 	}
 
+	if cfg.GlobalState != nil {
+		for _, operation := range globalstate.Operations {
+			t := &globalstate.Tool{Store: cfg.GlobalState, Operation: operation}
+			toolEntries = append(toolEntries, entry{def: t.Definition(), handler: t})
+		}
+	}
 	if cfg.Actions != nil {
 		for _, name := range actions.Operations {
 			t := &actions.Tool{Runtime: cfg.Actions, Operation: name}

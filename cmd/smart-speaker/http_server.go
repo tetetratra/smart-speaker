@@ -13,6 +13,7 @@ import (
 	"github.com/tetetratra/smart-speaker/internal/features/aiusage"
 	conversationapi "github.com/tetetratra/smart-speaker/internal/features/conversation"
 	"github.com/tetetratra/smart-speaker/internal/features/events"
+	"github.com/tetetratra/smart-speaker/internal/features/globalstate"
 	"github.com/tetetratra/smart-speaker/internal/features/memory"
 	"github.com/tetetratra/smart-speaker/internal/features/participants"
 	"github.com/tetetratra/smart-speaker/internal/features/schedules"
@@ -35,6 +36,9 @@ func buildHTTPServer(cfg app.Config, memoryStore *memory.Store, services runtime
 	}
 	operations := screenoperation.New(services.Deliver)
 	memory.RegisterHTTP(mux, memoryStore, operations)
+	if services.GlobalState != nil {
+		globalstate.RegisterHTTP(mux, services.GlobalState)
+	}
 	registerTTSAPI(mux, services.TTS)
 	wakemode.RegisterHTTP(mux, services.WakeMode)
 	screens := screenupdates.Config{

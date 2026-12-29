@@ -6,7 +6,7 @@ test('全画面はそれぞれのパスで直接開け、移動先も同じパ�
   const cases: [Screen, string][] = [
     ['live', '/app'], ['chat', '/chat'], ['settings', '/settings'],
     ['history', '/history'], ['usage', '/usage'], ['memory', '/memory'],
-    ['actions', '/actions'], ['schedules', '/schedules'], ['shell', '/shell'],
+    ['globalstate', '/global-states'], ['actions', '/actions'], ['schedules', '/schedules'], ['shell', '/shell'],
   ]
   for (const [screen, path] of cases) {
     assert.equal(screenFromLocation(path), screen)
