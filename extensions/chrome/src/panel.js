@@ -6,12 +6,61 @@ import { extensionPanelID, extensionPanelProtocol, extensionVoiceLeaseMs, extens
 (() => {
   globalThis.smartSpeakerPanelCleanup?.();
   document.getElementById(extensionPanelID)?.remove();
-  const panel = createSpeakerPanel(themeCSS + speakerControlCSS, historyToneCSS, () => void chrome.runtime.sendMessage({ target: 'speaker-worker', action: 'home' }));
+  const panel = createSpeakerPanel(themeCSS + speakerControlCSS, historyToneCSS, () => {
+    void chrome.runtime.sendMessage({ target:'speaker-worker', action:'home' }).catch(console.error);
+    void openFrame('/app');
+  }, { onSettings: () => void openFrame('/settings'), onBrowser: () => closeFrame() });
   const { host } = panel;
   host.id = extensionPanelID;
   // document_startで既存パネルを見つけられるようにする。公開する音声状態は同じサーバーに限る。
   host.dataset.speakerProtocol = extensionPanelProtocol;
   host.dataset.speakerSnapshot = 'pending';
+  let frame, frameReady = false, frameTimer, opening = false, sameServer = false, ownOrigin = false, ownsPage = false, autoOpened = false, manual = false;
+  function setOwner(owned) {
+    ownsPage = owned;
+    if (owned) host.dataset.speakerUi = 'owned';
+    else delete host.dataset.speakerUi;
+  }
+  async function openFrame(path, auto = false) {
+    if (opening) return;
+    if (frame) closeFrame();
+    manual = !auto;
+    opening = true;
+    try {
+      const response = await chrome.runtime.sendMessage({target:'speaker-worker',action:'create_ui'});
+      const token = response?.result?.token;
+      if (!alive || !token) return;
+      const next = document.createElement('iframe');
+      next.title = 'スマートスピーカー';
+      next.allow = 'microphone; camera';
+      const url = new URL(chrome.runtime.getURL('ui.html'));
+      url.hash = new URLSearchParams({token,path}).toString();
+      next.src = url.href;
+      frame = next;
+      frameReady = false;
+      panel.showFrame(next);
+      // ブラウザがフレームを拒否した場合も、元のページの操作を奪わない。
+      frameTimer = setTimeout(() => { if (!frameReady) closeFrame(); }, 10_000);
+    } catch (error) { console.error('画面を開けませんでした', error); } finally { opening = false; }
+  }
+  function closeFrame() {
+    clearTimeout(frameTimer);
+    frameReady = false;
+    frame = undefined;
+    panel.showFrame();
+    manual = false;
+    if (!ownOrigin) setOwner(false);
+  }
+  function onFrameMessage(event) {
+    if (!frame || event.source !== frame.contentWindow || event.origin !== chrome.runtime.getURL('').replace(/\/$/,'')) return;
+    if (event.data?.type === 'speaker:overlay-ready') {
+      clearTimeout(frameTimer);
+      frameReady = true;
+      if (sameServer) setOwner(true);
+    }
+    if (event.data?.type === 'speaker:overlay-close') closeFrame();
+  }
+  window.addEventListener('message', onFrameMessage);
   let rootObserver;
   const mount = () => {
     if (!document.documentElement) return;
@@ -41,6 +90,17 @@ import { extensionPanelID, extensionPanelProtocol, extensionVoiceLeaseMs, extens
   const render = state => {
     panel.render(state);
     renderVoice(state?.voiceStatus);
+    sameServer = state?.voiceOrigin === location.origin;
+    ownOrigin = sameServer && state.extensionActive === true;
+    if (sameServer && frameReady) setOwner(true);
+    if (ownOrigin && !autoOpened) {
+      autoOpened = true;
+      if (!frame && !opening) void openFrame(location.pathname + location.search, true);
+    } else if ((!sameServer || !ownOrigin && !manual) && ownsPage) {
+      setOwner(false);
+      autoOpened = false;
+      closeFrame();
+    }
     if (state?.voiceOrigin === location.origin) {
       host.dataset.speakerActive = String(state.extensionActive === true);
       host.dataset.speakerCameraInUse = String(state.cameraInUse === true);
@@ -65,6 +125,7 @@ import { extensionPanelID, extensionPanelProtocol, extensionVoiceLeaseMs, extens
   }
   const onMessage = (message, _sender, respond) => {
     if (message?.target !== 'speaker-panel') return;
+    if (message.openSettings) { void openFrame('/settings'); respond({opened:true}); return; }
     if (message.checkCameraRelease === location.origin) {
       void waitForCameraRelease().then(cameraReleased => respond({ cameraReleased }));
       return true;
@@ -97,7 +158,10 @@ import { extensionPanelID, extensionPanelProtocol, extensionVoiceLeaseMs, extens
     alive = false;
     rootObserver?.disconnect();
     clearInterval(heartbeat);
+    clearTimeout(frameTimer);
     document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('message', onFrameMessage);
+    setOwner(false);
     try { chrome.runtime.onMessage.removeListener(onMessage); } catch {}
     panel.dispose();
   };

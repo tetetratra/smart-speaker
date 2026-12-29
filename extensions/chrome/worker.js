@@ -1,6 +1,11 @@
 import { executeBrowserOperation } from './src/browser.js';
 import { sameOrigin, panelState } from './src/voiceStatus.js';
 const offscreenURL = chrome.runtime.getURL('offscreen.html');
+const uiURL = chrome.runtime.getURL('ui.html');
+async function deviceConfig() {
+  const values = await chrome.storage.local.get({serverURL:'', deviceKey:'', browserEnabled:false, cameraEnabled:false});
+  return {...values, voiceEnabled:true};
+}
 let creating;
 let configuration = Promise.resolve();
 let operations = Promise.resolve();
@@ -17,17 +22,9 @@ async function ensureOffscreen() {
   try { await creating; } finally { creating = undefined; }
 }
 async function configure(retryCamera = false) {
-  const config = await chrome.storage.local.get({ serverURL: '', voiceEnabled: true, browserEnabled: false, cameraEnabled: false, deviceKey: '' });
+  const config = await deviceConfig();
   if (!config.serverURL) return;
   if (!config.deviceKey) { config.deviceKey = crypto.randomUUID(); await chrome.storage.local.set({ deviceKey: config.deviceKey }); }
-  if (!config.voiceEnabled && !config.browserEnabled && !config.cameraEnabled) {
-    if (await exists()) {
-      await chrome.runtime.sendMessage({ target: 'speaker-offscreen', config });
-      await chrome.offscreen.closeDocument();
-    }
-    await chrome.storage.session.remove('speakerState');
-    return;
-  }
   await ensureOffscreen();
   const response = await chrome.runtime.sendMessage({ target: 'speaker-offscreen', config, retryCamera });
   if (response?.error) throw new Error(response.error);
@@ -66,7 +63,7 @@ function scheduleConfigure(retryCamera = false) {
 }
 async function broadcast(state, waitForCameraRelease = false) {
   await chrome.storage.session.set({ speakerState: state });
-  const config = await chrome.storage.local.get({serverURL: '', voiceEnabled: true, browserEnabled: false, cameraEnabled: false, deviceKey: ''});
+  const config = await deviceConfig();
   const tabs = await chrome.tabs.query({});
   const releases = await Promise.all(tabs.map(async tab => {
     const shouldWait = waitForCameraRelease && sameOrigin(config.serverURL, tab.url);
@@ -109,19 +106,37 @@ async function handle(message, sender) {
   }
   if (message.action === 'snapshot') {
     const state = (await chrome.storage.session.get('speakerState')).speakerState;
-    const config = await chrome.storage.local.get({serverURL: '', voiceEnabled: true, browserEnabled: false, cameraEnabled: false, deviceKey: ''});
+    const config = await deviceConfig();
     let live;
     // 保存済みの状態だけでは、Offscreen消失や設定変更を見落とす。該当タブからの要求時だけ実体を確かめる。
     if ((config.voiceEnabled || config.browserEnabled || config.cameraEnabled) && sameOrigin(config.serverURL, sender.url)) {
       await configuration.catch(() => {});
       if (await exists()) live = await chrome.runtime.sendMessage({ target: 'speaker-offscreen', action: 'snapshot' }).catch(() => undefined);
     }
-    const latest = await chrome.storage.local.get({serverURL: '', voiceEnabled: true, browserEnabled: false, cameraEnabled: false, deviceKey: ''});
+    const latest = await deviceConfig();
     return panelState(state, latest, sender.url, live);
   }
-  if (message.action === 'home' && sender.tab?.id) {
-    const { serverURL } = await chrome.storage.local.get('serverURL');
-    if (serverURL) await chrome.tabs.update(sender.tab.id, { url: new URL('/app', serverURL).href });
+  // Content scriptだけが、現在のタブの全画面UIを開くための一時トークンを発行できる。
+  if (message.action === 'create_ui' && sender.tab?.id !== undefined && (sender.frameId ?? 0) === 0) {
+    const token = crypto.randomUUID();
+    await chrome.storage.session.set({ ['speakerUI:' + sender.tab.id]: token });
+    return { token };
+  }
+  const tokenKey = 'speakerUI:' + sender.tab?.id;
+  const ownUI = sender.tab?.id !== undefined && typeof sender.url === 'string' &&
+    sender.url.split('#')[0] === uiURL && typeof message.token === 'string' &&
+    (await chrome.storage.session.get(tokenKey))[tokenKey] === message.token;
+  if (message.action === 'get_ui' && ownUI) {
+    await scheduleConfigure();
+    const {serverURL, deviceKey} = await deviceConfig();
+    return {serverURL, deviceKey};
+  }
+  if (message.action === 'home' && sender.tab?.id !== undefined && ((sender.frameId ?? 0) === 0 || ownUI)) {
+    const {serverURL} = await deviceConfig();
+    if (serverURL) {
+      await scheduleConfigure();
+      await chrome.runtime.sendMessage({target:'speaker-offscreen',action:'home'});
+    }
     return {};
   }
   throw new Error('許可されていない操作です');
@@ -131,7 +146,14 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   handle(message, sender).then(result => respond({ result }), error => respond({ error: error.message }));
   return true;
 });
-chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
+chrome.action.onClicked.addListener(async tab => {
+  if (tab?.id !== undefined && /^https?:/.test(tab.url ?? '')) {
+    const opened = await chrome.tabs.sendMessage(tab.id,{target:'speaker-panel',openSettings:true}).catch(()=>undefined);
+    if (opened?.opened) return;
+  }
+  // Chrome内部ページにはコンテンツスクリプトを挿入できない。初回設定は既存の設定ページから行う。
+  await chrome.runtime.openOptionsPage();
+});
 chrome.runtime.onInstalled.addListener(details => {
   if (details.reason === 'install') void chrome.runtime.openOptionsPage();
   void injectPanels().catch(console.error);

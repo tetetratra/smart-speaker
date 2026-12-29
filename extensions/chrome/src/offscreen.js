@@ -4,6 +4,7 @@ import { createCameraCapture } from '../../../web/src/features/screencapture/cap
 import { cameraPermission } from '../../../web/src/features/screencapture/cameraIntent.ts';
 import { createSocket } from '../../../web/src/shared/socket.ts';
 import { serverURL, setServer } from './backend.js';
+import { characterTapActions } from '../../../web/src/app/characterTapActions.ts';
 import { speakerPanelState } from '../../../web/src/features/conversation/speakerPanel.ts';
 let session;
 let control;
@@ -24,7 +25,7 @@ const retryDelay = attempt => Math.min(30_000, 1000 * 2 ** Math.min(attempt - 1,
 const gains = { mute: 0, quiet: 0.3, low: 0.6, normal: 1, boost: 1.5 };
 function connectionState() {
   return { serverURL:current.serverURL, audioConnection:state.audioConnection, connection:state.connection,
-    browserReady:!!controlIdentity, cameraStatus };
+    browserReady:!!controlIdentity, cameraStatus, mic:state.mic, recognition:state.recognition };
 }
 function publish(waitForCameraRelease = false) {
   return chrome.runtime.sendMessage({ target: 'speaker-worker', action: 'state', waitForCameraRelease, state: {
@@ -146,6 +147,13 @@ function configure(config, retryCamera = false) {
 }
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message?.target !== 'speaker-offscreen' || sender.id !== chrome.runtime.id || (sender.url && sender.url !== chrome.runtime.getURL('worker.js'))) return;
+  if (message.action === 'home') {
+    if (session) characterTapActions(state, () => session.connect(), name => session.selectDisplay(name), { mode: wake, wake: async () => {
+      if (!wake?.required) await fetch(new URL('/api/wake-mode', serverURL), {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({required:true})});
+      await fetch(new URL('/api/wake-mode/wake', serverURL), {method:'POST'});
+    }}).handleCharacterTap();
+    respond({}); return;
+  }
   if (message.action === 'snapshot') { respond(connectionState()); return; }
   if (message.action === 'validate') { respond({ valid: current.browserEnabled && message.connection === controlIdentity }); return; }
   try { configure(message.config, message.retryCamera === true); respond({}); } catch (error) { respond({ error: error.message }); }

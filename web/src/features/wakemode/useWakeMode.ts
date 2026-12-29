@@ -17,7 +17,7 @@ export type WakeModeState = {
 }
 
 // まどろみ設定をサーバーから購読する。メイン画面（設定ボタンの色）と設定画面（トグル）で共有する。
-export function useWakeMode({ connected, listen, send }: ScreenConnection): WakeModeState {
+export function useWakeMode({ connected, listen, send }: ScreenConnection, wakeOnConnect = true): WakeModeState {
   const [mode, setMode] = useState<WakeMode>()
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
@@ -33,10 +33,11 @@ export function useWakeMode({ connected, listen, send }: ScreenConnection): Wake
       setError('')
       return
     }
+    if (!wakeOnConnect) return
     void wakeNow().catch((err: unknown) => {
       setError(err instanceof Error ? err.message : '半覚醒にできませんでした')
     })
-  }, [connected])
+  }, [connected, wakeOnConnect])
   useEffect(() => listen('wake_mode', ({ required, awake }) => {
     if (typeof required !== 'boolean' || typeof awake !== 'boolean') return
     setMode({ required, awake })

@@ -14,7 +14,7 @@ export function voiceAnnouncement(config, state, pageURL) {
 }
 export function panelState(state, config, pageURL, live) {
   // 接続先・機能の実状態は同一オリジンにだけ返す。吹き出しの既存表示は維持する。
-  const { serverURL, audioConnection, connection, browserReady, cameraStatus, ...display } = state ?? {};
+  const { serverURL, audioConnection, connection, browserReady, cameraStatus, mic, recognition, ...display } = state ?? {};
   const voiceStatus = voiceAnnouncement(config, live, pageURL);
   if (voiceStatus === undefined) return display;
   const matching = !!live && sameOrigin(config.serverURL, live.serverURL);

@@ -1,0 +1,14 @@
+.screen-controls {
+  position: fixed;
+  bottom: max(var(--speaker-panel-offset), env(safe-area-inset-bottom));
+  inset-inline: var(--speaker-panel-offset);
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 10;
+}
+.screen-controls .speaker-round-control { background: var(--live-panel); pointer-events: auto; }
+
+/* 所有権確定までWebを描画し、古い拡張・切断後に残ったオーバーレイは重ねない。
+   visibilityなら拡張フレームのロード自体を妨げない。 */
+html[data-speaker-web-owner="true"] > #smart-speaker-extension { visibility: hidden !important; }

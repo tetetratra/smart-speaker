@@ -9,7 +9,7 @@ declare const __FRONTEND_VERSION__: string
 
 // useVoiceSession は音声接続（createVoiceSession）を持ち、その出来事から画面に出す会話の状態を作る。
 // initialVolume は初期の再生音量の倍率。onRawMessage には受け取ったメッセージを加工前のまま渡す。
-export function useVoiceSession(initialVolume: number, onRawMessage: (message: unknown) => void, audioEnabled = true): {
+export function useVoiceSession(initialVolume: number, onRawMessage: (message: unknown) => void, audioEnabled = true, captureEnabled = audioEnabled, embeddedDeviceKey?: string): {
   state: SessionState
   captureStatus: CaptureStatus
   cameraStatus: CaptureStatus
@@ -34,19 +34,22 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   const onRawMessageRef = useRef(onRawMessage)
   onRawMessageRef.current = onRawMessage
   const volumeRef = useRef(initialVolume)
+  const captureEnabledRef = useRef(captureEnabled)
   const audioEnabledRef = useRef(audioEnabled)
   const extensionSourceRef = useRef<AudioSource>('checking')
   const [extension, setExtension] = useState<ExtensionFeatures>({ active: false, cameraInUse: false })
   const extensionRef = useRef(extension)
   useLayoutEffect(() => {
+    captureEnabledRef.current = captureEnabled
+    if (!captureEnabled) { captureRef.current?.stop(); cameraRef.current?.stop() }
     audioEnabledRef.current = audioEnabled
     sessionRef.current?.setAudioSource(requestedAudioSource(extensionSourceRef.current, audioEnabled))
-  }, [audioEnabled])
+  }, [audioEnabled, captureEnabled])
 
   useEffect(() => {
     let connectionOpen = false
     const restoreCamera = () => {
-      if (connectionOpen && extensionSourceRef.current !== 'checking' && !extensionRef.current.cameraInUse) void cameraRef.current?.restore()
+      if (captureEnabledRef.current && connectionOpen && extensionSourceRef.current !== 'checking' && !extensionRef.current.cameraInUse) void cameraRef.current?.restore()
     }
     const applyExtensionFeatures = (features: ExtensionFeatures) => {
       extensionRef.current = features
@@ -73,6 +76,7 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
     const stopCaptureSources=()=>{connectionOpen=false;capture.stop();camera.suspend()}
     const session = createVoiceSession({
       audioSource: requestedAudioSource(extensionAudio.initial, audioEnabledRef.current),
+      deviceKey: embeddedDeviceKey,
       initialVolume: volumeRef.current,
       frontendVersion: __FRONTEND_VERSION__,
       socketRetryDelay: attempt => Math.min(30_000, 1000 * 2 ** Math.min(attempt - 1, 5)),
@@ -123,9 +127,9 @@ export function useVoiceSession(initialVolume: number, onRawMessage: (message: u
   const connect = useCallback(() => sessionRef.current?.connect(), [])
   const selectDisplay = useCallback((name: string) => sessionRef.current?.selectDisplay(name), [])
   const setDisplayName = useCallback((name: string) => sessionRef.current?.setDisplayName(name), [])
-  const startCapture = useCallback(() => { void captureRef.current?.start() }, [])
+  const startCapture = useCallback(() => { if (captureEnabledRef.current) void captureRef.current?.start() }, [])
   const stopCapture = useCallback(() => captureRef.current?.stop(), [])
-  const startCamera = useCallback(() => {if (!extensionRef.current.cameraInUse) void cameraRef.current?.start()}, [])
+  const startCamera = useCallback(() => {if (captureEnabledRef.current && !extensionRef.current.cameraInUse) void cameraRef.current?.start()}, [])
   const stopCamera = useCallback(()=>cameraRef.current?.stop(),[])
   return { state, connect, extension, send, setVolume, selectDisplay, setDisplayName, captureStatus, startCapture, stopCapture, cameraStatus, startCamera, stopCamera }
 }

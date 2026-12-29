@@ -7,7 +7,6 @@ import { TextMessageForm } from '../features/conversation/TextMessageForm'
 import { chatRows } from '../features/conversation/chatHistory'
 import { entryTone, type HistoryEntry } from '../features/whiteboard/history'
 import { apiURL } from '../shared/backend'
-import type { Screen } from './routes'
 import { bindChatViewport } from './chatViewport'
 import '../features/conversation/speakerControl.css'
 import './ChatScreen.css'
@@ -22,10 +21,10 @@ function HistoryContent({ entry }: { entry: HistoryEntry }) {
   return <div>{entry.title ?? 'メディア'}</div>
 }
 
-export function ChatScreen({ history, navigate, whiteboard, theme, brainProcessing }: {
+export function ChatScreen({ history, controls, whiteboard, theme, brainProcessing }: {
   history: ActiveConversation
   brainProcessing: boolean
-  navigate: (screen: Screen) => void; whiteboard: WhiteboardState; theme?: ThemeMode
+  controls: React.ReactNode; whiteboard: WhiteboardState; theme?: ThemeMode
 }) {
   const [boardOpen, setBoardOpen] = useState(false)
   const swipeStart = useRef<{ x: number; y: number }>()
@@ -106,10 +105,7 @@ export function ChatScreen({ history, navigate, whiteboard, theme, brainProcessi
       </div>
     </div>
     <footer className="chat-composer">
-      <div className="chat-controls">
-        <button type="button" className="speaker-round-control" aria-label="設定" title="設定" onClick={() => navigate('settings')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 2.5h3.4l.6 2.6 1.5.9 2.5-.8 1.7 2.9-1.9 1.8v1.8l1.9 1.9-1.7 2.9-2.5-.8-1.5.9-.6 2.9h-3.4l-.6-2.9-1.5-.9-2.5.8-1.7-2.9 1.9-1.9V9.9L4 8.1l1.7-2.9 2.5.8 1.5-.9Z" transform="translate(0 1)" /><circle cx="12" cy="12" r="3.2" /></svg></button>
-        <span className="speaker-round-control chat-home-control" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10 12 3l8 7v11H4Z" /></svg></span>
-      </div>
+      <div className="chat-controls">{controls}</div>
       <TextMessageForm />
     </footer>
   </main>

@@ -57,3 +57,6 @@
   color: var(--live-text);
   white-space: nowrap;
 }
+
+.device-purpose-select { display:flex; align-items:center; gap:8px; font-size:14px; }
+.device-purpose-select select { font:inherit; color:var(--live-text); background:var(--live-panel); border:1px solid var(--live-line-strong); border-radius:8px; padding:6px 10px; }

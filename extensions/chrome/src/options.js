@@ -1,13 +1,11 @@
 import { acquireCameraStream } from '../../../web/src/features/screencapture/cameraStream.ts';
 import { cameraPermission } from '../../../web/src/features/screencapture/cameraIntent.ts';
 const server = document.querySelector('#server');
-const voice = document.querySelector('#voice');
 const browser = document.querySelector('#browser');
 const camera = document.querySelector('#camera');
 const result = document.querySelector('#result');
 const config = await chrome.storage.local.get({ serverURL: '', voiceEnabled: true, browserEnabled: false, cameraEnabled: false });
 server.value = config.serverURL;
-voice.checked = config.voiceEnabled;
 browser.checked = config.browserEnabled;
 camera.checked = config.cameraEnabled;
 async function permit() {
@@ -26,7 +24,7 @@ document.querySelector('#settings').onsubmit = async event => {
   try {
     const url = new URL(server.value);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || !['', '/'].includes(url.pathname)) throw new Error('アプリのURLをパスや認証情報なしで入力してください。');
-    const next = { serverURL: url.origin, voiceEnabled: voice.checked, browserEnabled: browser.checked, cameraEnabled: camera.checked };
+    const next = { serverURL: url.origin, voiceEnabled: true, browserEnabled: browser.checked, cameraEnabled: camera.checked };
     if (next.voiceEnabled && (!config.voiceEnabled || !config.serverURL)) await permit();
     if (next.cameraEnabled && (await cameraPermission())?.state !== 'granted') {
       // 初回の許可取得も映像入力を開くため、既存のページが取得中なら競合する。

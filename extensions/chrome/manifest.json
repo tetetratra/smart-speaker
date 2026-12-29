@@ -4,10 +4,48 @@
   "name": "スマートスピーカー",
   "version": "0.1.0",
   "description": "ページの移動中も音声で会話し、許可したChromeを操作します。",
-  "permissions": ["offscreen", "storage", "scripting", "tabs", "alarms"],
-  "host_permissions": ["<all_urls>"],
-  "background": {"service_worker": "worker.js", "type": "module"},
-  "action": {"default_title": "スマートスピーカーの設定"},
-  "options_ui": {"page": "options.html", "open_in_tab": true},
-  "content_scripts": [{"matches": ["http://*/*", "https://*/*"], "js": ["panel.js"], "run_at": "document_start"}]
+  "permissions": [
+    "offscreen",
+    "storage",
+    "scripting",
+    "tabs",
+    "alarms"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "スマートスピーカーの設定"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "panel.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "ui.html"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
+    }
+  ]
 }

@@ -90,16 +90,10 @@
 .chat-composer .text-message-multiline button[type="submit"]:disabled { background: var(--live-status-inactive); color: var(--live-muted); }
 
 /* 丸い操作ボタンは入力欄の上に重ね、履歴の末尾には同じ高さの余白を持たせる。 */
-.chat-controls {
+.chat-controls .screen-controls {
   position: absolute;
   bottom: calc(100% + var(--speaker-panel-gap));
-  inset-inline: var(--speaker-panel-offset);
-  display: flex;
-  justify-content: space-between;
-  pointer-events: none;
 }
-.chat-controls .speaker-round-control { background: var(--live-panel); pointer-events: auto; }
-.chat-controls .chat-home-control { cursor: default; pointer-events: none; }
 .chat-thinking { display: flex; gap: 1px; color: var(--live-muted); }
 .chat-thinking span { animation: chat-thinking-pulse 1.2s infinite alternate; }
 .chat-thinking span:nth-child(2) { animation-delay: .2s; }

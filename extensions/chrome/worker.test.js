@@ -7,22 +7,22 @@ import {sameOrigin,voiceAnnouncement,panelState} from './src/voiceStatus.js';
 test('Worker再生成後は既存Offscreenを使い、OFFと接続先変更後の要求を拒否する',async()=>{
  const source=(await readFile(new URL('./worker.js',import.meta.url),'utf8')).replace(/^import .*\n/gm,'');
  const values={serverURL:'https://server-a.test',voiceEnabled:true,browserEnabled:true,deviceKey:'test-key'};
- const events={};const calls=[];let documents=0;let hasDocument=true;
+ const events={};const calls=[];const stored={};let documents=0;let hasDocument=true;
  const local={
   async get(keys){if(Array.isArray(keys)) return Object.fromEntries(keys.map(key=>[key,values[key]]));if(typeof keys==='string')return {[keys]:values[keys]};return {...keys,...values};},
   async set(next){Object.assign(values,next);},
  };
  const chrome={
-  storage:{local,session:{async set(){},async get(){return {};},async remove(){}}},
+  storage:{local,session:{async set(v){Object.assign(stored,v)},async get(k){return {[k]:stored[k]}},async remove(k){delete stored[k]}}},
   runtime:{id:'id',getURL:path=>'chrome-extension://id/'+path,
    getContexts:async()=>hasDocument?[{}]:[],
    onUpdateAvailable:{addListener:fn=>events.update=fn},onMessage:{addListener:fn=>events.message=fn},onInstalled:{addListener:fn=>events.installed=fn},onStartup:{addListener:fn=>events.startup=fn},
-   sendMessage:async message=>message.action==='validate'?{valid:true}:{},openOptionsPage:async()=>{},
+   sendMessage:async message=>{if(message.action==='home')calls.push('home');return message.action==='validate'?{valid:true}:{} },openOptionsPage:async()=>{},
   },
   offscreen:{createDocument:async()=>{documents++;hasDocument=true;},closeDocument:async()=>{hasDocument=false;}},
   alarms:{onAlarm:{addListener:fn=>events.alarm=fn},create:async()=>{}},action:{onClicked:{addListener(){}}},tabs:{query:async()=>[],update:async(id,options)=>calls.push({id,url:options.url})},
  };
- function boot(){runInNewContext(source,{chrome,console,URL,sameOrigin,voiceAnnouncement,panelState,executeBrowserOperation:async(req,authorize)=>{await authorize();calls.push(req.name);return {ok:true};}});}
+ function boot(){runInNewContext(source,{chrome,console,URL,crypto,sameOrigin,voiceAnnouncement,panelState,executeBrowserOperation:async(req,authorize)=>{await authorize();calls.push(req.name);return {ok:true};}});}
  const flush=()=>new Promise(resolve=>setImmediate(resolve));
  const message=(data,url='offscreen.html')=>new Promise(resolve=>events.message({target:'speaker-worker',...data},{id:'id',url:chrome.runtime.getURL(url)},resolve));
  boot();await flush();boot();await flush();assert.equal(documents,0,'Worker復帰でOffscreenを作り直さない');
@@ -33,21 +33,29 @@ test('Worker再生成後は既存Offscreenを使い、OFFと接続先変更後�
  assert.equal(calls.length,1);
  // 通常ページから設定変更やブラウザ操作要求を偽装できない。
  assert.match((await message({action:'configure',config:{}},'https://example.com')).error,/許可/);
- // ホームボタンは押されたタブをアプリ画面へ移動する。
- const home=(sender)=>new Promise(resolve=>events.message({target:'speaker-worker',action:'home'},{id:'id',...sender},resolve));
+ // ホームはOffscreenに処理を頼むだけで、閲覧中のURLを変えない。
+ const from=(data,sender)=>new Promise(resolve=>events.message({target:'speaker-worker',...data},{id:'id',...sender},resolve));
  values.serverURL='http://server-b.test:8081';
- assert.ok((await home({tab:{id:42}})).result);
- assert.deepEqual(calls.at(-1),{id:42,url:'http://server-b.test:8081/app'});
- values.serverURL='https://server-b.test/';
- assert.ok((await home({tab:{id:17}})).result);
- assert.deepEqual(calls.at(-1),{id:17,url:'https://server-b.test/app'});
+ const tab={tab:{id:42},frameId:0,url:'https://example.com/'};
+ assert.ok((await from({action:'home'},tab)).result);
+ assert.equal(calls.at(-1),'home');
+ assert.equal(calls.some(call=>typeof call==='object'),false);
+ const token=(await from({action:'create_ui'},tab)).result.token;
+ assert.ok(token);
+ const iframe={tab:{id:42},frameId:1,url:chrome.runtime.getURL('ui.html')+'#token='+token};
+ assert.equal((await from({action:'get_ui',token},iframe)).result.serverURL,values.serverURL);
+ assert.match((await from({action:'get_ui',token:'wrong'},iframe)).error,/許可/);
+ assert.match((await from({action:'get_ui',token},{...iframe,tab:{id:17}})).error,/許可/);
+ assert.match((await from({action:'get_ui',token},{...iframe,url:'https://example.com/'})).error,/許可/);
+ assert.ok((await from({action:'home',token},iframe)).result);
  const count=calls.length;
  values.serverURL='';
- assert.ok((await home({tab:{id:17}})).result);
+ assert.ok((await from({action:'home'},tab)).result);
  assert.equal(calls.length,count);
  values.serverURL='https://server-b.test';
  values.voiceEnabled=false;values.browserEnabled=false;
- await message({action:'configure',config:values},'options.html');assert.equal(hasDocument,false);
+ await message({action:'configure',config:values},'options.html');
+ assert.equal(hasDocument,true,'拡張はアプリ用途固定なので接続を維持する');
 });
 
 test('自己ホストの新版がある場合だけChrome標準の更新確認を要求する',async()=>{
